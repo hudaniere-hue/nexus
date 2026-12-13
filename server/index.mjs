@@ -326,7 +326,7 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, {
       ok: true,
       app: 'NEXUS',
-      version: '1.19.0',
+      version: '1.20.0',
       pid: process.pid,
       uptime: Math.round(process.uptime()),
       guardianSeenAt: await guardianSeenAt(),

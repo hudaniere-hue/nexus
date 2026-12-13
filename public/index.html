@@ -6,6 +6,16 @@
   <title>NEXUS — Poste de Pilotage Claude × Antigravity × SSH</title>
   <link rel="icon" type="image/png" href="/nexus-icon.png">
   <link rel="stylesheet" href="/css/nexus.css">
+  <link rel="stylesheet" href="/css/soft-ui.css">
+  <script>
+    // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
+    (() => {
+      let t = '';
+      try { t = localStorage.getItem('nexus.theme') || ''; } catch { /* navigation privée */ }
+      if (t !== 'clair' && t !== 'sombre') t = matchMedia('(prefers-color-scheme: light)').matches ? 'clair' : 'sombre';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
 </head>
 <body>
   <div class="ambient-glow ambient-cyan" aria-hidden="true"></div>
@@ -125,6 +135,10 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <div class="theme-switch" role="group" aria-label="Thème">
+            <button type="button" data-theme-set="clair" aria-pressed="false" title="Thème clair" aria-label="Thème clair"><span class="icon-slot" data-icon="sun"></span><span class="theme-label">Clair</span></button>
+            <button type="button" data-theme-set="sombre" aria-pressed="false" title="Thème sombre" aria-label="Thème sombre"><span class="icon-slot" data-icon="moon"></span><span class="theme-label">Sombre</span></button>
+          </div>
           <button class="btn btn-ghost btn-sm hide-mobile" id="alerts-toggle-btn" type="button" title="Être prévenu par une notification du navigateur quand une IA a fini de répondre. L’onglet NEXUS doit rester ouvert (même en arrière-plan).">
             <span class="icon-slot" data-icon="radar"></span>
             <span id="alerts-toggle-label">Alertes OFF</span>
@@ -174,6 +188,9 @@
             <button class="t3-bar-btn primary" id="t3-compose-btn" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
               <span class="icon-slot" data-icon="plus"></span>
               <span>Nouveau fil avec contexte</span>
+            </button>
+            <button class="t3-bar-btn t3-bar-icon" id="t3-theme-btn" type="button" aria-label="Changer de thème" title="Changer de thème">
+              <span class="icon-slot" data-icon="contrast"></span>
             </button>
             <button class="t3-bar-btn t3-bar-icon" id="t3-reload-btn" type="button" title="Recharger l’Atelier T3">
               <span class="icon-slot" data-icon="refresh"></span>

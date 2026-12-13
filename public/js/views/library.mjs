@@ -85,7 +85,7 @@ export function renderLibrary(container, ctx) {
           <div class="cmd-preview" style="max-height:200px;overflow-y:auto">${escapeHtml(selectedRun.prompt || '')}</div>
           <div style="display:grid;gap:0.85rem;max-height:460px;overflow-y:auto">
             ${(selectedRun.entries || []).map((e) => `
-              <div class="card" style="padding:0.85rem;background:rgba(5,8,15,0.8)">
+              <div class="card" style="padding:0.85rem;background:var(--surface-sub)">
                 <div class="flex-between" style="margin-bottom:0.5rem">
                   <strong>${escapeHtml(e.label || e.agent)}</strong>
                   <span class="badge ${statusInfo(e)[1]}">${escapeHtml(statusInfo(e)[0])} · ${formatDuration(e.durationMs)}</span>

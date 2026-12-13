@@ -6,6 +6,7 @@
  * - T3 est lancé et surveillé par NEXUS (server/t3-gardien.mjs) : ici on montre son état réel, et « Relancer ».
  */
 import { api } from '../api.mjs';
+import { surTheme, theme } from '../theme.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, MODEL_CATALOG, clampEffort, findModel } from '../models.mjs';
 import { STATE_MAX, resetCheck, saveWithCheck } from './project-fiche.mjs';
@@ -312,6 +313,11 @@ function envoyer(message) {
   $('t3-cadre')?.contentWindow?.postMessage(message, cadre.origine);
 }
 
+/** T3 suit le thème clair ou sombre de NEXUS (sans effet si un autre thème a été choisi dans T3). */
+function direThemeT3() {
+  if (cadre.origine && cadre.vivant) envoyer({ type: 'nexus-theme', mode: theme() === 'clair' ? 'light' : 'dark' });
+}
+
 /** Va à une page de T3. Par le pont si la page est là, sinon en chargeant le cadre. */
 function allerDansT3(chemin) {
   const el = $('t3-cadre');
@@ -590,10 +596,11 @@ function wireOnce() {
   });
 
   $('t3-retry-btn')?.addEventListener('click', (e) => relancer(e.currentTarget));
+  surTheme(direThemeT3);
 
   window.addEventListener('message', (e) => {
     if (!cadre.origine || e.origin !== cadre.origine || e.source !== $('t3-cadre')?.contentWindow) return;
-    if (e.data?.type === 'nexus-t3') suivreT3(e.data);
+    if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); }
     if (e.data?.type === 'nexus-t3-focus') lastCtx?.toggleFocusMode?.();
   });
 

@@ -32,6 +32,18 @@ export function pontScript(origins) {
     };
     return chercher(lire('t3code:composer-drafts:v1'), 0);
   };
+  // Clair ou sombre comme NEXUS, seulement si T3 utilise le thème « NEXUS Studio » (un autre choix fait dans T3 est respecté).
+  const suivreTheme = (mode) => {
+    const CLE = 't3code:theme-appearance-mode';
+    try {
+      const choisi = localStorage.getItem('t3code:theme');
+      if (choisi !== null && choisi !== 'nexus-studio') return;
+      const avant = localStorage.getItem(CLE);
+      if (avant === mode) return;
+      localStorage.setItem(CLE, mode);
+      window.dispatchEvent(new StorageEvent('storage', { key: CLE, oldValue: avant, newValue: mode, storageArea: localStorage }));
+    } catch {}
+  };
   let dernier = '';
   const dire = () => {
     const m = location.pathname.match(/^\\/draft\\/([^/]+)/);
@@ -48,6 +60,7 @@ export function pontScript(origins) {
     if (e.source !== window.parent || e.origin !== origine || !e.data) return;
     const d = e.data;
     if (d.type === 'nexus-recharger') location.reload();
+    if (d.type === 'nexus-theme' && (d.mode === 'light' || d.mode === 'dark')) suivreTheme(d.mode);
     if (d.type === 'nexus-redire') { dernier = ''; dire(); }
     if (d.type === 'nexus-aller' && typeof d.chemin === 'string' && /^\\/(?![\\/\\\\])/.test(d.chemin)) location.assign(d.chemin);
   });
@@ -71,7 +84,7 @@ export function nouveauFilPath({ projetT3, environnement, dossier, mode }) {
  * Cette page, ouverte à la place de T3, ajoute un brouillon vide (ou reprend celui du projet), puis ouvre T3 dessus.
  * Aucun autre brouillon n'est touché. Si T3 change ce format, la page va simplement à l'accueil de T3.
  */
-const PAGE_NOUVEAU = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Nouveau fil</title><style>html{color-scheme:dark}body{background:#0b0d12}</style></head><body><script>
+const PAGE_NOUVEAU = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Nouveau fil</title><style>html{color-scheme:light dark}body{background:light-dark(#e3e5e9,#1c1f26)}</style></head><body><script>
 (() => {
   const q = new URLSearchParams(location.search);
   const projet = q.get('projet') || '', env = q.get('env') || '', mode = q.get('mode') || '';
@@ -103,7 +116,7 @@ const PAGE_NOUVEAU = `<!doctype html><html lang="fr"><head><meta charset="utf-8"
 </script></body></html>`;
 
 const PAGE_ATTENTE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>T3 Code démarre</title>
-<style>html{color-scheme:dark}body{margin:0;height:100vh;display:grid;place-items:center;background:#0b0d12;color:#aeb6c5;font:15px system-ui,sans-serif}strong{color:#eef1f6}</style></head>
+<style>html{color-scheme:light dark}body{margin:0;height:100vh;display:grid;place-items:center;background:light-dark(#e3e5e9,#1c1f26);color:light-dark(#4f5766,#a3adbe);font:15px system-ui,sans-serif}strong{color:light-dark(#242830,#eef2f8)}</style></head>
 <body><p><strong>T3 Code n’est pas encore prêt.</strong><br>NEXUS s’en occupe : cette page revient toute seule.</p></body></html>`;
 
 function rewriteCsp(csp, ancestors) {

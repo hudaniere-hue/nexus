@@ -4,6 +4,7 @@ import { hydrateIcons } from '../icons.mjs';
 import { EFFORT_SHORT } from '../models.mjs';
 import { formatAgo, formatTypical } from '../format.mjs';
 import { nodeName } from '../tag-filter.mjs';
+import { dialHtml } from '../dial.mjs';
 
 /**
  * Accueil « Reprendre » (vague 3 de l'audit, fiche A3) : ce qui t'attend, ce qui tourne, où en est chaque
@@ -58,6 +59,7 @@ function waitRowHtml(it, names) {
   const sub = [names[it.projectId], it.type === 'reponse' || it.type === 'drive' ? '' : it.detail, it.at ? formatAgo(it.at) : ''].filter(Boolean).join(' · ');
   return `
     <div class="list-row home-row">
+      <span class="icon-well ${cls === 'btn-amber' ? 'amber' : ''}"><span class="icon-slot" data-icon="${it.type === 'accord' ? 'shield' : it.type === 't3_accord' ? 'terminal' : it.type === 'lot' ? 'download' : 'messages'}"></span></span>
       <button class="list-row-main home-open" type="button" data-home-thread="${escapeHtml(it.threadId || '')}" data-home-run="${escapeHtml(it.runId || '')}" data-home-lot="${escapeHtml(it.lotId || '')}" data-home-t3-url="${escapeHtml(it.t3Page || '')}" data-home-t3-proj="${escapeHtml(it.projectId || '')}">
         <span class="list-row-title">${escapeHtml((WAIT_TITLES[it.type] || WAIT_TITLES.attente)(it))}</span>
         <span class="list-row-sub">${escapeHtml(sub)}</span>
@@ -120,7 +122,7 @@ function projectCardHtml(p, state) {
   ].filter(Boolean).join(' ');
   return `
     <article class="card home-project">
-      <div class="flex-between" style="gap:0.5rem;align-items:flex-start"><h3>${escapeHtml(p.name)}</h3><span class="flex-gap" style="flex-wrap:wrap;justify-content:flex-end">${tags}</span></div>
+      <div class="flex-between" style="gap:0.5rem;align-items:flex-start"><span class="flex-gap" style="flex-wrap:nowrap;min-width:0"><span class="icon-well ${local ? '' : 'violet'}"><span class="icon-slot" data-icon="${local ? 'folder' : 'server'}"></span></span><h3>${escapeHtml(p.name)}</h3></span><span class="flex-gap" style="flex-wrap:wrap;justify-content:flex-end">${tags}</span></div>
       ${p.etat ? `<p><strong>Où on en est :</strong> ${escapeHtml(p.etat)}</p>` : '<p class="muted">Pas encore d’état : écris en deux lignes où en est ce projet, les IA le liront au début de chaque fil T3.</p>'}
       ${p.prochaine ? `<p class="muted"><strong>Prochaine étape :</strong> ${escapeHtml(p.prochaine)}</p>` : ''}
       ${p.updatedAt ? `<p class="muted home-small">État mis à jour ${escapeHtml(formatAgo(p.updatedAt))}</p>` : ''}
@@ -237,6 +239,20 @@ function t3RecentsHtml(t3, names) {
     </section>`;
 }
 
+/** Jauge du quota : redessinée seule quand le quota arrive (la page ne saute pas). */
+let quotaCtx = null;
+function drawDial(ctx) {
+  quotaCtx = ctx;
+  const box = document.getElementById('home-quota');
+  if (!box) return;
+  const html = dialHtml(ctx.quota, ctx.ui.quotaPeriode);
+  box.hidden = !html;
+  box.parentElement.classList.toggle('sans-quota', !html);
+  box.innerHTML = html;
+  box.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { ctx.ui.quotaPeriode = b.dataset.dial; drawDial(ctx); }));
+}
+if (typeof document !== 'undefined') document.addEventListener('nexus:quota', () => { if (quotaCtx) drawDial(quotaCtx); });
+
 function draw(container, ctx, home) {
   const { state, ui, notify } = ctx;
   const names = home.nomsProjets || {};
@@ -256,6 +272,7 @@ function draw(container, ctx, home) {
         <button class="btn btn-ghost" type="button" id="home-new-t3"><span class="icon-slot" data-icon="plus"></span> Fil T3 avec contexte</button>
       </div>
 
+      <div class="home-bento sans-quota"><div class="home-now">
       ${t3RecentsHtml(home.t3, names)}
 
       ${allQuiet ? `
@@ -278,6 +295,7 @@ function draw(container, ctx, home) {
           </section>
         ` : ''}
       `}
+      </div><section class="card home-quota" id="home-quota" aria-label="Quota Gemini" hidden></section></div>
 
       <div class="card-header" style="margin:0.15rem 0 0"><h2 class="card-title">Tes projets</h2><button class="btn btn-ghost btn-sm" type="button" id="home-projects">Tous les projets</button></div>
       <div class="grid-2" id="home-projets">${home.projets.map((p) => projectCardHtml(p, state)).join('')}</div>
@@ -296,6 +314,7 @@ function draw(container, ctx, home) {
       ${toolsHtml(state)}
     </div>`;
   if (toolsOpen) container.querySelector('#home-tools').open = true;
+  drawDial(ctx);
   hydrateIcons(container);
 
   const openLot = (lotId) => { ui.lotId = lotId; ctx.navigate('lots'); };

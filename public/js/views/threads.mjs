@@ -476,7 +476,7 @@ function messageHtml(ctx, thread, m) {
   const thinking = p?.agent === 'agy' && pNode?.type !== 'ssh' && (m.status === 'success' || m.partial)
     ? `<details class="thread-thinking" data-thinking="${escapeHtml(m.id)}" ${THINKING_OPEN.has(`${thread.id}/${m.id}`) ? 'open' : ''} style="margin-top:0.45rem;font-size:0.8rem"><summary class="muted" style="cursor:pointer">Voir la réflexion de Gemini</summary><div class="thinking-body muted" style="margin-top:0.35rem">Lecture…</div></details>`
     : '';
-  return `<div class="card thread-msg" data-msg-id="${escapeHtml(m.id)}" style="padding:0.75rem;border-left:3px solid ${m.author === 'a' ? 'var(--cyan)' : 'var(--amber)'};background:rgba(5,8,15,0.6)">
+  return `<div class="card thread-msg" data-msg-id="${escapeHtml(m.id)}" style="padding:0.75rem;border-left:3px solid ${m.author === 'a' ? 'var(--cyan)' : 'var(--amber)'};background:var(--surface-sub)">
     <div class="flex-between" style="margin-bottom:0.35rem">
       <strong>${escapeHtml(pLabel(p))}${two ? ` <span class="muted" style="font-weight:400">(${m.author.toUpperCase()})</span>` : ''}</strong>
       <span class="flex-gap">${badges}<span class="muted" style="font-size:0.72rem">${m.durationMs ? `${formatDuration(m.durationMs)} · ` : ''}${fs.long ? `${pagesOf(m.text)} pages · ` : ''}${escapeHtml(timeAgo(m.at))}</span>

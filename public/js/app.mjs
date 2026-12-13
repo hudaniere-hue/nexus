@@ -1,6 +1,7 @@
 import { api } from './api.mjs';
 import { setLocalModels } from './models.mjs';
 import { hydrateIcons } from './icons.mjs';
+import { demarrerTheme } from './theme.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { renderArena } from './views/arena.mjs';
 import { renderDashboard } from './views/dashboard.mjs';
@@ -495,7 +496,7 @@ async function loadStatus({ force = false } = {}) {
   // Chaque partie s'affiche dès qu'elle arrive : la lecture du quota (« agy usage ») prend environ 2 s.
   await Promise.all([
     api.getHealth().then((health) => { if (health) { appState.health = health; renderStatusStrip(); } }).catch(() => null),
-    api.getQuota(force).then((quota) => { if (quota?.agy) { appState.quota = quota.agy; renderStatusStrip(); } }).catch(() => null),
+    api.getQuota(force).then((quota) => { if (quota?.agy) { appState.quota = quota.agy; renderStatusStrip(); document.dispatchEvent(new CustomEvent('nexus:quota')); } }).catch(() => null),
     api.t3Etat().then((st) => { if (st) updateT3Health(st); }).catch(() => null),
     api.getHome().then((home) => { if (home) afficherPillsNav(home); }).catch(() => null),
   ]);
@@ -756,6 +757,7 @@ function setupPalette() {
 
 async function boot() {
   hydrateIcons(document);
+  demarrerTheme();
   setupPalette();
 
   document.querySelectorAll('.nav-item').forEach((btn) => {

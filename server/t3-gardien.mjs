@@ -8,6 +8,7 @@
  * - Journal : data/logs/t3.log. La sortie normale de T3 n'est pas gardée : elle contient un jeton de connexion.
  * Si T3 est absent ou en panne, le reste de NEXUS marche comme avant.
  */
+import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -100,6 +101,8 @@ async function closeT3(pid) {
   return !alive(pid);
 }
 
+const THEME_1_19 = '4c66d2175d61e1d8552f8b839359ddbba388683980d7ddc8eb02957d3d48f96f';
+
 /** Premier démarrage : réglages prudents (accord demandé) et thème NEXUS. Ne change jamais un réglage existant. */
 function prepareHome(home) {
   const user = path.join(home, 'userdata');
@@ -114,7 +117,10 @@ function prepareHome(home) {
   }
   const theme = path.join(user, 'themes', 'nexus-studio.json');
   const source = path.join(ROOT_DIR, 'outils', 't3-theme-nexus-studio.json');
-  if (!fs.existsSync(theme) && fs.existsSync(source)) fs.copyFileSync(source, theme);
+  if (!fs.existsSync(source)) return;
+  // L'ancien thème livré (1.19.0), jamais modifié, est remplacé par le nouveau ; un thème retouché à la main est gardé.
+  const ancien = fs.existsSync(theme) && createHash('sha256').update(fs.readFileSync(theme, 'utf8').replace(/\r\n/g, '\n')).digest('hex') === THEME_1_19;
+  if (!fs.existsSync(theme) || ancien) fs.copyFileSync(source, theme);
 }
 
 function launch() {

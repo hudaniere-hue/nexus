@@ -1,5 +1,11 @@
 # Changements
 
+## 1.20.0 (13/12/2026) : style « Soft UI », clair et sombre
+
+- Nouveau style en relief, avec un bouton Clair / Sombre en haut de page et dans la barre de l’Atelier. Au premier lancement : le thème de Windows.
+- L’Atelier T3 suit le thème de NEXUS, sauf si tu as choisi un autre thème dans T3.
+- Accueil : jauge du quota de Gemini (5 h ou 7 jours), affichée seulement quand le quota est lu.
+
 ## 1.19.0 (13/12/2026) : première version partagée
 
 - Marche avec une seule IA (Claude Code ou Antigravity), sans carte graphique particulière.

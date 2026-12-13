@@ -52,7 +52,7 @@ function renderTailscaleSection(ts, ui) {
           if (p.dnsName && p.dnsName !== p.shortDns) targetOptions.push({ val: p.dnsName, label: `${p.dnsName} (MagicDNS)` });
 
           return `
-            <div class="card" style="padding:0.95rem;background:rgba(7,10,18,0.72);border-left:3px solid ${p.online ? 'var(--ok)' : 'var(--dim)'};display:grid;gap:0.65rem">
+            <div class="card" style="padding:0.95rem;background:var(--surface-sub);border-left:3px solid ${p.online ? 'var(--ok)' : 'var(--dim)'};display:grid;gap:0.65rem">
               <div class="flex-between">
                 <div class="flex-gap">
                   <span class="dot ${p.online ? 'dot-ok' : 'dot-muted'}"></span>
@@ -149,7 +149,7 @@ export function renderFleet(container, ctx) {
         ${nodes.map((n) => {
           const check = n.lastCheck;
           return `
-            <div class="card" style="background:rgba(7,10,18,0.65);border-top:3px solid ${n.type === 'ssh' ? 'var(--violet)' : 'var(--cyan)'};display:grid;gap:0.65rem;min-width:0;overflow:hidden">
+            <div class="card" style="background:var(--surface-sub);border-top:3px solid ${n.type === 'ssh' ? 'var(--violet)' : 'var(--cyan)'};display:grid;gap:0.65rem;min-width:0;overflow:hidden">
               <div class="flex-between">
                 <div class="flex-gap" style="min-width:0">
                   <span class="badge ${n.type === 'ssh' ? 'badge-violet' : 'badge-cyan'}">${n.type === 'ssh' ? 'SSH DISTANT' : 'LOCAL'}</span>
