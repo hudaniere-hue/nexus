@@ -52,3 +52,7 @@ NEXUS a été mis au point sur Windows 11, avec une carte AMD de 16 Go. Les limi
 - `npm test` : la suite de tests, sans appel à une IA.
 
 T3 Code est un logiciel séparé, sous licence MIT (github.com/pingdotgg/t3code), téléchargé chez son auteur au moment de l'installation.
+
+## Licence
+
+NEXUS est sous licence MIT (fichier `LICENSE`) : tu peux l'utiliser, le modifier et le partager librement, en gardant la mention de licence.

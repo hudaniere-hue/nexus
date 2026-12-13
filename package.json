@@ -4,6 +4,7 @@
   "description": "NEXUS — Poste de pilotage multi-IA local pour orchestrer Antigravity (agy), Claude Code et vos nœuds SSH",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "start": "node server/index.mjs",
     "test": "node --test tests/"
