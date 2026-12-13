@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+
+/**
+ * Tests de l'intégration Atelier T3 dans NEXUS :
+ * - Validation stricte des entrées (anti-injection d'options CLI, rejet des projets SSH)
+ * - Routes /api/t3/* (etat, connexion, fils, fil, projet, discuter Claude & Antigravity)
+ * - Remontée des fils T3 dans GET /api/home (en attente, en cours, compteurs projets)
+ */
+
+let tempRoot;
+let dataDir;
+let projDir;
+let t3HomeDir;
+let server;
+let baseUrl;
+let t3Mod;
+let calls = [];
+
+const PROJ_LOCAL = 'proj-local-t3';
+const PROJ_SSH = 'proj-ssh-t3';
+
+async function apiJson(route, options = {}) {
+  const res = await fetch(`${baseUrl}${route}`, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+before(async () => {
+  tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-t3-test-'));
+  dataDir = path.join(tempRoot, 'data');
+  projDir = path.join(tempRoot, 'projet-local');
+  t3HomeDir = path.join(tempRoot, 't3-home');
+  await fs.mkdir(dataDir, { recursive: true });
+  await fs.mkdir(projDir, { recursive: true });
+  await fs.mkdir(path.join(t3HomeDir, 'userdata'), { recursive: true });
+  await fs.writeFile(path.join(t3HomeDir, 'userdata', 'environment-id'), 'env-test-123\n', 'utf8');
+  await fs.writeFile(path.join(t3HomeDir, 'userdata', 'settings.json'), JSON.stringify({
+    providerInstances: { antigravity: { driver: 'antigravity', enabled: true } },
+  }), 'utf8');
+
+  process.env.NEXUS_DATA_DIR = dataDir;
+  process.env.NEXUS_NO_QUOTA = '1';
+  process.env.NEXUS_NO_DRIVE_WATCH = '1';
+  process.env.T3CODE_HOME = t3HomeDir;
+  process.env.NEXUS_T3_URL = 'http://127.0.0.1:4771';
+
+  await fs.writeFile(path.join(dataDir, 'projects.json'), JSON.stringify([
+    {
+      id: PROJ_LOCAL,
+      name: 'Projet Local',
+      path: projDir,
+      nodeId: 'local',
+      description: 'Projet test',
+      tag: 'Essai',
+      context: { rules: 'Toujours répondre en français.' },
+    },
+    {
+      id: PROJ_SSH,
+      name: 'Projet Distant',
+      path: 'C:\\Distant',
+      nodeId: 'node-ssh-1',
+      description: 'Sur un autre PC',
+      tag: 'SSH',
+    },
+  ]), 'utf8');
+
+  t3Mod = await import('../server/t3.mjs');
+  t3Mod.setT3TestHooks({
+    ping: async () => true,
+    runner: async (args, input) => {
+      calls.push({ args, input });
+      if (args[0] === 'auth' && args[1] === 'pairing') {
+        return JSON.stringify({ credential: 'TOK-1234' });
+      }
+      if (args[0] === 'project' && args[1] === 'add') {
+        return JSON.stringify({ ok: true });
+      }
+      if (args[0] === 'thread' && args[1] === 'list') {
+        return JSON.stringify([
+          { threadId: 'thr-wait-1', title: 'Valider le patch CSS', status: 'idle', model: 'claude-sonnet-5-5', provider: 'claudeAgent', waitingForInput: true, updatedAt: '2026-12-13T01:00:00.000Z' },
+          { threadId: 'thr-run-2', title: 'Audit performance', status: 'running', model: 'gemini-4-neon-high', provider: 'antigravity', waitingForInput: false, updatedAt: '2026-12-13T01:05:00.000Z' },
+        ]);
+      }
+      if (args[0] === 'thread' && args[1] === 'show') {
+        return JSON.stringify({ thread: { status: 'idle' }, messages: [{ role: 'assistant', text: 'OK' }] });
+      }
+      if (args[0] === 'thread' && args[1] === 'start') {
+        return JSON.stringify({ threadId: 'thr-new-99' });
+      }
+      throw new Error(`Commande inattendue : ${args.join(' ')}`);
+    },
+  });
+
+  const { createNexusServer } = await import('../server/index.mjs');
+  server = await createNexusServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  t3Mod?.setT3TestHooks({ runner: null, ping: null });
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+});
+
+describe('Intégration Atelier T3 : sécurité et validation', () => {
+  it('refuse un identifiant de fil dangereux (anti-injection d’option CLI)', async () => {
+    const r = await apiJson('/api/t3/fil?id=--help');
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /invalide/i);
+  });
+
+  it('refuse un projet SSH sur /api/t3/fils et /api/t3/discuter', async () => {
+    const r1 = await apiJson(`/api/t3/fils?projet=${PROJ_SSH}`);
+    assert.equal(r1.status, 400);
+    assert.match(r1.body.error, /SSH/i);
+
+    const r2 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_SSH, texte: 'Bonjour' }),
+    });
+    assert.equal(r2.status, 400);
+    assert.match(r2.body.error, /SSH/i);
+  });
+
+  it('refuse un fournisseur ou un modèle malveillant', async () => {
+    const r1 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Salut', provider: 'evil' }),
+    });
+    assert.equal(r1.status, 400);
+
+    const r2 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Salut', provider: 'claudeAgent', modele: '--exec' }),
+    });
+    assert.equal(r2.status, 400);
+  });
+});
+
+describe('Intégration Atelier T3 : routes et Accueil', () => {
+  it('GET /api/t3/etat remonte la disponibilité et les providers activés', async () => {
+    const r = await apiJson('/api/t3/etat');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.disponible, true);
+    assert.equal(r.body.environmentId, 'env-test-123');
+    assert.deepEqual(r.body.providers.map((p) => p.id), ['claudeAgent', 'antigravity']);
+  });
+
+  it('POST /api/t3/connexion renvoie un lien de pairing propre', async () => {
+    const r = await apiJson('/api/t3/connexion', { method: 'POST', body: '{}' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.url, 'http://127.0.0.1:4771/pair#token=TOK-1234');
+  });
+
+  it('POST /api/t3/discuter injecte le contexte NEXUS et gère Claude + Antigravity', async () => {
+    calls = [];
+    const r1 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Corrige le bouton', provider: 'claudeAgent', modele: 'claude-sonnet-5-5', effort: 'high' }),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.body.id, 'thr-new-99');
+    assert.equal(r1.body.page, 'http://127.0.0.1:4771/env-test-123/thr-new-99');
+    const start1 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
+    assert.ok(start1);
+    assert.ok(start1.args.includes('--option'));
+    assert.ok(start1.args.includes('effort=high'));
+    assert.match(start1.input, /Toujours répondre en français/);
+    assert.match(start1.input, /projet consigner proj-local-t3/);
+
+    calls = [];
+    const r2 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Analyse le module', provider: 'antigravity', modele: 'gemini-4-neon', effort: 'high', avecContexte: false }),
+    });
+    assert.equal(r2.status, 200);
+    const start2 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
+    assert.ok(start2.args.includes('antigravity'));
+    assert.ok(start2.args.includes('gemini-4-neon-high'));
+    assert.equal(start2.input, 'Analyse le module');
+  });
+
+  it('GET /api/home remonte les fils T3 en attente, en cours et les compteurs projet', async () => {
+    t3Mod.invalidateT3Cache();
+    const r = await apiJson('/api/home');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.t3.disponible, true);
+    assert.equal(r.body.t3.enAttente, 1);
+    assert.equal(r.body.t3.enCours, 1);
+    assert.ok(r.body.attend.some((it) => it.type === 't3_accord' && it.t3Id === 'thr-wait-1'));
+    assert.ok(r.body.enCours.some((it) => it.kind === 't3' && it.t3Id === 'thr-run-2'));
+    const proj = r.body.projets.find((p) => p.id === PROJ_LOCAL);
+    assert.equal(proj.t3Fils, 2);
+    assert.equal(proj.t3Attend, 1);
+  });
+
+  it('GET /api/home se dégrade proprement quand T3 est arrêté', async () => {
+    t3Mod.setT3TestHooks({ ping: async () => false, runner: async () => { throw new Error('offline'); } });
+    const r = await apiJson('/api/home');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.t3.disponible, false);
+    assert.equal(r.body.t3.total, 0);
+  });
+});
+
+describe('Outil nexus.mjs : commande « ici » et contrôle de confidentialité', () => {
+  const outilPath = path.resolve(import.meta.dirname, '..', 'outils', 'nexus.mjs');
+  const runOutil = (args, { cwd = projDir, input = '' } = {}) => new Promise((resolve) => {
+    const port = String(server.address().port);
+    const p = spawn(process.execPath, [outilPath, '--port', port, ...args], { cwd, windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.stderr.on('data', (d) => { stderr += d; });
+    p.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    p.stdin.end(input);
+  });
+
+  it('« ici » détecte le projet depuis sa racine ou un sous-dossier, et reste silencieux hors projet', async () => {
+    const subDir = path.join(projDir, 'sous', 'dossier');
+    await fs.mkdir(subDir, { recursive: true });
+
+    const r1 = await runOutil(['ici'], { cwd: subDir });
+    assert.equal(r1.code, 0);
+    assert.match(r1.stdout, /Projet NEXUS : Projet Local \(id : proj-local-t3\)/);
+    assert.match(r1.stdout, /Toujours répondre en français/);
+    assert.match(r1.stdout, /projet etat proj-local-t3 --ecrire -/);
+
+    const rJson = await runOutil(['ici', '--json'], { cwd: subDir });
+    assert.equal(rJson.code, 0);
+    const parsed = JSON.parse(rJson.stdout);
+    assert.equal(parsed.found, true);
+    assert.equal(parsed.project.id, PROJ_LOCAL);
+
+    const rOut = await runOutil(['ici'], { cwd: tempRoot });
+    assert.equal(rOut.code, 0);
+    assert.equal(rOut.stdout.trim(), 'Hors projet NEXUS.');
+  });
+
+  it('bloque l’écriture d’état ou de journal si privacyCheck lève une alerte, sauf --forcer', async () => {
+    const checkScript = path.join(projDir, 'check-privacy.mjs');
+    await fs.writeFile(checkScript, `
+      import fs from 'node:fs';
+      const txt = fs.readFileSync(process.argv[2], 'utf8');
+      if (/Jean Dupont/i.test(txt)) console.log('ALERTE VIVANT : Jean Dupont');
+      else console.log('OK');
+    `, 'utf8');
+    const up = await apiJson(`/api/projects/${PROJ_LOCAL}`, {
+      method: 'PUT',
+      body: JSON.stringify({ privacyCheck: { script: 'check-privacy.mjs', label: 'Personnes vivantes', alert: 'VIVANT' } }),
+    });
+    assert.equal(up.status, 200);
+
+    // 1. Texte sensible sans --forcer -> bloqué
+    const blocked = await runOutil(['projet', 'etat', PROJ_LOCAL, '--ecrire', '-'], { input: '## Où on en est\nContact : Jean Dupont\n' });
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.stderr, /contrôle de confidentialité/i);
+    assert.match(blocked.stderr, /--forcer/);
+    const stAfterBlock = await apiJson(`/api/projects/${PROJ_LOCAL}/state`);
+    assert.equal(stAfterBlock.body.etatVide, true, 'rien ne doit être écrit en cas d’alerte');
+
+    // 2. Texte propre -> accepté
+    const okWrite = await runOutil(['projet', 'etat', PROJ_LOCAL, '--ecrire', '-'], { input: '## Où on en est\nAtelier T3 opérationnel.\n\n## Prochaines étapes\nTester en réel.\n' });
+    assert.equal(okWrite.code, 0);
+    const stAfterOk = await apiJson(`/api/projects/${PROJ_LOCAL}/state`);
+    assert.match(stAfterOk.body.etat, /Atelier T3 opérationnel/);
+
+    // 3. Journal sensible -> bloqué sans --forcer, accepté avec --forcer
+    const jBlocked = await runOutil(['projet', 'consigner', PROJ_LOCAL, '--texte', 'Mention de Jean Dupont']);
+    assert.equal(jBlocked.code, 1);
+    const jForced = await runOutil(['projet', 'consigner', PROJ_LOCAL, '--texte', 'Mention de Jean Dupont', '--forcer', '--auteur', 'Antigravity']);
+    assert.equal(jForced.code, 0);
+    const stJournal = await apiJson(`/api/projects/${PROJ_LOCAL}/state`);
+    assert.equal(stJournal.body.journalTotal, 1);
+    assert.match(stJournal.body.journal[0].title, /Antigravity/);
+  });
+});

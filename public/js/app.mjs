@@ -1,0 +1,853 @@
+import { api } from './api.mjs';
+import { setLocalModels } from './models.mjs';
+import { hydrateIcons } from './icons.mjs';
+import { escapeHtml } from './markdown.mjs';
+import { renderArena } from './views/arena.mjs';
+import { renderDashboard } from './views/dashboard.mjs';
+import { presetDemande, renderDemande } from './views/demande.mjs';
+import { renderFleet } from './views/fleet.mjs';
+import { renderImages } from './views/images.mjs';
+import { renderQueue } from './views/queue.mjs';
+import { renderLots } from './views/lots.mjs';
+import { renderLibrary } from './views/library.mjs';
+import { renderMissions } from './views/missions.mjs';
+import { renderProjects } from './views/projects.mjs';
+import { renderThreads } from './views/threads.mjs';
+import { startPermissionDock } from './permission-dock.mjs';
+import { formatClock } from './format.mjs';
+import { playTone } from './sound.mjs';
+import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs';
+
+import { afficherPillsNav, montrerT3, ouvrirDansT3 } from './views/t3.mjs';
+
+const VIEW_META = {
+  dashboard: { title: 'Accueil', subtitle: 'Ce qui t’attend, tes fils T3 et l’état de chaque projet' },
+  t3: { title: 'Atelier (T3)', subtitle: 'Ton poste de travail quotidien dans T3 Code, relié à NEXUS' },
+  projects: { title: 'Projets', subtitle: 'État, journal et contexte donné aux IA ; activité récente, Git et snapshots' },
+  lots: { title: 'Lots', subtitle: 'Les lots préparés pour l’appli Gemini : lequel envoyer, lequel attend sa réponse, lequel est intégré' },
+  queue: { title: 'File et quota', subtitle: 'Ce qui tourne, ce qui attend, ce qu’il reste' },
+  images: { title: 'Images', subtitle: 'Créées sur ce PC par ta carte graphique : sans quota, rien ne sort de la machine' },
+  fleet: { title: 'Machines', subtitle: 'Ce PC et tes autres PC, joints par SSH' },
+  library: { title: 'Historique', subtitle: 'Toutes les demandes passées, les skills d’Antigravity et les préférences' },
+  threads: { title: 'Échanges IA', subtitle: 'Fils utilisés par tes IA entre elles (et par nexus.mjs)' },
+  demande: { title: 'Nouvelle demande', subtitle: 'Lancement ponctuel hors Atelier (Gemini, Ollama, autre PC)' },
+  missions: { title: 'Missions', subtitle: 'Avancé : demandes toutes prêtes, à lancer en un clic' },
+  arena: { title: 'Duel & Relais', subtitle: 'Avancé : compare deux IA côte à côte, ou fais relire l’une par l’autre' },
+};
+
+/** Adresse de chaque écran (après le #) : recharger la page ou revenir en arrière garde l'écran. */
+const ROUTES = { dashboard: 'cockpit', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
+
+const appState = {
+  data: null,
+  quota: null,
+  health: null,
+  activeView: 'dashboard',
+  ui: {
+    selectedMissionId: null,
+    missionDrafts: {},
+    missionPromptOverride: null,
+    missionAgent: null,
+    missionNodeId: 'local',
+    missionMode: null,
+    missionEffort: null,
+    missionModel: undefined,
+    missionProjectId: undefined,
+    missionCustomCwd: undefined,
+    lastMissionRun: null,
+
+    arenaKind: 'duel',
+    arenaAgentA: 'agy',
+    arenaNodeAId: 'local',
+    arenaAgentB: 'claude',
+    arenaNodeBId: 'local',
+    arenaCwd: '',
+    arenaPrompt: '',
+    arenaReviewInst: '',
+    lastArenaRun: null,
+
+    selectedProjectId: null,
+    projectScans: {},
+    projectSnapshots: {},
+    selectedHistoryRunId: null,
+    focusMode: false,
+    railExpanded: false,
+  },
+};
+
+function syncSidebarMode() {
+  const shell = document.querySelector('.app-shell');
+  const inT3 = appState.activeView === 't3';
+  const focus = inT3 && Boolean(appState.ui.focusMode);
+  const rail = inT3 && !focus && !appState.ui.railExpanded;
+  shell?.classList.toggle('focus-mode', focus);
+  shell?.classList.toggle('rail-mode', rail);
+  document.getElementById('t3-focus-btn')?.classList.toggle('active', focus);
+  document.getElementById('t3-rail-btn')?.classList.toggle('active', !rail && !focus);
+}
+
+function setFocusMode(on) {
+  appState.ui.focusMode = Boolean(on);
+  syncSidebarMode();
+}
+
+function toggleFocusMode() {
+  setFocusMode(!appState.ui.focusMode);
+}
+
+function toggleRailMode() {
+  if (appState.ui.focusMode) {
+    appState.ui.focusMode = false;
+    appState.ui.railExpanded = true;
+  } else {
+    appState.ui.railExpanded = !appState.ui.railExpanded;
+  }
+  syncSidebarMode();
+}
+
+function updateT3Health(t3State) {
+  const dot = document.getElementById('dot-t3');
+  const tag = document.getElementById('status-t3');
+  if (!dot || !tag || !t3State) return;
+  if (!t3State.configure) {
+    dot.className = 'dot dot-muted';
+    tag.textContent = 'Off';
+  } else if (t3State.disponible) {
+    dot.className = 'dot dot-ok';
+    tag.textContent = 'Prêt';
+  } else {
+    const starting = t3State.garde?.etat === 'demarrage';
+    dot.className = `dot ${starting ? 'dot-warn' : 'dot-err'}`;
+    tag.textContent = starting ? 'Démarre' : t3State.garde?.etat === 'pause' ? 'En pause' : 'Arrêté';
+  }
+}
+
+function notify(message, type = 'info') {
+  const stack = document.getElementById('toast-stack');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  stack.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 4200);
+}
+
+function updateSidebarHealth() {
+  const data = appState.data;
+  if (!data) return;
+  const { env, nodes, settings } = data;
+  const dotAgy = document.getElementById('dot-agy');
+  const dotClaude = document.getElementById('dot-claude');
+  const dotSsh = document.getElementById('dot-ssh');
+
+  dotAgy.className = `dot ${env.tools.agy.available ? 'dot-ok' : 'dot-err'}`;
+  document.getElementById('status-agy').textContent = env.tools.agy.available ? 'Prêt' : 'Absent';
+
+  dotClaude.className = `dot ${env.tools.claude.available ? 'dot-ok' : 'dot-err'}`;
+  document.getElementById('status-claude').textContent = env.tools.claude.available ? 'Prêt' : 'Absent';
+
+  const sshCount = nodes.filter((n) => n.type === 'ssh').length;
+  dotSsh.className = `dot ${sshCount > 0 ? 'dot-ok' : 'dot-warn'}`;
+  document.getElementById('status-ssh').textContent = sshCount > 0 ? `${sshCount} PC` : '0 PC';
+
+  document.getElementById('machine-meta').textContent = `${env.host} · ${env.cores}T · ${env.totalMemGB} Go RAM`;
+  document.getElementById('sidebar-health').title = 'Cliquer pour revérifier les outils installés';
+  document.getElementById('sound-toggle-label').textContent = settings.soundEnabled ? 'Sons ON' : 'Sons OFF';
+}
+
+function openGenericModal(htmlContent, bindFn) {
+  const backdrop = document.getElementById('generic-modal');
+  const card = document.getElementById('generic-modal-card');
+  card.innerHTML = htmlContent;
+  backdrop.classList.remove('hidden');
+  hydrateIcons(card);
+  const close = () => backdrop.classList.add('hidden');
+  card.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', close));
+  bindFn?.(card, close);
+}
+
+function openNewMissionModal() {
+  openGenericModal(`
+    <div class="card-header">
+      <h2 class="card-title">Créer un modèle de mission</h2>
+      <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Fermer</button>
+    </div>
+    <div style="display:grid;gap:0.8rem">
+      <div class="form-row">
+        <div class="field"><label>Titre</label><input type="text" id="nm-title" placeholder="Ex: Résumé quotidien d’un dossier"></div>
+        <div class="field"><label>Catégorie</label><input type="text" id="nm-cat" value="Personnalisée"></div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label>IA recommandée</label>
+          <select id="nm-agent"><option value="agy">Antigravity (agy)</option><option value="claude">Claude Code</option></select>
+        </div>
+        <div class="field">
+          <label>Mode</label>
+          <select id="nm-mode"><option value="plan">plan</option><option value="accept-edits">accept-edits</option><option value="auto">auto (Claude seulement ; Gemini → accept-edits)</option></select>
+        </div>
+      </div>
+      <div class="field"><label>Description courte</label><input type="text" id="nm-desc" placeholder="À quoi sert cette mission ?"></div>
+      <div class="field"><label>Template du prompt</label><textarea id="nm-prompt" placeholder="Écris ton instruction réutilisable..."></textarea></div>
+      <div class="flex-between">
+        <span></span>
+        <button class="btn btn-primary" type="button" id="nm-save">Enregistrer la mission</button>
+      </div>
+    </div>
+  `, (card, close) => {
+    card.querySelector('#nm-save').addEventListener('click', async () => {
+      const title = card.querySelector('#nm-title').value.trim();
+      const promptTemplate = card.querySelector('#nm-prompt').value.trim();
+      if (!title || !promptTemplate) return notify('Titre et prompt requis.', 'err');
+      const created = await api.createMission({
+        title,
+        category: card.querySelector('#nm-cat').value.trim(),
+        recommendedAgent: card.querySelector('#nm-agent').value,
+        recommendedMode: card.querySelector('#nm-mode').value,
+        description: card.querySelector('#nm-desc').value.trim(),
+        promptTemplate,
+        variables: [],
+      });
+      appState.ui.selectedMissionId = created.id;
+      appState.ui.missionPromptOverride = null;
+      close();
+      notify('Mission créée !', 'ok');
+      await refreshState();
+    });
+  });
+}
+
+/** Fenêtre projet : ajout (project absent) ou modification. Le chemin est celui de la machine choisie. */
+function openProjectModal(project = null) {
+  const nodes = appState.data?.nodes || [];
+  const nodeId = project?.nodeId || 'local';
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  openGenericModal(`
+    <div class="card-header">
+      <h2 class="card-title">${project ? 'Modifier le projet' : 'Ajouter un dossier projet'}</h2>
+      <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Fermer</button>
+    </div>
+    <div style="display:grid;gap:0.8rem">
+      <div class="form-row">
+        <div class="field"><label>Nom affiché</label><input type="text" id="np-name" placeholder="Ex: Mon Projet Web" value="${esc(project?.name)}"></div>
+        <div class="field"><label>Étiquette (sert au filtre)</label><input type="text" id="np-tag" list="np-tag-list" value="${esc(project?.tag || 'Projet')}">
+          <datalist id="np-tag-list">${[...new Set((appState.data?.projects || []).map((p) => p.tag).filter(Boolean))].map((tg) => `<option value="${esc(tg)}">`).join('')}</datalist></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Machine où se trouve le dossier</label>
+          <select id="np-node">${nodes.map((n) => `<option value="${esc(n.id)}" ${n.id === nodeId ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Chemin complet sur cette machine</label><input type="text" id="np-path" placeholder="Ex: Z:\\MonProjet ou C:\\Users\\moi\\Desktop\\Projet" value="${esc(project?.path)}"></div>
+      </div>
+      <p class="muted" style="margin:0;font-size:0.76rem">Dossier de ce PC : vérifié tout de suite. Dossier d’un autre PC : vérifié au lancement d’une mission.</p>
+      <div class="field"><label>Description</label><input type="text" id="np-desc" placeholder="Optionnel" value="${esc(project?.description)}"></div>
+      <div class="field"><label>Modifications par les IA d’un fil</label>
+        <select id="np-edit">
+          <option value="full" ${project?.editPolicy !== 'none' ? 'selected' : ''}>Possibles, un tour à la fois, sur ta confirmation</option>
+          <option value="none" ${project?.editPolicy === 'none' ? 'selected' : ''}>Aucune (lecture seule)</option>
+        </select></div>
+      <div class="flex-between">
+        <span></span>
+        <button class="btn btn-primary" type="button" id="np-save">${project ? 'Enregistrer' : 'Ajouter'}</button>
+      </div>
+    </div>
+  `, (card, close) => {
+    card.querySelector('#np-save').addEventListener('click', async () => {
+      const payload = {
+        name: card.querySelector('#np-name').value.trim(),
+        tag: card.querySelector('#np-tag').value.trim(),
+        nodeId: card.querySelector('#np-node').value,
+        path: card.querySelector('#np-path').value.trim(),
+        description: card.querySelector('#np-desc').value.trim(),
+        editPolicy: card.querySelector('#np-edit').value,
+      };
+      try {
+        const saved = project ? await api.updateProject(project.id, payload) : await api.createProject(payload);
+        appState.ui.selectedProjectId = saved.id;
+        close();
+        notify(project ? 'Projet modifié.' : 'Projet ajouté.', 'ok');
+        await refreshState();
+      } catch (err) {
+        notify(err.message, 'err');
+      }
+    });
+  });
+}
+
+function openNewProjectModal() {
+  openProjectModal(null);
+}
+
+function openNewNodeModal() {
+  openGenericModal(`
+    <div class="card-header">
+      <h2 class="card-title">Ajouter un PC distant (Pont SSH)</h2>
+      <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Fermer</button>
+    </div>
+    <div style="display:grid;gap:0.8rem">
+      <div class="form-row">
+        <div class="field"><label>Nom du PC</label><input type="text" id="nn-name" placeholder="Ex: PC Claude — Bureau"></div>
+        <div class="field"><label>Alias SSH ou user@ip</label><input type="text" id="nn-alias" placeholder="Ex: pc-claude ou moi@192.168.1.50"></div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label>Système distant</label>
+          <select id="nn-os"><option value="windows">Windows (PowerShell)</option><option value="linux">Linux / WSL (Bash)</option></select>
+        </div>
+        <div class="field"><label>Dossier par défaut distant</label><input type="text" id="nn-cwd" placeholder="Ex: C:\\Projets ou /home/user"></div>
+      </div>
+      <div class="field"><label>Notes</label><input type="text" id="nn-notes" placeholder="Ex: Héberge mes sessions Claude Code"></div>
+      <div class="flex-between">
+        <span class="muted" style="font-size:0.76rem">Utilise ta configuration OpenSSH existante.</span>
+        <button class="btn btn-violet" type="button" id="nn-save">Enregistrer le nœud</button>
+      </div>
+    </div>
+  `, (card, close) => {
+    card.querySelector('#nn-save').addEventListener('click', async () => {
+      try {
+        await api.createNode({
+          name: card.querySelector('#nn-name').value.trim(),
+          sshAlias: card.querySelector('#nn-alias').value.trim(),
+          remoteOs: card.querySelector('#nn-os').value,
+          defaultCwd: card.querySelector('#nn-cwd').value.trim(),
+          notes: card.querySelector('#nn-notes').value.trim(),
+        });
+        close();
+        notify('Nœud SSH ajouté ! Clique sur "Tester" pour vérifier la liaison.', 'ok');
+        await refreshState();
+      } catch (err) {
+        notify(err.message, 'err');
+      }
+    });
+  });
+}
+
+function openNewIdeaModal() {
+  openGenericModal(`
+    <div class="card-header">
+      <h2 class="card-title">Ajouter une idée au Coffre</h2>
+      <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Fermer</button>
+    </div>
+    <div style="display:grid;gap:0.8rem">
+      <div class="form-row">
+        <div class="field"><label>Titre</label><input type="text" id="ni-title" placeholder="Nom du projet"></div>
+        <div class="field"><label>Badge</label><input type="text" id="ni-badge" value="Idée future"></div>
+      </div>
+      <div class="field"><label>Pitch court</label><textarea id="ni-pitch" placeholder="Pourquoi ce projet serait génial..."></textarea></div>
+      <div class="field"><label>Stack ou brief initial</label><textarea id="ni-brief" placeholder="Consignes si on envoie cette idée à une IA..."></textarea></div>
+      <div class="flex-between">
+        <span></span>
+        <button class="btn btn-primary" type="button" id="ni-save">Sauvegarder l’idée</button>
+      </div>
+    </div>
+  `, (card, close) => {
+    card.querySelector('#ni-save').addEventListener('click', async () => {
+      try {
+        await api.createIdea({
+          title: card.querySelector('#ni-title').value.trim(),
+          badge: card.querySelector('#ni-badge').value.trim(),
+          pitch: card.querySelector('#ni-pitch').value.trim(),
+          brief: card.querySelector('#ni-brief').value.trim(),
+        });
+        close();
+        notify('Idée ajoutée au coffre !', 'ok');
+        await refreshState();
+      } catch (err) {
+        notify(err.message, 'err');
+      }
+    });
+  });
+}
+
+async function openSnapshotRestoreModal(project, snapId) {
+  try {
+    const preview = await api.previewSnapshot(project.id, snapId);
+    openGenericModal(`
+      <div class="card-header">
+        <h2 class="card-title">Aperçu avant restauration</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Annuler</button>
+      </div>
+      <div style="display:grid;gap:0.85rem">
+        <p style="margin:0">Snapshot : <strong>${escapeHtml(preview.label)}</strong> (${new Date(preview.createdAt).toLocaleString('fr-FR')})</p>
+        <div class="grid-3">
+          <div class="kpi-card"><div class="kpi-label">Identiques</div><div class="kpi-value">${preview.unchangedCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Écrasés</div><div class="kpi-value" style="color:var(--amber)">${preview.willOverwrite.length}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Recréés</div><div class="kpi-value" style="color:var(--cyan)">${preview.willRecreate.length}</div></div>
+        </div>
+        ${(preview.willOverwrite.length + preview.willRecreate.length) > 0 ? `
+          <div class="cmd-preview" style="max-height:170px;overflow-y:auto">${escapeHtml([
+            ...preview.willOverwrite.map((f) => `[MODIFIÉ] ${f}`),
+            ...preview.willRecreate.map((f) => `[MANQUANT -> RECRÉÉ] ${f}`),
+          ].join('\n'))}</div>
+        ` : '<p class="muted">Tous les fichiers actuels sont déjà identiques à ce snapshot.</p>'}
+        <p class="muted" style="margin:0;font-size:0.78rem">Par sécurité, NEXUS créera automatiquement un snapshot de l’état actuel juste avant de restaurer.</p>
+        <div class="flex-between">
+          <button class="btn btn-ghost" type="button" data-close-modal>Annuler</button>
+          <button class="btn btn-danger" type="button" id="confirm-restore-btn">Confirmer et restaurer</button>
+        </div>
+      </div>
+    `, (card, close) => {
+      card.querySelector('#confirm-restore-btn').addEventListener('click', async () => {
+        const btn = card.querySelector('#confirm-restore-btn');
+        btn.disabled = true;
+        btn.textContent = 'Restauration…';
+        try {
+          const res = await api.restoreSnapshot(project.id, snapId);
+          appState.ui.projectSnapshots[project.id] = await api.listSnapshots(project.id);
+          close();
+          notify(`Restauré : ${res.restoredCount} fichier(s). Backup auto créé.`, 'ok');
+          renderCurrentView();
+        } catch (err) {
+          notify(err.message, 'err');
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    notify(err.message, 'err');
+  }
+}
+
+/* ---------- Adresse par écran (#/fils/<id>, #/bibliotheque…) ---------- */
+
+function currentHash() {
+  const ui = appState.ui;
+  const view = appState.activeView;
+  const sub = view === 'threads' ? (ui.threadId === 'new' ? 'nouveau' : ui.threadId || '')
+    : view === 'library' ? (ui.selectedHistoryRunId || '')
+      : view === 'demande' ? (ui.demande?.projectId || '')
+        : view === 'lots' ? (ui.lotId || '')
+        : '';
+  return `#/${ROUTES[view] || 'cockpit'}${sub ? `/${encodeURIComponent(sub)}` : ''}`;
+}
+
+/** Écrit l'adresse de l'écran affiché. L'accueil sans rien dans l'adresse reste tel quel (raccourci du bureau). */
+function syncHash() {
+  const hash = currentHash();
+  if (location.hash === hash) return;
+  if (!location.hash && hash === '#/cockpit') return;
+  location.hash = hash;
+}
+
+/** Lit l'adresse et règle l'écran en conséquence. Renvoie false si l'adresse ne désigne aucun écran. */
+function applyHash() {
+  const m = location.hash.match(/^#\/([a-z]+)(?:\/(.+))?$/);
+  const view = m ? Object.keys(ROUTES).find((k) => ROUTES[k] === m[1]) : '';
+  if (!view) return false;
+  let sub = '';
+  try {
+    sub = m[2] ? decodeURIComponent(m[2]) : '';
+  } catch {
+    sub = '';
+  }
+  appState.activeView = view;
+  if (view === 'threads') appState.ui.threadId = sub === 'nouveau' ? 'new' : sub;
+  if (view === 'library' && sub) appState.ui.selectedHistoryRunId = sub;
+  if (view === 'lots') appState.ui.lotId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(sub) ? sub : '';
+  // #/demande/<projet> : la page s'ouvre sur ce projet (les données doivent être chargées).
+  if (view === 'demande' && sub && appState.data && appState.ui.demande?.projectId !== sub && appState.data.projects.some((x) => x.id === sub)) {
+    presetDemande(buildContext(), sub);
+  }
+  return true;
+}
+
+/* ---------- Bandeau : gardien et quota de Gemini ---------- */
+
+const QUOTA_LOW_PCT = 15;
+
+function gaugeHtml(label, limit) {
+  if (!limit) return '';
+  const pct = Math.max(0, Math.min(100, Number(limit.remainingPct) || 0));
+  const cls = pct < QUOTA_LOW_PCT ? 'low' : pct < 40 ? 'mid' : 'ok';
+  const reset = limit.resetAt ? ` — remise à zéro vers ${formatClock(limit.resetAt)}` : '';
+  return `<span class="gauge ${cls}" title="Quota Gemini, ${label} : il reste ${pct} %${reset}"><span class="gauge-label">${label}</span><span class="gauge-bar"><span style="width:${pct}%"></span></span><span class="gauge-pct">${pct} %</span></span>`;
+}
+
+function renderStatusStrip() {
+  const strip = document.getElementById('status-strip');
+  if (!strip) return;
+  const h = appState.health;
+  const q = appState.quota;
+  const parts = [];
+  if (h) {
+    const seen = h.guardianSeenAt ? Date.now() - new Date(h.guardianSeenAt).getTime() : Infinity;
+    const watched = seen < 90 * 1000;
+    parts.push(watched
+      ? '<span class="strip-item" title="Le gardien veille : si NEXUS s’arrête, il le relance en moins d’une minute."><span class="dot dot-ok"></span> Surveillé</span>'
+      : `<span class="strip-item strip-warn" title="Le gardien ne donne pas signe de vie${h.guardianSeenAt ? ` (dernier signe : ${formatClock(h.guardianSeenAt)})` : ''} : si NEXUS s’arrête, il ne sera pas relancé tout seul. Il revient normalement en 5 minutes (tâche planifiée « NEXUS (arriere-plan) »)."><span class="dot dot-warn"></span> Sans surveillance</span>`);
+  }
+  if (q) {
+    if (q.exhaustedUntil) {
+      parts.push(`<button class="strip-item strip-danger" type="button" id="strip-quota" title="Cliquer pour relire le quota">Quota Gemini épuisé · remise à zéro vers ${formatClock(q.exhaustedUntil)}</button>`);
+    } else if (q.known) {
+      parts.push(`<button class="strip-item" type="button" id="strip-quota" title="Cliquer pour relire le quota"><span class="strip-title">Gemini (Antigravity)</span>${gaugeHtml('5 h', q.fiveHour)}${gaugeHtml('semaine', q.weekly)}</button>`);
+    } else {
+      parts.push('<button class="strip-item muted" type="button" id="strip-quota" title="« agy usage » n’a pas répondu ou son format a changé. Cliquer pour réessayer.">Quota Gemini : inconnu</button>');
+    }
+  }
+  strip.innerHTML = parts.join('');
+  strip.hidden = parts.length === 0;
+  strip.querySelector('#strip-quota')?.addEventListener('click', () => loadStatus({ force: true }));
+}
+
+let statusTimer = null;
+async function loadStatus({ force = false } = {}) {
+  // Chaque partie s'affiche dès qu'elle arrive : la lecture du quota (« agy usage ») prend environ 2 s.
+  await Promise.all([
+    api.getHealth().then((health) => { if (health) { appState.health = health; renderStatusStrip(); } }).catch(() => null),
+    api.getQuota(force).then((quota) => { if (quota?.agy) { appState.quota = quota.agy; renderStatusStrip(); } }).catch(() => null),
+    api.t3Etat().then((st) => { if (st) updateT3Health(st); }).catch(() => null),
+    api.getHome().then((home) => { if (home) afficherPillsNav(home); }).catch(() => null),
+  ]);
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => loadStatus(), 60 * 1000);
+}
+
+/**
+ * Avant de lancer Gemini (agy) : s'il reste moins de 15 % du quota des 5 heures (ou s'il est épuisé),
+ * le premier clic prévient, le deuxième lance quand même. Renvoie true si le lancement peut partir.
+ */
+function quotaGate(btn, usesAgy) {
+  const q = appState.quota;
+  if (!usesAgy || !q || !btn) return true;
+  const pct = q.known && q.fiveHour ? Number(q.fiveHour.remainingPct) : null;
+  if (!q.exhaustedUntil && !(pct !== null && pct < QUOTA_LOW_PCT)) return true;
+  if (btn.dataset.quotaOk === '1') {
+    delete btn.dataset.quotaOk;
+    return true;
+  }
+  btn.dataset.quotaOk = '1';
+  setTimeout(() => { delete btn.dataset.quotaOk; }, 20000);
+  const reset = q.fiveHour?.resetAt ? ` (remise à zéro vers ${formatClock(q.fiveHour.resetAt)})` : '';
+  notify(q.exhaustedUntil
+    ? `Quota Gemini épuisé (remise à zéro vers ${formatClock(q.exhaustedUntil)}). Clique encore sur le bouton pour lancer quand même.`
+    : `Il reste ${pct} % du quota Gemini${reset}. Clique encore sur le bouton pour lancer quand même.`, 'err');
+  return false;
+}
+
+function buildContext() {
+  return {
+    // Lu à chaque usage : un écran qui se redessine lui-même après un rafraîchissement voit les données à jour.
+    get state() { return appState.data; },
+    ui: appState.ui,
+    // Jauge de quota de Gemini lue par le bandeau (null tant qu'elle n'est pas arrivée).
+    get quota() { return appState.quota; },
+    get health() { return appState.health; },
+    activeView: () => appState.activeView,
+    notify,
+    refreshState,
+    navigate,
+    syncHash,
+    quotaGate,
+    // « Nouvelle demande », au besoin déjà réglée sur un projet (undefined : on garde le brouillon en cours).
+    // extra (1.10.0) : { title, text } pour une demande déjà écrite (« Travailler cette piste »).
+    openDemande: (projectId, extra) => {
+      if (projectId !== undefined) presetDemande(buildContext(), projectId, extra);
+      navigate('demande');
+    },
+    refreshQuota: (force = false) => loadStatus({ force }),
+    openModal: openGenericModal,
+    openNewMissionModal,
+    openNewProjectModal,
+    openEditProjectModal: (project) => openProjectModal(project),
+    openNewNodeModal,
+    openNewIdeaModal,
+    openSnapshotRestoreModal,
+    launchMissionById: (missionId) => {
+      const ui = appState.ui;
+      ui.selectedMissionId = missionId;
+      ui.missionPromptOverride = null;
+      // Mêmes remises à zéro qu'un clic sur la mission (ses réglages conseillés s'appliquent).
+      ui.missionAgent = null;
+      ui.missionMode = null;
+      ui.missionEffort = null;
+      ui.missionModel = undefined;
+      ui.missionProjectId = undefined;
+      ui.missionCustomCwd = undefined;
+      ui.missionTimeout = undefined;
+      ui.missionDirect = undefined;
+      if (appState.data?.missions?.find((m) => m.id === missionId)?.recommendedNodeId) ui.missionNodeId = undefined;
+      navigate('missions');
+    },
+    openRunInHistory: (runId) => {
+      appState.ui.selectedHistoryRunId = runId;
+      navigate('library');
+    },
+    openThread: (threadId) => {
+      appState.ui.threadId = threadId;
+      navigate('threads');
+    },
+    openT3: (opts = {}) => {
+      navigate('t3');
+      ouvrirDansT3(opts, appState.data, buildContext());
+    },
+    toggleFocusMode,
+    toggleRailMode,
+    updateNavPills: (home) => afficherPillsNav(home),
+    sendIdeaToMission: (ideaId) => {
+      const idea = appState.data.ideas.find((i) => i.id === ideaId);
+      if (!idea) return;
+      appState.ui.selectedMissionId = 'mission-libre';
+      appState.ui.missionPromptOverride = idea.brief || idea.pitch;
+      navigate('missions');
+      notify(`Brief de "${idea.title}" prêt à lancer !`, 'info');
+    },
+    removeIdea: async (ideaId) => {
+      await api.deleteIdea(ideaId);
+      notify('Idée retirée du coffre.', 'info');
+      await refreshState();
+    },
+  };
+}
+
+function renderCurrentView() {
+  if (!appState.data) return;
+  const container = document.getElementById('view-container');
+  const meta = VIEW_META[appState.activeView] || VIEW_META.dashboard;
+  document.getElementById('page-title').textContent = meta.title;
+  document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-view') === appState.activeView);
+  });
+
+  syncHash();
+  const ctx = buildContext();
+  const inT3 = appState.activeView === 't3';
+  document.body.classList.toggle('in-t3', inT3);
+  if (!inT3 && appState.ui.focusMode) appState.ui.focusMode = false;
+  syncSidebarMode();
+  container.hidden = inT3;
+  container.style.display = inT3 ? 'none' : '';
+  montrerT3(inT3, appState.data, ctx);
+  if (inT3) return;
+  if (appState.activeView === 'dashboard') renderDashboard(container, ctx);
+  else if (appState.activeView === 'demande') renderDemande(container, ctx);
+  else if (appState.activeView === 'missions') renderMissions(container, ctx);
+  else if (appState.activeView === 'arena') renderArena(container, ctx);
+  else if (appState.activeView === 'threads') renderThreads(container, ctx);
+  else if (appState.activeView === 'projects') renderProjects(container, ctx);
+  else if (appState.activeView === 'images') renderImages(container, ctx);
+  else if (appState.activeView === 'queue') renderQueue(container, ctx);
+  else if (appState.activeView === 'lots') renderLots(container, ctx);
+  else if (appState.activeView === 'fleet') renderFleet(container, ctx);
+  else if (appState.activeView === 'library') renderLibrary(container, ctx);
+}
+
+function navigate(viewName) {
+  appState.activeView = VIEW_META[viewName] ? viewName : 'dashboard';
+  document.getElementById('sidebar').classList.remove('open');
+  renderCurrentView();
+}
+
+async function refreshState({ silent = false, force = false } = {}) {
+  appState.data = await api.getState(force);
+  if (appState.data.modelesLocaux) setLocalModels(appState.data.modelesLocaux);
+  updateSidebarHealth();
+  // Une demande vient peut-être de finir : la jauge de quota est relue (le serveur la garde 90 s).
+  if (appState.health) loadStatus();
+  if (!silent) {
+    renderCurrentView();
+  }
+}
+
+/* Palette Ctrl+K */
+function setupPalette() {
+  const modal = document.getElementById('palette-modal');
+  const input = document.getElementById('palette-input');
+  const list = document.getElementById('palette-list');
+
+  const getItems = () => {
+    const items = [
+      {
+        label: 'Atelier (T3) : Nouveau fil avec contexte NEXUS',
+        badge: 'Atelier',
+        action: () => buildContext().openT3({ compose: true }),
+      },
+      {
+        label: appState.ui.focusMode ? 'Afficher la barre latérale NEXUS (F9)' : 'Mode Focus : replier la barre latérale (F9)',
+        badge: 'Affichage',
+        action: () => toggleFocusMode(),
+      },
+      ...Object.entries(VIEW_META).map(([key, val]) => ({
+        label: `Page : ${val.title}`,
+        badge: 'Navigation',
+        action: () => navigate(key),
+      })),
+    ];
+    if (appState.data) {
+      for (const p of appState.data.projects) {
+        if (!p.nodeId || p.nodeId === 'local') {
+          items.push({
+            label: `Atelier (T3) → ${p.name}`,
+            badge: 'Ouvrir dans T3',
+            action: () => buildContext().openT3({ projectId: p.id }),
+          });
+        }
+      }
+      for (const m of appState.data.missions) {
+        items.push({
+          label: `Mission : ${m.title}`,
+          badge: m.category || (m.recommendedAgent === 'claude' ? 'Claude' : 'agy'),
+          action: () => buildContext().launchMissionById(m.id),
+        });
+      }
+      for (const p of appState.data.projects) {
+        items.push({
+          label: `Fiche projet : ${p.name}`,
+          badge: p.tag || 'Projets',
+          action: () => {
+            appState.ui.selectedProjectId = p.id;
+            navigate('projects');
+          },
+        });
+      }
+    }
+    return items;
+  };
+
+  const renderList = () => {
+    const q = input.value.trim().toLowerCase();
+    const filtered = getItems().filter((it) => it.label.toLowerCase().includes(q) || it.badge.toLowerCase().includes(q));
+    list.innerHTML = filtered.slice(0, 14).map((it, idx) => `
+      <button class="palette-item ${idx === 0 ? 'active' : ''}" type="button" data-pal-idx="${idx}">
+        <span>${escapeHtml(it.label)}</span>
+        <span class="badge badge-muted">${escapeHtml(it.badge)}</span>
+      </button>
+    `).join('') || '<div class="empty-state">Aucun résultat.</div>';
+
+    list.querySelectorAll('.palette-item').forEach((btn, idx) => {
+      btn.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        filtered[idx]?.action();
+      });
+    });
+  };
+
+  const open = () => {
+    modal.classList.remove('hidden');
+    input.value = '';
+    renderList();
+    input.focus();
+  };
+
+  document.getElementById('open-palette-btn').addEventListener('click', open);
+  input.addEventListener('input', renderList);
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+  document.getElementById('generic-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'generic-modal') e.target.classList.add('hidden');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (modal.classList.contains('hidden')) open();
+      else modal.classList.add('hidden');
+    } else if (e.key === 'F9' && appState.activeView === 't3') {
+      // F9, pas Ctrl+B : T3 se sert déjà de Ctrl+B. Le pont du relais transmet F9 quand le curseur est dans T3.
+      e.preventDefault();
+      toggleFocusMode();
+    } else if (e.key === 'Escape') {
+      modal.classList.add('hidden');
+      document.getElementById('generic-modal').classList.add('hidden');
+    }
+  });
+}
+
+async function boot() {
+  hydrateIcons(document);
+  setupPalette();
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(btn.getAttribute('data-view')));
+  });
+
+  document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+  });
+
+  document.getElementById('quick-mission-btn').addEventListener('click', () => buildContext().openT3());
+
+  document.getElementById('sound-toggle-btn').addEventListener('click', async () => {
+    if (!appState.data) return;
+    const next = !appState.data.settings.soundEnabled;
+    appState.data.settings = await api.updateSettings({ soundEnabled: next });
+    updateSidebarHealth();
+    notify(next ? 'Sons activés.' : 'Sons coupés.', 'info');
+  });
+
+  // Alertes (vague 5, A5) : notification du navigateur quand une IA a fini de répondre.
+  const alertsLabel = () => { document.getElementById('alerts-toggle-label').textContent = alertsOn() ? 'Alertes ON' : 'Alertes OFF'; };
+  alertsLabel();
+  document.getElementById('alerts-toggle-btn').addEventListener('click', async () => {
+    const res = await setAlerts(!alertsOn());
+    alertsLabel();
+    if (res.on) {
+      notify('Alertes activées : tu seras prévenu quand une IA aura fini, tant que l’onglet NEXUS reste ouvert (même en arrière-plan).', 'ok');
+      showAlert('NEXUS', 'Les alertes sont activées.');
+    } else {
+      notify(res.reason || 'Alertes coupées.', res.reason ? 'err' : 'info');
+    }
+  });
+  startTurnWatch({
+    onDone: (t) => {
+      const failed = t.status === 'error';
+      playTone(failed ? 'error' : 'done', Boolean(appState.data?.settings?.soundEnabled));
+      // Tu regardes déjà cette conversation : pas de notification en plus.
+      const watching = !document.hidden && appState.activeView === 'threads' && appState.ui.threadId === t.id;
+      if (!watching) {
+        showAlert(failed ? 'NEXUS : une demande a échoué' : 'NEXUS : réponse arrivée', t.title, () => { location.hash = `#/${ROUTES.threads}/${encodeURIComponent(t.id)}`; });
+      }
+    },
+    onT3Wait: (f) => {
+      playTone('done', Boolean(appState.data?.settings?.soundEnabled));
+      const watching = !document.hidden && appState.activeView === 't3';
+      if (!watching) {
+        showAlert('Atelier T3 attend ta réponse', `${f.projetNom ? `${f.projetNom} · ` : ''}${f.titre}`, () => {
+          buildContext().openT3({ projectId: f.projetId || '', threadUrl: f.page || '' });
+        });
+      }
+    },
+    onT3Done: (f) => {
+      playTone(f.echec ? 'error' : 'done', Boolean(appState.data?.settings?.soundEnabled));
+      if (document.hidden || appState.activeView !== 't3') {
+        showAlert(f.echec ? 'Atelier T3 : un fil a échoué' : 'Atelier T3 : réponse arrivée', `${f.projetNom ? `${f.projetNom} · ` : ''}${f.titre}`, () => {
+          buildContext().openT3({ projectId: f.projetId || '', threadUrl: f.page || '' });
+        });
+      }
+    },
+  });
+
+  startPermissionDock();
+
+  // Outils installés : gardés 10 minutes par le serveur ; un clic sur l'encadré les revérifie.
+  document.getElementById('sidebar-health').addEventListener('click', async () => {
+    await refreshState({ silent: true, force: true }).catch((err) => notify(err.message, 'err'));
+    notify('Outils revérifiés.', 'ok');
+  });
+
+  // Adresse par écran : lue au chargement, puis à chaque retour en arrière ou lien.
+  applyHash();
+  window.addEventListener('hashchange', () => {
+    if (location.hash === currentHash()) return;
+    if (!applyHash()) appState.activeView = 'dashboard';
+    renderCurrentView();
+  });
+  loadStatus();
+
+  try {
+    await refreshState({ silent: true });
+    // L'adresse est relue une fois les données là (#/demande/<projet> a besoin de la liste des projets).
+    applyHash();
+    renderCurrentView();
+  } catch (err) {
+    document.getElementById('view-container').innerHTML = `
+      <div class="card">
+        <h2 style="color:var(--danger)">Impossible de joindre le serveur NEXUS</h2>
+        <p>${escapeHtml(err.message)}</p>
+      </div>
+    `;
+  }
+}
+
+boot();

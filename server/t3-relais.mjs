@@ -1,0 +1,219 @@
+/**
+ * Relais local vers T3 Code, dans le processus de NEXUS (version 1.19.0).
+ *
+ * T3 refuse d'être affiché dans un cadre. Le relais lève cette interdiction pour la page NEXUS SEULEMENT, et ajoute à
+ * la page de T3 un petit script (« pont ») qui dit à NEXUS quel fil ou quel projet est affiché : c'est ce qui permet à
+ * la barre de l'Atelier de suivre T3. Il n'écoute que sur 127.0.0.1, et contrôle Host et Origin (pages et WebSocket).
+ */
+import http from 'node:http';
+import net from 'node:net';
+import { HOST } from './config.mjs';
+
+export const PONT_PATH = '/__nexus/pont.js';
+
+/** Script ajouté à la page de T3. Il ne parle qu'aux adresses de NEXUS données ici, et ne lit aucun texte de conversation. */
+export function pontScript(origins) {
+  return `(() => {
+  if (window.parent === window) return;
+  const permis = ${JSON.stringify(origins)};
+  let origine = '';
+  try { origine = (location.ancestorOrigins && location.ancestorOrigins[0]) || new URL(document.referrer).origin; } catch {}
+  if (!permis.includes(origine)) return;
+  const lire = (cle) => { try { return JSON.parse(localStorage.getItem(cle) || 'null'); } catch { return null; } };
+  // Brouillon (fil pas encore envoyé) : T3 note son projet dans le navigateur.
+  const projetDuBrouillon = (id) => {
+    const vu = new Set();
+    const chercher = (o, n) => {
+      if (!o || typeof o !== 'object' || n > 6 || vu.has(o)) return null;
+      vu.add(o);
+      if (o[id] && typeof o[id] === 'object' && o[id].projectId) return o[id];
+      for (const v of Object.values(o)) { const r = chercher(v, n + 1); if (r) return r; }
+      return null;
+    };
+    return chercher(lire('t3code:composer-drafts:v1'), 0);
+  };
+  let dernier = '';
+  const dire = () => {
+    const m = location.pathname.match(/^\\/draft\\/([^/]+)/);
+    const b = m ? projetDuBrouillon(decodeURIComponent(m[1])) : null;
+    const msg = { type: 'nexus-t3', chemin: location.pathname, projetT3: (b && b.projectId) || '' };
+    const cle = JSON.stringify(msg);
+    if (cle === dernier) return;
+    dernier = cle;
+    window.parent.postMessage(msg, origine);
+  };
+  setInterval(dire, 500);
+  dire();
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || e.origin !== origine || !e.data) return;
+    const d = e.data;
+    if (d.type === 'nexus-recharger') location.reload();
+    if (d.type === 'nexus-redire') { dernier = ''; dire(); }
+    if (d.type === 'nexus-aller' && typeof d.chemin === 'string' && /^\\/(?![\\/\\\\])/.test(d.chemin)) location.assign(d.chemin);
+  });
+  // F9 : mode Focus de NEXUS, même quand le curseur est dans T3 (Ctrl+B et Ctrl+K restent ceux de T3).
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-focus' }, origine); }
+  }, true);
+})();
+`;
+}
+
+const NOUVEAU_PATH = '/__nexus/nouveau';
+
+/** Adresse (dans le relais) qui ouvre un nouveau fil T3 dans un projet précis. */
+export function nouveauFilPath({ projetT3, environnement, dossier, mode }) {
+  return `${NOUVEAU_PATH}?${new URLSearchParams({ projet: projetT3, env: environnement, dossier, mode })}`;
+}
+
+/**
+ * Nouveau fil dans un projet précis. T3 0.1.16 n'a pas d'adresse pour cela : il garde ses brouillons dans le navigateur.
+ * Cette page, ouverte à la place de T3, ajoute un brouillon vide (ou reprend celui du projet), puis ouvre T3 dessus.
+ * Aucun autre brouillon n'est touché. Si T3 change ce format, la page va simplement à l'accueil de T3.
+ */
+const PAGE_NOUVEAU = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Nouveau fil</title><style>html{color-scheme:dark}body{background:#0b0d12}</style></head><body><script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const projet = q.get('projet') || '', env = q.get('env') || '', mode = q.get('mode') || '';
+  let but = '/';
+  try {
+    if (!/^[\\w.:-]{1,120}$/.test(projet) || !/^[\\w.:-]{1,120}$/.test(env)) throw 0;
+    const CLE = 't3code:composer-drafts:v1';
+    const lu = JSON.parse(localStorage.getItem(CLE) || 'null') || { state: {}, version: 9 };
+    if (lu.version !== 9 || !lu.state || typeof lu.state !== 'object') throw 0;
+    const fils = lu.state.draftThreadsByThreadKey ||= {};
+    const parProjet = lu.state.logicalProjectDraftThreadKeyByLogicalProjectKey ||= {};
+    lu.state.draftsByThreadKey ||= {};
+    lu.state.stickyModelSelectionByProvider ||= {};
+    lu.state.stickyOptionsByModelByProvider ||= {};
+    const cle = env + ':' + (q.get('dossier') || '').toLowerCase();
+    const deja = Object.entries(fils).filter(([, f]) => f && f.projectId === projet && f.environmentId === env && !f.promotedTo).map(([id]) => id);
+    let id = deja.includes(parProjet[cle]) ? parProjet[cle] : deja[0];
+    if (!id) {
+      id = crypto.randomUUID();
+      fils[id] = { threadId: crypto.randomUUID(), environmentId: env, projectId: projet, logicalProjectKey: cle, createdAt: new Date().toISOString(), ...(mode ? { runtimeMode: mode } : {}), interactionMode: 'default', branch: null, worktreePath: null, envMode: 'local', startFromOrigin: false, promotedTo: null };
+      parProjet[cle] = id;
+      localStorage.setItem(CLE, JSON.stringify(lu));
+    }
+    localStorage.setItem('t3code:last-used-project:v1', JSON.stringify(env + ':' + projet));
+    but = '/draft/' + encodeURIComponent(id);
+  } catch {}
+  location.replace(but);
+})();
+</script></body></html>`;
+
+const PAGE_ATTENTE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>T3 Code démarre</title>
+<style>html{color-scheme:dark}body{margin:0;height:100vh;display:grid;place-items:center;background:#0b0d12;color:#aeb6c5;font:15px system-ui,sans-serif}strong{color:#eef1f6}</style></head>
+<body><p><strong>T3 Code n’est pas encore prêt.</strong><br>NEXUS s’en occupe : cette page revient toute seule.</p></body></html>`;
+
+function rewriteCsp(csp, ancestors) {
+  const rule = `frame-ancestors ${ancestors}`;
+  if (!csp) return rule;
+  if (/frame-ancestors\b/i.test(csp)) return csp.replace(/frame-ancestors[^;]*/i, rule);
+  return `${csp.replace(/;\s*$/, '')}; ${rule}`;
+}
+
+/**
+ * Crée le relais (sans l'ouvrir).
+ * @param {{ port: number, cible: number, nexusPort: number }} options port du relais, port de T3, port de NEXUS
+ */
+export function createT3Relay({ port, cible, nexusPort }) {
+  const origins = [`http://127.0.0.1:${nexusPort}`, `http://localhost:${nexusPort}`];
+  const ancestors = origins.join(' ');
+  const script = pontScript(origins);
+  const portOf = () => server.address()?.port || port;
+  const okHost = (h) => h === `127.0.0.1:${portOf()}` || h === `localhost:${portOf()}`;
+
+  /** En-têtes envoyés à T3, ou null si la requête ne vient pas de la page de T3 elle-même. */
+  const headersFor = (req) => {
+    if (!okHost(req.headers.host)) return null;
+    const out = { ...req.headers, host: `${HOST}:${cible}` };
+    if (out.origin) {
+      if (out.origin !== `http://127.0.0.1:${portOf()}` && out.origin !== `http://localhost:${portOf()}`) return null;
+      out.origin = `http://${HOST}:${cible}`;
+    } else if (req.headers.upgrade || !['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET')) {
+      // Un navigateur donne toujours l'origine pour un WebSocket ou une écriture : sans elle, ce n'est pas la page.
+      return null;
+    }
+    const site = req.headers['sec-fetch-site'];
+    // « same-site » est la page NEXUS (autre port) qui ouvre le cadre : admis pour une page, pas pour le reste.
+    if (site && site !== 'same-origin' && site !== 'none' && req.headers['sec-fetch-mode'] !== 'navigate') return null;
+    delete out['accept-encoding'];
+    return out;
+  };
+
+  const server = http.createServer((req, res) => {
+    const headers = headersFor(req);
+    if (!headers) { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Refusé'); return; }
+    if (req.url === PONT_PATH) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(script);
+      return;
+    }
+    if (String(req.url).split('?')[0] === NOUVEAU_PATH) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': `frame-ancestors ${ancestors}` });
+      res.end(PAGE_NOUVEAU);
+      return;
+    }
+    const wantsPage = (req.method || 'GET') === 'GET' && String(req.headers.accept || '').includes('text/html');
+    const wait = () => {
+      if (res.headersSent) { res.destroy(); return; }
+      if (wantsPage) {
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': `frame-ancestors ${ancestors}` });
+        res.end(PAGE_ATTENTE);
+      } else { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('T3 Code ne répond pas.'); }
+    };
+    // Page : jamais « pas modifiée », sinon le navigateur garderait une version sans le pont.
+    if (wantsPage) { delete headers['if-none-match']; delete headers['if-modified-since']; }
+    const up = http.request({ host: HOST, port: cible, path: req.url, method: req.method, headers }, (answer) => {
+      const out = { ...answer.headers };
+      delete out['x-frame-options'];
+      out['content-security-policy'] = rewriteCsp(out['content-security-policy'], ancestors);
+      const html = wantsPage && /^text\/html\b/i.test(String(out['content-type'] || ''));
+      if (wantsPage && answer.statusCode === 503) { answer.resume(); wait(); return; }
+      if (!html || answer.statusCode !== 200) {
+        res.writeHead(answer.statusCode || 502, out);
+        answer.pipe(res);
+        answer.on('error', () => res.destroy());
+        return;
+      }
+      const parts = [];
+      answer.on('data', (d) => parts.push(d));
+      answer.on('error', wait);
+      answer.on('end', () => {
+        const page = Buffer.concat(parts).toString('utf8').replace(/<head([^>]*)>/i, `<head$1><script src="${PONT_PATH}"></script>`);
+        delete out['content-length'];
+        delete out['transfer-encoding'];
+        delete out.etag;
+        out['cache-control'] = 'no-store';
+        res.writeHead(200, { ...out, 'content-length': Buffer.byteLength(page) });
+        res.end(page);
+      });
+    });
+    up.on('error', wait);
+    res.on('close', () => { if (!res.writableFinished) up.destroy(); });
+    req.pipe(up);
+  });
+
+  const sockets = new Set();
+  server.on('upgrade', (req, client, head) => {
+    const headers = headersFor(req);
+    if (!headers) { client.destroy(); return; }
+    const up = net.connect(cible, HOST, () => {
+      up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`);
+      if (head.length) up.write(head);
+      up.pipe(client);
+      client.pipe(up);
+    });
+    sockets.add(client);
+    const end = () => { sockets.delete(client); client.destroy(); up.destroy(); };
+    for (const s of [up, client]) { s.on('error', end); s.on('close', end); }
+  });
+  /** Ferme tout de suite, liaisons ouvertes comprises (tests, changement de port). */
+  server.closeNow = () => new Promise((resolve) => {
+    for (const s of sockets) s.destroy();
+    server.close(() => resolve());
+    server.closeAllConnections?.();
+  });
+  return server;
+}

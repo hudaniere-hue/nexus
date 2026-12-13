@@ -1,0 +1,11 @@
+# Tout ce qui est propre à chaque personne reste sur son PC.
+/data/
+/t3/
+/sauvegardes/
+node_modules/
+__pycache__/
+.claude/settings.local.json
+*.log
+*.tmp
+*.orig
+.env*

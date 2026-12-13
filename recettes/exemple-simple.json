@@ -1,0 +1,19 @@
+{
+  "_nexus": {
+    "titre": "Exemple simple",
+    "type": "creation",
+    "description": "Recette de départ, avec un modèle complet (SDXL ou proche).",
+    "estimationSec": 30,
+    "mpx": 1,
+    "etapes": 25,
+    "modele": "À remplacer (ComfyUI)",
+    "memoireGo": 8
+  },
+  "1": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": "A-REMPLACER.safetensors" } },
+  "2": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["1", 1], "text": "{{DESCRIPTION}}" } },
+  "3": { "class_type": "CLIPTextEncode", "inputs": { "clip": ["1", 1], "text": "blurry, low quality, watermark" } },
+  "4": { "class_type": "EmptyLatentImage", "inputs": { "width": "{{LARGEUR}}", "height": "{{HAUTEUR}}", "batch_size": 1 } },
+  "5": { "class_type": "KSampler", "inputs": { "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0], "seed": "{{GRAINE}}", "steps": 25, "cfg": 6, "sampler_name": "euler", "scheduler": "normal", "denoise": 1 } },
+  "6": { "class_type": "VAEDecode", "inputs": { "samples": ["5", 0], "vae": ["1", 2] } },
+  "7": { "class_type": "SaveImage", "inputs": { "images": ["6", 0], "filename_prefix": "nexus" } }
+}

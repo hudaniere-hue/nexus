@@ -1,0 +1,101 @@
+# Installer NEXUS : guide pour l'IA qui s'en charge
+
+Tu es l'IA (Claude Code ou Antigravity) d'une personne qui veut NEXUS sur son PC. Elle n'est peut-être pas technicienne : parle simplement, en français sauf si elle écrit dans une autre langue, une étape à la fois. Lance toutes les commandes depuis le dossier de NEXUS.
+
+## Règles
+
+1. **Demande avant** d'installer un programme ou de télécharger quoi que ce soit. Annonce la taille et attends un oui clair. Un oui vaut pour cette étape seulement.
+2. **Jamais de mot de passe, de clé ni de jeton dans la conversation.** Pour une connexion, la personne lance elle-même la commande et se connecte dans son navigateur.
+3. **Rien n'est ouvert vers l'extérieur** : pas de redirection de port, pas de règle de pare-feu, pas d'option `--lan` ou `--tailscale-serve` de T3. NEXUS et T3 n'écoutent que sur 127.0.0.1.
+4. **Les demandes d'accord restent actives** dans T3 et dans Claude. Ne propose jamais le mode « accès complet » ni `--dangerously-skip-permissions`.
+5. **T3 Code en version 0.1.16 exactement**, par le script fourni. Jamais `t3 update`, `t3 up` ni `t3 service install` : l'Atelier dépend de cette version.
+6. **Ne modifie pas ses consignes personnelles** (`~/.claude/CLAUDE.md`, règles d'Antigravity) sans lui montrer le texte exact et recevoir son accord.
+7. **Ne lis pas ses images** (`data/images`), même pour vérifier.
+8. Une étape échoue : dis-le avec le message d'erreur. N'arrête aucun programme que tu n'as pas lancé (pas de `taskkill /IM node.exe`).
+9. Ne dis « c'est installé » qu'après l'étape 3, et dis ce qui n'a pas pu être vérifié.
+
+## Étape 1 : regarder ce qu'il y a
+
+```
+node installation/diagnostic.mjs
+```
+
+Le script ne change rien. S'il manque quelque chose :
+
+- **Node.js** absent ou trop ancien : `winget install OpenJS.NodeJS.LTS` (environ 30 Mo). Il faut ensuite rouvrir le terminal.
+- **Git** absent : `winget install Git.Git`.
+- **Claude Code** ou **Antigravity** : une seule des deux suffit. NEXUS lance `claude.exe` et `agy.exe` directement. Un Claude Code installé par npm (`claude.cmd`) n'est pas reconnu : proposer l'installation native décrite sur la page officielle de Claude Code.
+- La connexion au compte se fait par la personne, dans son terminal (`claude`, ou `agy login`).
+
+## Étape 2 : l'Atelier T3 Code (facultatif, conseillé)
+
+Explique : une discussion plus fluide, avec terminal et accords, environ 500 Mo, logiciel séparé sous licence MIT. Si elle dit oui :
+
+```
+node installation/installer-t3.mjs --oui
+```
+
+Tout va dans le dossier `t3\`. Le script vérifie que le lanceur reçu est bien celui attendu.
+À sa première ouverture, T3 montre un écran en anglais (« You're set ») : il suffit de cliquer sur « Start ». « Find my projects » est inutile (NEXUS fournit les projets), et la case des statistiques d'usage peut être décochée.
+Pour Gemini dans l'Atelier, une connexion Google est demandée dans T3 : c'est à la personne de la faire.
+
+## Étape 3 : lancer et vérifier
+
+La personne double-clique sur `Lancer-NEXUS.bat` et garde la fenêtre ouverte. La page s'ouvre sur http://127.0.0.1:4242. Si le port 4242 est pris par un autre programme : `powershell -File Lancer-NEXUS.ps1 -Port 4250`.
+
+```
+node installation/verifier.mjs
+```
+
+(ajouter `--port 4250` si le port a changé). Le premier démarrage de T3 peut prendre une minute.
+
+## Étape 4 : selon ses envies
+
+Demande-lui ce qui l'intéresse. Rien n'est obligatoire.
+
+**Ses projets.** Dans la page « Projets », elle ajoute un dossier. Elle peut choisir si les IA ont le droit de le modifier.
+
+**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Pour que son IA s'en serve partout, propose d'ajouter `installation/REGLE-MEMOIRE.md` à ses consignes personnelles (règle 6).
+
+**L'IA locale.** Il faut [Ollama](https://ollama.com). NEXUS propose tout seul les modèles installés. Pour en choisir un, pars de la mémoire de sa carte : le modèle doit être plus petit qu'elle d'au moins 2 Go. Regarde les tailles actuelles sur ollama.com/library au lieu de te fier à ta mémoire. Sans carte graphique, un petit modèle marche, lentement.
+
+**Les images.** Il faut un ComfyUI déjà installé et qui marche seul (dépôt, version portable ou ComfyUI Desktop). S'il n'est pas là, renvoie vers comfy.org : l'installation dépend de la carte (NVIDIA, AMD, Intel). Ensuite :
+
+```
+node installation/brancher-images.mjs --comfy "C:\chemin\ComfyUI"
+```
+
+- Version portable : le sous-dossier `ComfyUI`, à côté de `python_embeded`.
+- ComfyUI Desktop : le dossier choisi à l'installation (il contient `models`), avec `--port 8000`. NEXUS ne sait pas l'ouvrir lui-même : elle le garde ouvert.
+- Peu de mémoire de carte : `--options "--lowvram"`.
+- Le script liste les modèles complets trouvés. Pour une première recette : relancer avec `--recette-exemple <fichier>`.
+- Ses propres recettes : `recettes/LISEZ-MOI.md`. Tu peux transformer pour elle un « Export (API) » de ComfyUI en y posant les trous, et le déposer dans `data\recettes`.
+- Les modèles ont chacun leur licence : signale-la avant de les télécharger.
+
+Recharge la page Images, puis fais-lui créer une image elle-même.
+
+**Ouverture avec Windows**, sans fenêtre :
+
+```
+powershell -ExecutionPolicy Bypass -File installation\demarrage-auto.ps1
+```
+
+`-Retirer` l'enlève.
+
+**Depuis son téléphone** : possible avec Tailscale (`tailscale serve`), réservé à son compte. L'Atelier T3 reste volontairement inaccessible de l'extérieur. Ne le mets en place que si elle le demande.
+
+## Mettre à jour
+
+1. Regarde `git status`. Des fichiers modifiés par la personne : montre-les et demande quoi en faire. Ne les écrase pas.
+2. Elle ferme NEXUS (fenêtre de `Lancer-NEXUS.bat`).
+3. `git pull --ff-only`, puis lis `CHANGEMENTS.md` et résume-lui ce qui change pour elle.
+4. Si `CHANGEMENTS.md` annonce une nouvelle version de T3 : relancer l'étape 2, avec son accord.
+5. Elle rouvre NEXUS, puis `node installation/verifier.mjs`.
+
+## Dépannage
+
+- **La page ne s'ouvre pas** : lire la fenêtre de `Lancer-NEXUS.bat`. Démarrage automatique : `data\logs`.
+- **Une IA est « absente »** : vérifier que `claude --version` ou `agy --version` répond dans un terminal neuf, redémarrer NEXUS.
+- **L'Atelier ne s'ouvre pas** : attendre une minute, puis « Relancer » dans la page ; journal dans `data\logs`.
+- **Images, « mémoire insuffisante »** : réduire le format, ajouter `--lowvram`, fermer les jeux.
+- **Désinstaller** : `demarrage-auto.ps1 -Retirer`, fermer NEXUS, supprimer le dossier. Ses données sont dans `data\` : préviens-la avant.

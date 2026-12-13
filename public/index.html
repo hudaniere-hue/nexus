@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NEXUS — Poste de Pilotage Claude × Antigravity × SSH</title>
+  <link rel="icon" type="image/png" href="/nexus-icon.png">
+  <link rel="stylesheet" href="/css/nexus.css">
+</head>
+<body>
+  <div class="ambient-glow ambient-cyan" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-amber" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Barre latérale -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="orb orb-agy"></span>
+          <span class="orb orb-claude"></span>
+        </div>
+        <div>
+          <div class="brand-title">NEXUS</div>
+          <div class="brand-sub">Tes IA, tes projets</div>
+        </div>
+      </div>
+
+      <button class="cmd-trigger" id="open-palette-btn" type="button" title="Ouvrir la palette rapide (Ctrl+K)">
+        <span class="cmd-trigger-left">
+          <span class="icon-slot" data-icon="search"></span>
+          <span>Commande rapide…</span>
+        </span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+
+      <nav class="nav-menu" aria-label="Navigation principale">
+        <button class="nav-item active" data-view="dashboard" type="button" title="Accueil">
+          <span class="icon-slot" data-icon="layout"></span>
+          <span>Accueil</span>
+        </button>
+        <button class="nav-item nav-item-primary" data-view="t3" type="button" title="Atelier (T3) — Ton poste de travail quotidien">
+          <span class="icon-slot" data-icon="terminal"></span>
+          <span>Atelier (T3)</span>
+          <span class="nav-pill" id="nav-t3-pill" hidden></span>
+        </button>
+        <button class="nav-item" data-view="projects" type="button" title="Projets">
+          <span class="icon-slot" data-icon="folder"></span>
+          <span>Projets</span>
+        </button>
+        <button class="nav-item" data-view="images" type="button" title="Images">
+          <span class="icon-slot" data-icon="camera"></span>
+          <span>Images</span>
+        </button>
+        <button class="nav-item" data-view="lots" type="button" title="Lots">
+          <span class="icon-slot" data-icon="download"></span>
+          <span>Lots</span>
+        </button>
+        <button class="nav-item" data-view="queue" type="button" title="File et quota">
+          <span class="icon-slot" data-icon="radar"></span>
+          <span>File et quota</span>
+        </button>
+        <button class="nav-item" data-view="fleet" type="button" title="Machines">
+          <span class="icon-slot" data-icon="server"></span>
+          <span>Machines</span>
+        </button>
+        <button class="nav-item" data-view="library" type="button" title="Historique">
+          <span class="icon-slot" data-icon="book"></span>
+          <span>Historique</span>
+        </button>
+        <div class="nav-group" title="Les échanges automatiques entre IA et les lancements ponctuels hors Atelier.">Entre IA &amp; Avancé</div>
+        <button class="nav-item nav-item-minor" data-view="threads" type="button" title="Échanges IA — Fils entre IA (et nexus.mjs)">
+          <span class="icon-slot" data-icon="messages"></span>
+          <span>Échanges IA</span>
+          <span class="nav-pill ok" id="nav-threads-pill" hidden></span>
+        </button>
+        <button class="nav-item nav-item-minor" data-view="demande" type="button" title="Nouvelle demande — Lancement ponctuel hors Atelier">
+          <span class="icon-slot" data-icon="plus"></span>
+          <span>Nouvelle demande</span>
+        </button>
+        <button class="nav-item nav-item-minor" data-view="missions" type="button" title="Missions">
+          <span class="icon-slot" data-icon="rocket"></span>
+          <span>Missions</span>
+        </button>
+        <button class="nav-item nav-item-minor" data-view="arena" type="button" title="Duel &amp; Relais">
+          <span class="icon-slot" data-icon="swords"></span>
+          <span>Duel &amp; Relais</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="health-box" id="sidebar-health">
+          <div class="health-row" title="Atelier T3 Code">
+            <span class="dot dot-muted" id="dot-t3"></span>
+            <span>Atelier T3</span>
+            <span class="health-tag" id="status-t3">…</span>
+          </div>
+          <div class="health-row" title="Antigravity (agy)">
+            <span class="dot dot-muted" id="dot-agy"></span>
+            <span>Antigravity (agy)</span>
+            <span class="health-tag" id="status-agy">…</span>
+          </div>
+          <div class="health-row" title="Claude Code">
+            <span class="dot dot-muted" id="dot-claude"></span>
+            <span>Claude Code</span>
+            <span class="health-tag" id="status-claude">…</span>
+          </div>
+          <div class="health-row" title="Autres PC (SSH)">
+            <span class="dot dot-muted" id="dot-ssh"></span>
+            <span>Autres PC</span>
+            <span class="health-tag" id="status-ssh">…</span>
+          </div>
+        </div>
+        <div class="machine-meta" id="machine-meta">Chargement machine…</div>
+      </div>
+    </aside>
+
+    <!-- Zone principale -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="toggle-sidebar-btn" type="button" aria-label="Menu">☰</button>
+          <div>
+            <h1 class="page-title" id="page-title">Accueil</h1>
+            <p class="page-subtitle" id="page-subtitle">Ce qui t’attend, ce qui tourne, et où en est chaque projet</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost btn-sm hide-mobile" id="alerts-toggle-btn" type="button" title="Être prévenu par une notification du navigateur quand une IA a fini de répondre. L’onglet NEXUS doit rester ouvert (même en arrière-plan).">
+            <span class="icon-slot" data-icon="radar"></span>
+            <span id="alerts-toggle-label">Alertes OFF</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" id="sound-toggle-btn" type="button" title="Activer/couper les retours sonores">
+            <span class="icon-slot" data-icon="volume"></span>
+            <span id="sound-toggle-label">Sons ON</span>
+          </button>
+          <button class="btn btn-primary btn-sm" id="quick-mission-btn" type="button" aria-label="Ouvrir l’Atelier T3" title="Ouvrir l’Atelier T3 Code">
+            <span class="icon-slot" data-icon="terminal"></span>
+            <span>Atelier (T3)</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Bandeau : gardien et quota de Gemini (rempli par app.mjs) -->
+      <div class="status-strip" id="status-strip" hidden></div>
+
+      <main class="view-container" id="view-container">
+        <div class="loading-state">Initialisation du poste de pilotage NEXUS…</div>
+      </main>
+      <section id="t3-zone" hidden>
+        <header class="t3-bar">
+          <div class="t3-bar-left">
+            <button class="icon-btn mobile-only" id="t3-mobile-menu" type="button" aria-label="Menu">☰</button>
+            <button class="t3-bar-btn t3-bar-icon hide-mobile" id="t3-rail-btn" type="button" title="Déployer ou compacter la barre NEXUS">
+              <span class="icon-slot" data-icon="panel"></span>
+            </button>
+            <button class="t3-bar-btn t3-bar-icon hide-mobile" id="t3-focus-btn" type="button" title="Mode Focus : masquer la barre NEXUS (F9)">
+              <span class="icon-slot" data-icon="expand"></span>
+            </button>
+            <span class="t3-status-pill" id="t3-status-pill" title="État du serveur T3 Code">
+              <span class="dot dot-muted" id="t3-status-dot"></span>
+              <span id="t3-status-text">Atelier T3</span>
+            </span>
+            <select id="t3-projet" class="t3-proj-select" aria-label="Projet affiché dans T3" title="Suit le projet affiché dans T3. Choisis-en un autre : T3 y va aussi."></select>
+            <button class="t3-bar-btn hide-mobile" id="t3-notes-btn" type="button" title="Lire ou modifier l’état et consigner dans le journal sans quitter T3">
+              <span class="icon-slot" data-icon="book"></span>
+              <span>État &amp; Journal</span>
+            </button>
+            <button class="t3-bar-btn hide-mobile" id="t3-snap-btn" type="button" title="Créer un snapshot de sécurité NEXUS de ce projet avant une modification">
+              <span class="icon-slot" data-icon="shield"></span>
+              <span>Snapshot</span>
+            </button>
+          </div>
+          <div class="t3-bar-right">
+            <button class="t3-bar-btn primary" id="t3-compose-btn" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
+              <span class="icon-slot" data-icon="plus"></span>
+              <span>Nouveau fil avec contexte</span>
+            </button>
+            <button class="t3-bar-btn t3-bar-icon" id="t3-reload-btn" type="button" title="Recharger l’Atelier T3">
+              <span class="icon-slot" data-icon="refresh"></span>
+            </button>
+          </div>
+        </header>
+
+        <form id="t3-drawer" class="t3-drawer" hidden>
+          <div class="t3-drawer-head">
+            <div class="t3-drawer-title">
+              <span class="icon-slot" data-icon="sparkles"></span>
+              <span>Nouveau fil T3 avec contexte NEXUS</span>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="t3-drawer-close" type="button">Fermer (Esc)</button>
+          </div>
+          <div class="t3-drawer-grid">
+            <div class="segmented" role="group" aria-label="IA du fil">
+              <button type="button" data-t3-provider="claudeAgent" class="active-amber">Claude Code</button>
+              <button type="button" data-t3-provider="antigravity">Antigravity</button>
+            </div>
+            <select id="t3-modele" aria-label="Modèle IA"></select>
+            <select id="t3-effort" aria-label="Effort de réflexion" style="width:auto"></select>
+          </div>
+          <div class="t3-ctx-hint">
+            <label>
+              <input type="checkbox" id="t3-avec-contexte" checked>
+              <span>Joindre le contexte NEXUS du projet + l’outil <code>nexus.mjs</code></span>
+            </label>
+            <span id="t3-ctx-summary" class="mono">Chargement du contexte…</span>
+          </div>
+          <div id="t3-tpl-row" class="t3-tpl-row" hidden></div>
+          <textarea id="t3-texte" placeholder="Décris ce que tu veux faire sur ce projet… (Ctrl+Entrée pour lancer le fil)"></textarea>
+          <div class="t3-drawer-foot">
+            <span class="muted" id="t3-drawer-msg" style="font-size:0.78rem">Le fil s’ouvrira directement dans T3 Code ci-dessous.</span>
+            <div class="flex-gap">
+              <button class="btn btn-ghost btn-sm" id="t3-drawer-cancel" type="button">Annuler</button>
+              <button class="btn btn-primary btn-sm" id="t3-submit-btn" type="submit">Lancer dans l’Atelier</button>
+            </div>
+          </div>
+        </form>
+
+        <div id="t3-notes-drawer" class="t3-notes-drawer" hidden>
+          <div class="t3-drawer-head">
+            <div class="t3-drawer-title">
+              <span class="icon-slot" data-icon="book"></span>
+              <span id="t3-notes-title">État &amp; Journal du projet</span>
+            </div>
+            <div class="flex-gap">
+              <button class="btn btn-ghost btn-sm" id="t3-open-fiche" type="button">Ouvrir la fiche complète →</button>
+              <button class="btn btn-ghost btn-sm" id="t3-notes-close" type="button">Fermer (Esc)</button>
+            </div>
+          </div>
+          <div class="t3-notes-cols">
+            <div class="t3-notes-col">
+              <h4>État actuel (lu au début des fils T3)</h4>
+              <textarea id="t3-notes-etat" placeholder="## Où on en est&#10;…&#10;&#10;## Prochaines étapes&#10;…"></textarea>
+              <div class="flex-between">
+                <span class="muted" id="t3-notes-etat-meta" style="font-size:0.74rem"></span>
+                <button class="btn btn-primary btn-sm" id="t3-notes-save-etat" type="button">Enregistrer l’état</button>
+              </div>
+              <div class="cmd-preview t3-notes-check" id="t3-notes-etat-check" hidden></div>
+            </div>
+            <div class="t3-notes-col">
+              <h4>Consigner au journal</h4>
+              <textarea id="t3-notes-journal-in" placeholder="Fait : &#10;Trouvé : &#10;Reste à faire : &#10;Pièges : "></textarea>
+              <div class="flex-between">
+                <span class="muted" id="t3-notes-journal-meta" style="font-size:0.74rem"></span>
+                <button class="btn btn-ghost btn-sm" id="t3-notes-add-journal" type="button">Ajouter au journal</button>
+              </div>
+              <div class="cmd-preview t3-notes-check" id="t3-notes-journal-check" hidden></div>
+              <div id="t3-notes-recent" class="list-stack" style="max-height:170px;overflow-y:auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="t3-stage">
+          <iframe id="t3-cadre" title="Atelier T3 Code" allow="clipboard-read; clipboard-write; microphone"></iframe>
+          <div id="t3-offline" class="t3-offline" hidden>
+            <div class="t3-offline-card">
+              <h3><span class="dot dot-warn" id="t3-offline-dot"></span> <span id="t3-offline-title">T3 Code démarre…</span></h3>
+              <p id="t3-offline-detail">NEXUS s’en occupe.</p>
+              <div class="flex-gap">
+                <button class="btn btn-primary btn-sm" id="t3-retry-btn" type="button">Relancer T3</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Modale Palette de commandes Ctrl+K -->
+  <div class="modal-backdrop hidden" id="palette-modal" role="dialog" aria-modal="true" aria-label="Palette de commandes">
+    <div class="modal-card palette-card">
+      <div class="palette-head">
+        <span class="icon-slot" data-icon="search"></span>
+        <input type="text" id="palette-input" placeholder="Aller à une vue, lancer une mission, ouvrir un projet, inspecter une idée…" autocomplete="off">
+        <kbd>Esc</kbd>
+      </div>
+      <div class="palette-list" id="palette-list"></div>
+    </div>
+  </div>
+
+  <!-- Modale générique (Aperçu Snapshot / Nouveau Projet / Nouveau Nœud SSH) -->
+  <div class="modal-backdrop hidden" id="generic-modal" role="dialog" aria-modal="true">
+    <div class="modal-card" id="generic-modal-card"></div>
+  </div>
+
+  <!-- Conteneur de Toasts -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.mjs"></script>
+</body>
+</html>
