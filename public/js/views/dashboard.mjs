@@ -2,7 +2,7 @@ import { api } from '../api.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { EFFORT_SHORT } from '../models.mjs';
-import { formatAgo, formatTypical } from '../format.mjs';
+import { formatAgo, formatClock, formatTypical } from '../format.mjs';
 import { nodeName } from '../tag-filter.mjs';
 import { dialHtml } from '../dial.mjs';
 
@@ -226,6 +226,7 @@ function t3RecentsHtml(t3, names) {
           <span class="badge badge-cyan">${t3.total} fil${t3.total > 1 ? 's' : ''}</span>
           ${t3.enAttente ? `<span class="badge badge-amber">${t3.enAttente} en attente</span>` : ''}
           ${t3.echecs ? `<span class="badge badge-danger">${t3.echecs} en échec</span>` : ''}
+          ${t3.clos ? `<span class="badge badge-muted" title="Fils rangés dans « Clos » sur T3 : ils ne sont plus rappelés ici.">${t3.clos} clos</span>` : ''}
         </div>
         <span class="muted" style="font-size:0.8rem">${recents.length ? 'Reprends directement l’un de tes fils récents ou démarre-en un avec contexte NEXUS.' : 'Aucun fil récent : choisis un projet ci-dessous pour démarrer.'}</span>
       </div>
@@ -237,6 +238,44 @@ function t3RecentsHtml(t3, names) {
           </button>`).join('')}
       </div>
     </section>`;
+}
+
+/** 1.21.0 : heure de retour d'un fil T3 reporté. */
+export function reveilText(iso, now = Date.now()) {
+  if (!iso) return 'revient quand T3 le réveillera';
+  const min = Math.round((new Date(iso).getTime() - now) / 60000);
+  if (!Number.isFinite(min)) return 'revient quand T3 le réveillera';
+  if (min < 1) return 'réveil imminent';
+  // Heure fixe plutôt que « dans N min » : l'accueil n'est redessiné que si quelque chose change.
+  const clock = formatClock(iso, new Date(now));
+  return clock.startsWith('le ') ? `revient ${clock}` : `revient à ${clock}`;
+}
+
+/**
+ * 1.21.0 : fils T3 « Reportés », sous ce qui t'attend et ce qui tourne. Absente s'il n'y en a pas ;
+ * repliée au-delà de 3 fils (sauf si tu l'as ouverte). Les fils « Clos » ne sont que comptés dans le bandeau T3.
+ */
+export function reportesHtml(reportes, names, { open = null } = {}) {
+  if (!reportes?.length) return '';
+  const isOpen = open === null ? reportes.length <= 3 : open;
+  return `
+    <details class="card home-interia home-reportes" id="home-reportes" ${isOpen ? 'open' : ''}>
+      <summary>
+        <span class="flex-gap"><span class="icon-slot" data-icon="terminal"></span> Fils T3 reportés</span>
+        <span class="badge badge-muted">${reportes.length}</span>
+      </summary>
+      <div class="list-stack" style="margin-top:0.75rem">${reportes.map((f) => {
+        const sub = [names[f.projetId] || f.projetNom, reveilText(f.reveil)].filter(Boolean).join(' · ');
+        return `
+        <div class="list-row home-row">
+          <button class="list-row-main home-open" type="button" data-home-t3-url="${escapeHtml(f.page || '')}" data-home-t3-proj="${escapeHtml(f.projetId || '')}">
+            <span class="list-row-title">${f.enCours ? '<span class="dot dot-warn home-pulse" title="Une IA y travaille encore"></span> ' : ''}« ${escapeHtml(f.titre)} »${f.enCours ? ' <span class="badge badge-amber">travaille</span>' : ''}</span>
+            <span class="list-row-sub">${escapeHtml(sub)}</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" type="button" data-home-t3-url="${escapeHtml(f.page || '')}" data-home-t3-proj="${escapeHtml(f.projetId || '')}" data-home-act="t3_open">Ouvrir</button>
+        </div>`;
+      }).join('')}</div>
+    </details>`;
 }
 
 /** Jauge du quota : redessinée seule quand le quota arrive (la page ne saute pas). */
@@ -258,6 +297,8 @@ function draw(container, ctx, home) {
   const names = home.nomsProjets || {};
   const toolsOpen = container.querySelector('#home-tools')?.open || false;
   const interIaOpen = container.querySelector('#home-interia')?.open || false;
+  const reportesEl = container.querySelector('#home-reportes');
+  const reportesOpen = reportesEl ? reportesEl.open : null;
 
   // Sépare ce qui te concerne directement (Atelier T3, accords, lots, Drive) des échanges automatiques entre IA.
   const directAttend = (home.attend || []).filter((it) => !it.threadId || it.type === 'accord' || it.type === 'drive');
@@ -295,6 +336,7 @@ function draw(container, ctx, home) {
           </section>
         ` : ''}
       `}
+      ${reportesHtml(home.t3?.reportes, names, { open: reportesOpen })}
       </div><section class="card home-quota" id="home-quota" aria-label="Quota Gemini" hidden></section></div>
 
       <div class="card-header" style="margin:0.15rem 0 0"><h2 class="card-title">Tes projets</h2><button class="btn btn-ghost btn-sm" type="button" id="home-projects">Tous les projets</button></div>

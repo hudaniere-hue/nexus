@@ -202,6 +202,61 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
     assert.equal(proj.t3Attend, 1);
   });
 
+  it('1.21.0 : un fil « Clos » quitte l’accueil, un fil « Reporté » va dans sa sous-section', async () => {
+    t3Mod.setT3TestHooks({
+      ping: async () => true,
+      runner: async (args) => {
+        if (args[0] === 'thread' && args[1] === 'list') {
+          return JSON.stringify([
+            { threadId: 'thr-ok-1', title: 'Fil normal', status: 'idle', providerInstanceId: 'claudeAgent', waitingForInput: true, settled: false, snoozed: false, updatedAt: '2026-12-14T10:00:00.000Z' },
+            { threadId: 'thr-clos-2', title: 'Fil clos qui attend', status: 'idle', providerInstanceId: 'claudeAgent', waitingForInput: true, settled: true, settledAt: '2026-12-14T09:00:00.000Z', snoozed: false, updatedAt: '2026-12-14T11:00:00.000Z' },
+            { threadId: 'thr-clos-3', title: 'Fil clos qui travaille', status: 'running', providerInstanceId: 'claudeAgent', waitingForInput: false, settled: true, snoozed: false, updatedAt: '2026-12-14T11:30:00.000Z' },
+            { threadId: 'thr-rep-4', title: 'Reporté qui travaille', status: 'running', providerInstanceId: 'antigravity', waitingForInput: false, settled: false, snoozed: true, snoozedUntil: '2026-12-16T08:00:00.000Z', updatedAt: '2026-12-14T09:30:00.000Z' },
+            { threadId: 'thr-rep-5', title: 'Reporté à demain', status: 'idle', providerInstanceId: 'claudeAgent', waitingForInput: false, settled: false, snoozed: true, snoozedUntil: '2026-12-15T08:00:00.000Z', updatedAt: '2026-12-14T08:00:00.000Z' },
+            { threadId: 'thr-rep-6', title: 'Reporté sans heure', status: 'idle', providerInstanceId: 'claudeAgent', waitingForInput: false, settled: false, snoozed: true, snoozedUntil: null, updatedAt: '2026-12-14T07:00:00.000Z' },
+          ]);
+        }
+        throw new Error(`Commande inattendue : ${args.join(' ')}`);
+      },
+    });
+    const r = await apiJson('/api/home');
+    assert.equal(r.status, 200);
+    const t3Ids = (list) => list.filter((it) => it.t3Id).map((it) => it.t3Id);
+    assert.deepEqual(t3Ids(r.body.attend), ['thr-ok-1'], 'seul le fil normal t’attend');
+    assert.deepEqual(t3Ids(r.body.enCours), [], 'ni le clos ni le reporté ne sont « en cours »');
+    assert.equal(r.body.t3.total, 1);
+    assert.equal(r.body.t3.enAttente, 1);
+    assert.equal(r.body.t3.enCours, 0);
+    assert.equal(r.body.t3.clos, 2);
+    assert.deepEqual(r.body.t3.recents.map((f) => f.id), ['thr-ok-1']);
+    assert.deepEqual(r.body.t3.reportes.map((f) => f.id), ['thr-rep-5', 'thr-rep-4', 'thr-rep-6'], 'le plus tôt réveillé d’abord, sans heure à la fin');
+    assert.equal(r.body.t3.reportes[0].reveil, '2026-12-15T08:00:00.000Z');
+    assert.equal(r.body.t3.reportes[1].enCours, true, 'un reporté qui travaille le dit dans sa sous-section');
+    const proj = r.body.projets.find((p) => p.id === PROJ_LOCAL);
+    assert.equal(proj.t3Fils, 1);
+    assert.equal(proj.t3Attend, 1);
+    assert.equal(proj.lastActivityAt >= '2026-12-14T11:30:00.000Z', true, 'l’activité du projet compte aussi les fils clos');
+  });
+
+  it('1.21.0 : sous-section « Reportés » de l’accueil (affichage, repli, heure de retour)', async () => {
+    const { reportesHtml, reveilText } = await import('../public/js/views/dashboard.mjs');
+    assert.equal(reportesHtml([], {}), '');
+    const now = new Date('2026-12-14T10:00:00').getTime();
+    assert.equal(reveilText('', now), 'revient quand T3 le réveillera');
+    assert.equal(reveilText(new Date(now - 60000).toISOString(), now), 'réveil imminent');
+    assert.match(reveilText(new Date('2026-12-14T17:40:00').toISOString(), now), /^revient à 17 h 40$/);
+    assert.match(reveilText(new Date('2026-12-15T09:05:00').toISOString(), now), /^revient le 15\/12 à 09 h 05$/);
+    const f = (id, extra = {}) => ({ id, titre: `Fil <${id}>`, projetId: PROJ_LOCAL, page: 'http://x/', reveil: '', ...extra });
+    const three = reportesHtml([f('a'), f('b', { enCours: true }), f('c')], { [PROJ_LOCAL]: 'Projet Local' });
+    assert.match(three, /<details[^>]*id="home-reportes"[^>]* open>/, 'ouverte jusqu’à 3 fils');
+    assert.match(three, /Fil &lt;a&gt;/, 'titre échappé');
+    assert.match(three, /travaille/);
+    assert.match(three, /Projet Local · revient quand T3 le réveillera/);
+    const four = reportesHtml([f('a'), f('b'), f('c'), f('d')], {});
+    assert.doesNotMatch(four, /<details[^>]* open>/, 'repliée au-delà de 3');
+    assert.match(reportesHtml([f('a'), f('b'), f('c'), f('d')], {}, { open: true }), /<details[^>]* open>/, 'ton choix est gardé');
+  });
+
   it('GET /api/home se dégrade proprement quand T3 est arrêté', async () => {
     t3Mod.setT3TestHooks({ ping: async () => false, runner: async () => { throw new Error('offline'); } });
     const r = await apiJson('/api/home');

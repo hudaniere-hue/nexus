@@ -2,6 +2,7 @@ import { api } from './api.mjs';
 import { setLocalModels } from './models.mjs';
 import { hydrateIcons } from './icons.mjs';
 import { demarrerTheme } from './theme.mjs';
+import { demarrerMiseAJour } from './mise-a-jour.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { renderArena } from './views/arena.mjs';
 import { renderDashboard } from './views/dashboard.mjs';
@@ -758,6 +759,7 @@ function setupPalette() {
 async function boot() {
   hydrateIcons(document);
   demarrerTheme();
+  demarrerMiseAJour();
   setupPalette();
 
   document.querySelectorAll('.nav-item').forEach((btn) => {

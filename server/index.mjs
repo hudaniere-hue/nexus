@@ -11,7 +11,11 @@ import {
   detectEnvironment,
   getConfiguredPort,
   getDataPaths,
+  ROOT_DIR,
 } from './config.mjs';
+// Version affichée par /api/health : celle du package.json (change avec une mise à jour).
+const NEXUS_VERSION = (() => { try { return JSON.parse(fsSync.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version || ''; } catch { return ''; } })();
+import { configurerMiseAJour, demarrerVerificationAuto, etatMiseAJour, finirMiseAJourAuDemarrage, lancerMiseAJour, marquerVu, verifierMiseAJour } from './mise-a-jour.mjs';
 import { scanProject } from './projects.mjs';
 import {
   cancelRun,
@@ -48,7 +52,7 @@ import { configureT3 } from './t3-config.mjs';
 import { relancerT3, startT3Guard, t3GardienEtat } from './t3-gardien.mjs';
 import { createPermissionRequest, decidePermission, listPendingPermissions, setPermissionEndpoint, waitPermissionDecision } from './permissions.mjs';
 import { buildHome, buildQueueView, checkRequest } from './home.mjs';
-import { applyQueueSettings, cancelWaiting, cleanQueueSettings, isWaiting, moveFirst, resumeLane } from './queue.mjs';
+import { applyQueueSettings, cancelWaiting, cleanQueueSettings, isWaiting, moveFirst, queueState, resumeLane } from './queue.mjs';
 import { clientFromHeader, runWithClient } from './client.mjs';
 import { listLots, lotConsigne, openLotFolder, recheckLot, registerLot, saveLotReport, scanLots, updateLot, verifyLot } from './lots.mjs';
 import { durationStats } from './stats.mjs';
@@ -326,12 +330,41 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, {
       ok: true,
       app: 'NEXUS',
-      version: '1.20.0',
+      version: NEXUS_VERSION,
       pid: process.pid,
       uptime: Math.round(process.uptime()),
       guardianSeenAt: await guardianSeenAt(),
       t3: t3GardienEtat().etat, // de mémoire : aucun appel à T3 ici
     });
+  }
+
+  // Mise à jour depuis le dépôt Git (mise-a-jour.mjs) : vérifier, mettre à jour puis redémarrer, revenir en arrière.
+  if (pathname === '/api/mise-a-jour' || pathname.startsWith('/api/mise-a-jour/')) {
+    if (method === 'GET' && pathname === '/api/mise-a-jour') return sendJson(res, 200, await etatMiseAJour());
+    if (method === 'POST' && pathname === '/api/mise-a-jour/verifier') {
+      await verifierMiseAJour({ reseau: true });
+      return sendJson(res, 200, await etatMiseAJour());
+    }
+    if (method === 'POST' && pathname === '/api/mise-a-jour/vu') return sendJson(res, 200, await marquerVu());
+    if (method === 'POST' && pathname === '/api/mise-a-jour/lancer') {
+      // Changer le code de NEXUS et le redémarrer : seulement depuis ce PC, jamais par Tailscale.
+      if (/\.ts\.net(:\d+)?$/i.test(String(req.headers.host || ''))) return sendError(res, 403, 'La mise à jour se lance depuis le PC où tourne NEXUS, pas par Tailscale.');
+      const body = await readBodyJson(req);
+      const occupe = async () => {
+        const raisons = [];
+        const q = queueState();
+        const tourne = Object.values(q.lanes).reduce((n, l) => n + l.running.length, 0);
+        const attend = Object.values(q.lanes).reduce((n, l) => n + l.waiting.length, 0);
+        if (tourne) raisons.push(`${tourne} IA ${tourne > 1 ? 'répondent' : 'répond'} en ce moment.`);
+        if (attend) raisons.push(`${attend} demande${attend > 1 ? 's attendent' : ' attend'} son tour.`);
+        if (imageJobRunning()) raisons.push('Une création ou retouche d’images est en cours.');
+        if (localTextRunning()) raisons.push('L’IA locale est en train de répondre.');
+        return raisons;
+      };
+      const r = await lancerMiseAJour({ occupe, retour: body?.retour === true });
+      return sendJson(res, 202, { ok: true, ...r, redemarrage: true });
+    }
+    return sendError(res, 404, 'Route inconnue.');
   }
 
   // Quota de Gemini (agy) : jauge lue par `agy usage`, gardée 90 s (voir quota.mjs).
@@ -1384,6 +1417,9 @@ export function checkRequestOrigin(req, server) {
  */
 export async function createNexusServer() {
   await ensureStoreInitialized();
+  // Mise à jour par le dépôt Git : une mise à jour qui vient de redémarrer ce serveur est notée réussie.
+  configurerMiseAJour({ root: ROOT_DIR, dataDir: getDataPaths().dataDir, port: getConfiguredPort() });
+  await finirMiseAJourAuDemarrage().catch((err) => console.error('[NEXUS] Mise à jour :', err?.message || err));
   // Conversations : un fichier chacune depuis la version 1.7.0. Conversion de threads.json au premier démarrage ;
   // en cas d'échec, l'erreur n'est PAS rattrapée : NEXUS refuse de démarrer (threads.json reste intact).
   await migrateThreadsToFiles();
@@ -1465,6 +1501,8 @@ if (isEntrypoint) {
     }
     console.log(`[NEXUS] Poste de pilotage prêt sur http://${HOST}:${actualPort}`);
     // T3 Code : relais, lancement et veille. Une panne de T3 ne doit jamais empêcher NEXUS de tourner.
+    configurerMiseAJour({ root: ROOT_DIR, dataDir: getDataPaths().dataDir, port: actualPort });
+    demarrerVerificationAuto();
     startT3Guard({ port: actualPort }).catch((err) => console.error('[NEXUS] T3 Code :', err?.message || err));
     if (server.nexusRemote) {
       console.log(`[NEXUS] Accès depuis tes autres appareils (Tailscale) : https://${server.nexusRemote.host}/ (ton compte seulement)`);

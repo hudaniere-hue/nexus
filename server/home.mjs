@@ -59,10 +59,13 @@ export async function buildHome(now = Date.now()) {
   const threadById = new Map(threads.map((t) => [t.id, t]));
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
   const day = 24 * 3600 * 1000;
+  // 1.21.0 : un fil T3 « Clos » ou « Reporté » ne compte plus parmi ce qui t'attend ou ce qui tourne.
+  // Les clos sont seulement comptés ; les reportés ont leur sous-section (home.t3.reportes).
+  const t3Actifs = t3Info.fils.filter((f) => !f.range);
 
   /* ---- Ce qui t'attend ---- */
   const attend = [];
-  for (const f of t3Info.fils) {
+  for (const f of t3Actifs) {
     if (!f.attend) continue;
     attend.push({
       type: 't3_accord',
@@ -121,7 +124,7 @@ export async function buildHome(now = Date.now()) {
 
   /* ---- En cours ---- */
   const enCours = [];
-  for (const f of t3Info.fils) {
+  for (const f of t3Actifs) {
     if (!f.enCours) continue;
     enCours.push({
       runId: '',
@@ -171,8 +174,9 @@ export async function buildHome(now = Date.now()) {
     const state = await readProjectState(p.id, { journalLimit: 0 }).catch(() => ({ etat: '', etatVide: true, updatedAt: null }));
     const own = threads.filter((t) => t.projectId === p.id);
     const active = own.filter((t) => ['idle', 'running', 'waiting_human'].includes(t.status) && now - new Date(t.updatedAt).getTime() < ACTIVE_THREAD_DAYS * day);
-    const t3Own = t3Info.fils.filter((f) => f.projetId === p.id);
-    const lastT3At = t3Own.map((f) => f.maj).filter(Boolean).sort().pop() || '';
+    const t3Own = t3Actifs.filter((f) => f.projetId === p.id);
+    // L'activité récente d'un projet compte tous ses fils, même clos ou reportés.
+    const lastT3At = t3Info.fils.filter((f) => f.projetId === p.id).map((f) => f.maj).filter(Boolean).sort().pop() || '';
     const lastThreadAt = own.map((t) => t.updatedAt).sort().pop() || '';
     const ou = stateSection(state.etat, 'où on en est');
     projets.push({
@@ -200,11 +204,15 @@ export async function buildHome(now = Date.now()) {
   const t3 = {
     disponible: t3Info.disponible,
     garde: t3GardienEtat(),
-    enAttente: t3Info.enAttente,
-    enCours: t3Info.enCours,
-    echecs: t3Info.fils.filter((f) => f.echec && !f.range).length,
-    total: t3Info.fils.length,
-    recents: t3Info.fils.slice(0, 6),
+    enAttente: t3Actifs.filter((f) => f.attend).length,
+    enCours: t3Actifs.filter((f) => f.enCours).length,
+    echecs: t3Actifs.filter((f) => f.echec).length,
+    total: t3Actifs.length,
+    clos: t3Info.fils.filter((f) => f.clos).length,
+    recents: t3Actifs.slice(0, 6),
+    // Le plus tôt réveillé d'abord ; sans heure connue (ex. « jusqu'à la recharge du quota ») à la fin.
+    reportes: t3Info.fils.filter((f) => f.reporte)
+      .sort((a, b) => (a.reveil ? 0 : 1) - (b.reveil ? 0 : 1) || String(a.reveil).localeCompare(String(b.reveil)) || String(b.maj).localeCompare(String(a.maj))),
   };
   return { at: new Date(now).toISOString(), attend, enCours, fonds, projets, t3, nomsProjets: Object.fromEntries(projects.map((p) => [p.id, projectName(p.id)])) };
 }

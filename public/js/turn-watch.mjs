@@ -95,7 +95,8 @@ export function startTurnWatch({ onDone, onT3Wait, onT3Done }) {
     }
     if (t3Data?.disponible && Array.isArray(t3Data.fils)) {
       for (const f of t3Data.fils) {
-        const event = t3Initialized ? t3Event(knownT3.get(f.id), f) : '';
+        // 1.21.0 : un fil « Clos » ou « Reporté » ne prévient pas ; il reste suivi, pour ne pas alerter d'un coup à son retour.
+        const event = t3Initialized && !f.range ? t3Event(knownT3.get(f.id), f) : '';
         try {
           if (event === 'attend') onT3Wait(f);
           else if (event === 'fini') onT3Done?.(f);

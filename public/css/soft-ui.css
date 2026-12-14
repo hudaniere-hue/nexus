@@ -106,8 +106,8 @@
 /* Points d'état : la teinte vive, même en clair (ce ne sont pas des textes). */
 :root[data-theme="clair"] .dot-ok { background: #059669; box-shadow: 0 0 6px rgba(5, 150, 105, 0.6); }
 :root[data-theme="clair"] .dot-warn { background: #d97706; box-shadow: 0 0 6px rgba(217, 119, 6, 0.6); }
-.orb-agy { background: #0ea5e9; box-shadow: 0 0 8px #0ea5e9; }
-.orb-claude { background: #e08a0b; box-shadow: 0 0 8px #e08a0b; }
+.brand-logo-dot { fill: #00D2FF; }
+:root[data-theme="clair"] .brand-logo-dot { fill: #0284C7; }
 
 /* ---------- Barre latérale ---------- */
 .app-shell { grid-template-columns: 258px minmax(0, 1fr); }

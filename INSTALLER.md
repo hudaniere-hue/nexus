@@ -55,7 +55,7 @@ Demande-lui ce qui l'intéresse. Rien n'est obligatoire.
 
 **Ses projets.** Dans la page « Projets », elle ajoute un dossier. Elle peut choisir si les IA ont le droit de le modifier.
 
-**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Pour que son IA s'en serve partout, propose d'ajouter `installation/REGLE-MEMOIRE.md` à ses consignes personnelles (règle 6).
+**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Pour que son IA s'en serve partout, propose d'ajouter `installation/REGLE-MEMOIRE.md` à ses consignes personnelles (règle 6). Le mode d'emploi complet pour les IA (délégation à Gemini, écriture de fichiers, API) est `GUIDE-IA.md`.
 
 **L'IA locale.** Il faut [Ollama](https://ollama.com). NEXUS propose tout seul les modèles installés. Pour en choisir un, pars de la mémoire de sa carte : le modèle doit être plus petit qu'elle d'au moins 2 Go. Regarde les tailles actuelles sur ollama.com/library au lieu de te fier à ta mémoire. Sans carte graphique, un petit modèle marche, lentement.
 
@@ -85,6 +85,8 @@ powershell -ExecutionPolicy Bypass -File installation\demarrage-auto.ps1
 **Depuis son téléphone** : possible avec Tailscale (`tailscale serve`), réservé à son compte. L'Atelier T3 reste volontairement inaccessible de l'extérieur. Ne le mets en place que si elle le demande.
 
 ## Mettre à jour
+
+La page a un bouton « Mettre à jour » (bandeau en haut quand une version sort) : c'est le plus simple, propose-le d'abord. Il fait `git merge --ff-only` puis redémarre NEXUS, et revient seul à la version d'avant si la nouvelle ne démarre pas (journal : `data\logs\mise-a-jour.log`, suivi : `data\mise-a-jour.json`). Il refuse si une IA répond, si une image se crée ou si des fichiers suivis ont été modifiés. Dans ces cas-là, ou à sa demande, fais-le à la main :
 
 1. Regarde `git status`. Des fichiers modifiés par la personne : montre-les et demande quoi en faire. Ne les écrase pas.
 2. Elle ferme NEXUS (fenêtre de `Lancer-NEXUS.bat`).

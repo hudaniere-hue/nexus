@@ -1,0 +1,14 @@
+/* Bandeau « Mise à jour disponible » et ligne de version du menu (public/js/mise-a-jour.mjs). */
+.maj-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem 0.9rem; margin: 6px 1.75rem 0; max-width: calc(1460px - 3.5rem); padding: 0.55rem 1rem; border-radius: 16px; background: var(--cyan-soft, rgba(56, 189, 248, 0.14)); color: var(--ink); font-size: 0.82rem; }
+.maj-strip[hidden] { display: none; }
+.maj-texte { line-height: 1.4; }
+.maj-notes { flex-basis: 100%; }
+.maj-notes summary { cursor: pointer; color: var(--muted); }
+.maj-notes-corps { margin-top: 0.4rem; max-height: 40vh; overflow: auto; font-size: 0.8rem; }
+.maj-notes-corps h2 { font-size: 0.9rem; margin: 0.6rem 0 0.3rem; }
+.maj-ligne { font-size: 0.7rem; color: var(--dim); padding: 0.3rem 0.2rem 0; line-height: 1.35; }
+.maj-ligne[hidden] { display: none; }
+.maj-lien { background: none; border: 0; padding: 0; color: var(--cyan); font: inherit; cursor: pointer; text-decoration: underline; }
+body.in-t3 .maj-strip { display: none; }
+.app-shell.rail-mode .maj-ligne { display: none; }
+@media (max-width: 760px) { .maj-strip { margin-inline: 0.75rem; } .maj-strip .btn { min-height: 44px; } }

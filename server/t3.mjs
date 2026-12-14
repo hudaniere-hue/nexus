@@ -303,6 +303,10 @@ function normalizeThread(f, projet) {
     enCours: RUNNING.has(statut) && !f.waitingForInput,
     echec: FAILED.has(statut),
     range: Boolean(f.settled || f.snoozed),
+    // 1.21.0 : « Clos » (settled) caché de l'accueil ; « Reportés » (snoozed) dans leur propre sous-section.
+    clos: Boolean(f.settled),
+    reporte: Boolean(f.snoozed) && !f.settled,
+    reveil: f.snoozed && f.snoozedUntil ? String(f.snoozedUntil) : '',
     maj: String(f.updatedAt || f.lastActivityAt || f.createdAt || ''),
     projetId: projet?.id || '',
     projetNom: projet?.name || '',

@@ -1,5 +1,13 @@
 # Changements
 
+## 1.21.0 (14/12/2026) : bouton « Mettre à jour », mode d'emploi pour ton IA, nouveau logo
+
+- **Bouton « Mettre à jour »** : quand une version sort, un bandeau le dit en haut de la page, avec les nouveautés. Un clic (puis une confirmation) : NEXUS se met à jour et redémarre tout seul. Si la nouvelle version ne démarrait pas, il revient seul à l'ancienne. « Vérifier » en bas du menu pour regarder tout de suite. Pas pendant qu'une IA répond ou qu'une image se crée ; jamais si tu as modifié des fichiers de NEXUS toi-même. Cette fois-ci, la mise à jour se fait encore à la main (« mets NEXUS à jour » à ton IA) : le bouton sert à partir de la suivante.
+- **`GUIDE-IA.md`** : le mode d'emploi de NEXUS pour ton IA (mémoire des projets, déléguer à Gemini, lui faire créer des fichiers, quota, API). Dis-lui « lis GUIDE-IA.md ». `nexus ici` le signale.
+- Outils : `demander.mjs --dossier` (le dossier où Gemini peut écrire ; l'écriture est refusée sans lui) et `nexus fil tour --modifier` (un tour où l'IA modifie les fichiers du projet).
+- Accueil : les fils T3 « Clos » n'y apparaissent plus ; les fils « Reportés » ont leur petite section, avec leur heure de retour.
+- Nouveau logo (le « N » et son point bleu), aussi dans l'onglet du navigateur.
+
 ## 1.20.0 (13/12/2026) : style « Soft UI », clair et sombre
 
 - Nouveau style en relief, avec un bouton Clair / Sombre en haut de page et dans la barre de l’Atelier. Au premier lancement : le thème de Windows.

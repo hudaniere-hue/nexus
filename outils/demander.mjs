@@ -16,6 +16,8 @@
  *   --modele <id>                modèle du catalogue (défaut : celui des Préférences)
  *   --effort low|medium|high|xhigh|max
  *   --mode plan|accept-edits|auto   (défaut : plan, lecture seule)
+ *   --dossier <chemin>           dossier de travail de l'IA (obligatoire pour accept-edits/auto sur ce PC :
+ *                                c'est là qu'elle crée et modifie les fichiers)
  *   --question "<texte>" | --question-fichier <f>
  *   --contexte "<texte>" | --contexte-fichier <f>
  *   --joindre <f1> [f2 ...]      fichiers joints (10 max, 20 Mo au total)
@@ -87,6 +89,15 @@ async function main() {
   }
 
   const agent = ['claude', 'local'].includes(opts.agent) ? opts.agent : 'agy';
+  // Dossier de travail : sans lui, une IA qui écrit sur ce PC le ferait dans le dossier de NEXUS.
+  let workDir = '';
+  if (opts.dossier) {
+    workDir = node.type === 'ssh' ? String(opts.dossier) : path.resolve(opts.dossier);
+    if (node.type !== 'ssh' && !(fs.existsSync(workDir) && fs.statSync(workDir).isDirectory())) throw new Error(`Dossier introuvable : ${workDir}`);
+  }
+  if (['accept-edits', 'auto'].includes(opts.mode) && node.type !== 'ssh' && !workDir) {
+    throw new Error(`--mode ${opts.mode} : donne --dossier <chemin>, le dossier où l'IA peut écrire.`);
+  }
   const payload = {
     title: opts.titre || `Demande depuis le terminal : ${question.trim().slice(0, 50)}`,
     prompt: question.trim(),
@@ -95,6 +106,7 @@ async function main() {
     agent,
     nodeId: node.id,
     mode: opts.mode || 'plan',
+    ...(workDir ? { cwd: workDir } : {}),
     dryRun: Boolean(opts.simulation),
     directAnswer: !opts.artefacts,
   };

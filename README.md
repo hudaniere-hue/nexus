@@ -32,7 +32,9 @@ Demande-moi avant chaque téléchargement.
 
 ## Mettre à jour
 
-Demande à ton IA « mets NEXUS à jour » dans le dossier de NEXUS, ou ferme NEXUS, lance `git pull --ff-only`, puis rouvre-le.
+Quand une nouvelle version sort, un bandeau « Mise à jour disponible » apparaît en haut de la page (NEXUS regarde au démarrage puis toutes les 6 heures ; « Vérifier » en bas du menu pour regarder tout de suite). Clique sur **« Mettre à jour »** : NEXUS se met à jour et redémarre tout seul, la page se recharge. Si la nouvelle version ne démarrait pas, NEXUS revient seul à la version d'avant au bout de deux minutes.
+
+Le bouton refuse (et dit pourquoi) pendant qu'une IA répond ou qu'une image se crée, ou si tu as modifié des fichiers de NEXUS toi-même. Dans ce cas, ou si NEXUS n'a pas été installé avec Git : demande à ton IA « mets NEXUS à jour » dans le dossier de NEXUS, ou ferme NEXUS, lance `git pull --ff-only`, puis rouvre-le.
 Tes données (`data\`) et l'Atelier (`t3\`) ne sont jamais touchés par une mise à jour, ni envoyés avec Git.
 
 ## Où sont tes données
@@ -49,6 +51,7 @@ NEXUS a été mis au point sur Windows 11, avec une carte AMD de 16 Go. Les limi
 
 - `server\` : le serveur (Node.js, aucune dépendance) ; `public\` : la page ; `moteurs\` : le pont vers ComfyUI ;
 - `outils\nexus.mjs` : tout faire depuis un terminal (`node outils\nexus.mjs aide`) ;
+- `GUIDE-IA.md` : le mode d'emploi de NEXUS pour ton IA (mémoire des projets, déléguer à Gemini, lui faire créer des fichiers). Dis-lui « lis GUIDE-IA.md » ;
 - `npm test` : la suite de tests, sans appel à une IA.
 
 T3 Code est un logiciel séparé, sous licence MIT (github.com/pingdotgg/t3code), téléchargé chez son auteur au moment de l'installation.

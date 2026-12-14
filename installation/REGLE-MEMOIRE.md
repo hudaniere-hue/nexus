@@ -6,7 +6,7 @@ Remplacer `CHEMIN` par le dossier de NEXUS. Montrer le texte final à la personn
 ```markdown
 ## Mémoire des projets (NEXUS)
 
-NEXUS garde pour chaque projet un état, un journal et des consignes. Outil : `node "CHEMIN\outils\nexus.mjs"` (noté `nexus`).
+NEXUS garde pour chaque projet un état, un journal et des consignes. Outil : `node "CHEMIN\outils\nexus.mjs"` (noté `nexus`). Mode d'emploi complet (déléguer à Gemini, lui faire créer des fichiers, quota, API) : `CHEMIN\GUIDE-IA.md`, à lire avant de déléguer un travail.
 
 - **Début d'un vrai travail dans un dossier de projet** (pas pour une simple question) : `nexus ici`. « Hors projet NEXUS. » : continuer sans insister. NEXUS ne répond pas : le dire en une ligne et continuer.
 - **Fin d'une tâche importante** :

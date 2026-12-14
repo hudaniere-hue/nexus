@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NEXUS — Poste de Pilotage Claude × Antigravity × SSH</title>
-  <link rel="icon" type="image/png" href="/nexus-icon.png">
+  <link rel="icon" type="image/svg+xml" href="/nexus-logo.svg">
+  <link rel="icon" type="image/png" sizes="256x256" href="/nexus-icon.png">
+  <link rel="shortcut icon" href="/nexus.ico">
   <link rel="stylesheet" href="/css/nexus.css">
   <link rel="stylesheet" href="/css/soft-ui.css">
+  <link rel="stylesheet" href="/css/mise-a-jour.css">
   <script>
     // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
     (() => {
@@ -26,8 +29,11 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <span class="orb orb-agy"></span>
-          <span class="orb orb-claude"></span>
+          <svg class="brand-logo" viewBox="0 0 100 100" fill="none">
+            <path class="brand-logo-n" d="M 8.40 76.80 L 8.40 24.40 A 15.20 15.20 0 0 1 31.95 11.70 L 62.13 31.53 A 22.10 22.10 0 0 1 63.48 67.52 L 56.14 62.69 A 14.10 14.10 0 0 0 57.74 38.22 L 27.55 18.38 A 7.20 7.20 0 0 0 16.40 24.40 L 16.40 76.80 A 6.00 6.00 0 0 0 28.40 76.80 L 28.40 69.67 L 36.40 74.93 L 36.40 76.80 A 14.00 14.00 0 0 1 8.40 76.80 Z"/>
+            <path class="brand-logo-n" d="M 91.60 23.20 L 91.60 75.60 A 15.20 15.20 0 0 1 68.05 88.30 L 37.87 68.47 A 22.10 22.10 0 0 1 36.52 32.48 L 43.86 37.31 A 14.10 14.10 0 0 0 42.26 61.78 L 72.45 81.62 A 7.20 7.20 0 0 0 83.60 75.60 L 83.60 23.20 A 6.00 6.00 0 0 0 71.60 23.20 L 71.60 30.33 L 63.60 25.07 L 63.60 23.20 A 14.00 14.00 0 0 1 91.60 23.20 Z"/>
+            <circle class="brand-logo-dot" cx="50" cy="50" r="7.4"/>
+          </svg>
         </div>
         <div>
           <div class="brand-title">NEXUS</div>
@@ -121,6 +127,7 @@
           </div>
         </div>
         <div class="machine-meta" id="machine-meta">Chargement machine…</div>
+        <div class="maj-ligne" id="maj-ligne" hidden></div>
       </div>
     </aside>
 
@@ -156,6 +163,8 @@
 
       <!-- Bandeau : gardien et quota de Gemini (rempli par app.mjs) -->
       <div class="status-strip" id="status-strip" hidden></div>
+      <!-- Bandeau : mise à jour de NEXUS (rempli par mise-a-jour.mjs, seulement pour une installation par Git) -->
+      <div class="maj-strip" id="maj-strip" role="status" hidden></div>
 
       <main class="view-container" id="view-container">
         <div class="loading-state">Initialisation du poste de pilotage NEXUS…</div>

@@ -61,8 +61,11 @@ Conversations (fils)
                                   --cle : anti-doublon ; sans elle, la clé est tirée du projet, de l'IA et
                                   de la question : relancer la même commande dans les 24 h rend la
                                   conversation déjà créée au lieu d'en ouvrir une seconde
-  fil tour <id> --texte "…" | --fichier <f> [--effort …] [--attendre]
+  fil tour <id> --texte "…" | --fichier <f> [--effort …] [--cible a|b] [--modifier] [--attendre]
                                   envoie la suite à l'IA de la conversation
+                                  --modifier : pendant CE tour seulement, l'IA modifie les fichiers du dossier
+                                  du projet de la conversation (accord de l'utilisateur d'abord ; refusé sans
+                                  projet sur ce PC ou pour un projet réglé « édition : aucune »)
   fil avis <id> [--agent agy|claude] [--effort …] [--relire] [--texte "…"] [--attendre]
                                   ajoute une deuxième IA : son avis, ou (--relire) une relecture
   fil reflexion <id> [--message <id>]   réflexion de Gemini pour une réponse (la dernière par défaut ; Gemini sur ce PC)
@@ -103,7 +106,7 @@ Lots pour l'appli Gemini
 function parse(argv) {
   const words = [];
   const opts = { joindre: [] };
-  const flags = new Set(['attendre', 'accord', 'relire', 'dernier', 'json', 'confirme', 'essai', 'suivre', 'forcer']);
+  const flags = new Set(['attendre', 'accord', 'relire', 'dernier', 'json', 'confirme', 'essai', 'suivre', 'forcer', 'modifier']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { words.push(a); continue; }
@@ -256,6 +259,8 @@ async function main() {
     out(`2. Mettre à jour l’état (chirurgical, garder les autres chantiers ; 25 lignes et 2 000 caractères au plus) : node "${scriptPath}" ${portFlag}projet etat ${match.id} --ecrire - --version <version lue>`);
     out(`3. Consigner au journal : node "${scriptPath}" ${portFlag}projet consigner ${match.id} --auteur "<ton nom>" --texte "Fait : … | Reste : …"`);
     out(`4. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
+    const guide = path.join(path.dirname(path.dirname(scriptPath)), 'GUIDE-IA.md');
+    if (fs.existsSync(guide)) out(`5. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     return;
   }
 
@@ -431,8 +436,8 @@ async function main() {
     }
     if (sub === 'tour') {
       const text = opts.fichier ? readText(opts.fichier) : need(opts.texte, '--texte ou --fichier');
-      await post(`/api/threads/${encodeURIComponent(id)}/turn`, { text, ...(opts.cible ? { target: opts.cible } : {}), ...(opts.effort ? { effort: opts.effort } : {}) });
-      info('Tour lancé.');
+      await post(`/api/threads/${encodeURIComponent(id)}/turn`, { text, ...(opts.cible ? { target: opts.cible } : {}), ...(opts.effort ? { effort: opts.effort } : {}), ...(opts.modifier ? { mode: 'accept-edits', confirmEdit: true } : {}) });
+      info(opts.modifier ? 'Tour lancé : l’IA peut modifier les fichiers du projet pendant ce tour.' : 'Tour lancé.');
       if (opts.attendre) process.exitCode = (await waitThread(id)) ? 0 : 1;
       return;
     }
