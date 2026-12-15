@@ -150,6 +150,11 @@ nexus fil tour <id> --modifier --texte "…" --attendre
 Si la personne l'a installé, l'Atelier (onglet de la page NEXUS) est une discussion plus fluide avec terminal et demandes d'accord. Tu peux t'y trouver lancé. Ce guide y vaut pareil : `nexus ici` et la mémoire des projets marchent de la même façon. Si tes outils T3 proposent eux-mêmes de déléguer à une autre IA, tu peux t'en servir pour un travail suivi dans l'Atelier ; passe par NEXUS (sections 4.1 à 4.3) quand le travail doit apparaître dans la page et suivre la file d'attente et le quota de NEXUS.
 
 - T3 doit rester en version **0.1.16** : jamais `t3 update`. Le mode « accès complet » reste désactivé.
+- **Panneau « Aperçu » (présenter un rapport ou un visuel à la personne)** : au lieu de noyer le chat avec un long rapport ou d'utiliser une visionneuse externe, pousse le document vers le panneau Aperçu à droite de T3 :
+  `nexus presenter --projet <id> --titre "Audit v1.22" --fichier rapport.md` (ou `--stdin` / `--texte "…"` avec `--format md|html|svg`).
+  - En Markdown : sommaire auto, callouts `[!NOTE]`/`[!WARNING]`, blocs ```` ```mermaid ```` et ```` ```chart ```` (JSON Chart.js) rendus hors-ligne.
+  - En HTML : iframe isolée (`connect-src 'none'`) avec `/vendor/chart.umd.min.js` et `/vendor/mermaid.min.js` disponibles hors-ligne.
+  - Lire les annotations laissées par la personne : `nexus apercu notes <id>` (`nexus apercu liste` pour les identifiants).
 
 ## 7. Mettre NEXUS à jour
 
@@ -169,6 +174,7 @@ Tout ce que fait la page passe par l'API ; les outils aussi.
   - `POST /api/run/mission` (une demande à une IA), `GET /api/runs/<id>` (son résultat), `POST /api/run/<id>/cancel`
   - `GET /api/threads`, `POST /api/threads` (créer une conversation), `GET /api/threads/<id>`, `POST /api/threads/<id>/turn`, `POST /api/threads/<id>/participants` (deuxième IA)
   - `GET /api/projects`, `POST /api/projects` (`{ name, path }`), `GET|PUT /api/projects/<id>/state`, `POST /api/projects/<id>/journal`
+  - `GET|POST /api/apercus` (panneau Aperçu), `GET /api/apercus/<id>`, `POST /api/apercus/<id>/notes`, `GET /api/apercus/flux` (SSE)
 - Pour un essai de code sur NEXUS lui-même : autre port et autres données (`NEXUS_PORT`, `NEXUS_DATA_DIR`), jamais sur le NEXUS de la personne.
 
 ## 9. Ce que tu ne fais jamais

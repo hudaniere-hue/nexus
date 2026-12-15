@@ -141,6 +141,27 @@ export const api = {
   t3Fil: (id) => requestJson(`/api/t3/fil?id=${encodeURIComponent(id)}`),
   t3OuvrirProjet: (projet) => requestJson('/api/t3/projet', { method: 'POST', body: JSON.stringify({ projet }) }),
   t3Discuter: (payload) => requestJson('/api/t3/discuter', { method: 'POST', body: JSON.stringify(payload) }),
+  // Panneau Aperçu (IA -> Humain) & Explorateur maison des projets
+  listApercus: ({ projectId = '', onlyPinned = false, q = '' } = {}) => {
+    const p = new URLSearchParams();
+    if (projectId) p.set('projet', projectId);
+    if (onlyPinned) p.set('epingle', '1');
+    if (q) p.set('q', q);
+    const qs = p.toString();
+    return requestJson(`/api/apercus${qs ? `?${qs}` : ''}`);
+  },
+  getApercu: (id, markRead = false) => requestJson(`/api/apercus/${encodeURIComponent(id)}${markRead ? '?lu=1' : ''}`),
+  createApercu: (payload) => requestJson('/api/apercus', { method: 'POST', body: JSON.stringify(payload) }),
+  updateApercu: (id, patch) => requestJson(`/api/apercus/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteApercu: (id) => requestJson(`/api/apercus/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  addApercuNote: (id, payload) => requestJson(`/api/apercus/${encodeURIComponent(id)}/notes`, { method: 'POST', body: JSON.stringify(payload) }),
+  deleteApercuNote: (id, noteId) => requestJson(`/api/apercus/${encodeURIComponent(id)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' }),
+  saveApercuToProject: (id, projectId) => requestJson(`/api/apercus/${encodeURIComponent(id)}/enregistrer`, { method: 'POST', body: JSON.stringify({ projectId }) }),
+  listProjectDocuments: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/documents`),
+  readProjectSavedDoc: (id, name) => requestJson(`/api/projects/${encodeURIComponent(id)}/documents/${encodeURIComponent(name)}`),
+  listProjectFiles: (id, dir = '') => requestJson(`/api/projects/${encodeURIComponent(id)}/fichiers${dir ? `?dossier=${encodeURIComponent(dir)}` : ''}`),
+  readProjectFile: (id, relPath) => requestJson(`/api/projects/${encodeURIComponent(id)}/fichier?chemin=${encodeURIComponent(relPath)}`),
+  pushProjectFileToApercu: (id, chemin, titre = '') => requestJson(`/api/projects/${encodeURIComponent(id)}/fichier/apercu`, { method: 'POST', body: JSON.stringify({ chemin, titre }) }),
 };
 
 /**
@@ -186,4 +207,36 @@ export function subscribeRunStream(runId, { onChunk, onPhase, onDone, onError })
     es.close();
   });
   return () => es.close();
+}
+
+/**
+ * Souscrit au flux SSE des aperçus (notifications en temps réel dès qu'une IA pousse un rapport/visuel).
+ */
+export function subscribeApercusStream(onEvent) {
+  let es = null;
+  let closed = false;
+  let retryTimer = null;
+
+  const connect = () => {
+    if (closed) return;
+    es = new EventSource('/api/apercus/flux');
+    es.addEventListener('apercu', (ev) => {
+      try {
+        onEvent?.(JSON.parse(ev.data));
+      } catch {
+        // ignorer paquet malformé
+      }
+    });
+    es.addEventListener('error', () => {
+      es?.close();
+      if (!closed) retryTimer = setTimeout(connect, 4000);
+    });
+  };
+  connect();
+
+  return () => {
+    closed = true;
+    clearTimeout(retryTimer);
+    es?.close();
+  };
 }

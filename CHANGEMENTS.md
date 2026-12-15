@@ -1,5 +1,17 @@
 # Changements
 
+## 1.22.0 (15/12/2026) : panneau « Aperçu » (IA → Humain), explorateur maison et T3 sans fenêtres terminal
+
+- **Panneau « Aperçu » à droite de l’Atelier T3** (`F10` ou bouton **Aperçu** dans la barre) : un espace confortable et redimensionnable (mode Normal, Large, Plein écran ou Nouvel onglet) où tes IA peuvent pousser de longs rapports, schémas ou visuels sans encombrer le chat.
+  - **Rapports Markdown enrichis** : sommaire automatique cliquable, encadrés (`[!NOTE]`, `[!WARNING]`…), checklists, tableaux à défilement horizontal, recherche interne, diagrammes **Mermaid** et graphiques **Chart.js** embarqués hors-ligne (adaptés aux thèmes Clair et Sombre).
+  - **Visuels HTML interactifs isolés** : servis directement par NEXUS dans une iframe isolée (aucune erreur de connexion locale, scripts et graphiques actifs sans accès réseau ni API).
+  - **SVG & Images** avec zoom et choix de fond, plus glisser-déposer pour ouvrir tes propres fichiers.
+  - **Temps réel & discrétion** : pastille de nouveautés + notification cliquable par défaut, avec bouton **« Auto »** pour ouvrir le panneau automatiquement à l’arrivée d’un contenu.
+  - **Annoter & Enregistrer** : bouton **Annoter** (capture la sélection, enregistre la note pour les IA ou la copie prête pour T3) et menu discret **Enregistrer** (télécharger, garder dans le projet, copier mis en forme, imprimer/PDF).
+- **Explorateur maison dans Projets** : carte *Documents & Explorateur* pour chaque projet local (aperçus associés, documents enregistrés et navigation en lecture seule dans le dossier du projet — secrets et images privées exclus — avec envoi en 1 clic dans l’Aperçu de T3).
+- **Outil IA `nexus presenter`** : `node outils/nexus.mjs presenter --titre "…" --fichier <f>` (ou `--stdin`), `apercu liste`, `apercu notes <id>`.
+- **Atelier T3 sans fenêtres terminal sous Windows** : T3 est désormais lancé sous `conhost.exe --headless`, ce qui évite les ouvertures de fenêtres console par-dessus les applications ou jeux plein écran.
+
 ## 1.21.1 (15/12/2026) : stabilité de l’Atelier T3 et détection des outils sous forte charge
 
 - **Atelier T3 plus léger et plus stable** : NEXUS lit désormais la liste des fils directement dans la base de T3 en lecture seule (~1 ms), sans lancer plusieurs processus `t3.exe` toutes les 15 s ni saturer la base SQLite. Repli automatique sur la commande CLI si une future version de T3 change son format.

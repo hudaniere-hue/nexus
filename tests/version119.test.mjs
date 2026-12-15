@@ -89,6 +89,10 @@ describe('Garde-fou de T3', () => {
     assert.equal(JSON.parse(await fs.readFile(path.join(home, 'userdata', 'settings.json'), 'utf8')).defaultRuntimeMode, 'approval-required');
     const keys = JSON.parse(await fs.readFile(path.join(home, 'env.json'), 'utf8'));
     assert.ok(!keys.some((k) => k.startsWith('CLAUDE')) && keys.includes('NEXUS_PORT'));
+    assert.ok(!keys.includes('NEXUS_T3_CONHOST') && !keys.includes('NEXUS_T3_ARGS') && !keys.includes('NEXUS_T3_CWD'), 'aucune variable temporaire du lanceur ne fuite dans T3');
+    assert.equal(gardien.quoteWinArg('serve'), 'serve');
+    assert.equal(gardien.quoteWinArg('C:\\Program Files\\nodejs\\node.exe'), '"C:\\Program Files\\nodejs\\node.exe"');
+    assert.equal(gardien.quoteWinArg('a"b\\'), '"a\\"b\\\\"');
     assert.equal((await api('/api/health')).body.t3, 'pret');
   });
   it('T3 tué : relancé tout seul', async () => {

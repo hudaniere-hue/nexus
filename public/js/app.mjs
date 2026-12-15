@@ -21,6 +21,7 @@ import { playTone } from './sound.mjs';
 import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs';
 
 import { afficherPillsNav, montrerT3, ouvrirDansT3 } from './views/t3.mjs';
+import { initApercu, toggleApercuPanel } from './views/t3-apercu.mjs';
 
 const VIEW_META = {
   dashboard: { title: 'Accueil', subtitle: 'Ce qui t’attend, tes fils T3 et l’état de chaque projet' },
@@ -672,6 +673,14 @@ function setupPalette() {
         badge: 'Affichage',
         action: () => toggleFocusMode(),
       },
+      {
+        label: 'Atelier (T3) : Ouvrir / fermer le panneau Aperçu (F10)',
+        badge: 'Aperçu',
+        action: () => {
+          if (appState.activeView !== 't3') navigate('t3');
+          toggleApercuPanel();
+        },
+      },
       ...Object.entries(VIEW_META).map(([key, val]) => ({
         label: `Page : ${val.title}`,
         badge: 'Navigation',
@@ -750,6 +759,9 @@ function setupPalette() {
       // F9, pas Ctrl+B : T3 se sert déjà de Ctrl+B. Le pont du relais transmet F9 quand le curseur est dans T3.
       e.preventDefault();
       toggleFocusMode();
+    } else if (e.key === 'F10' && appState.activeView === 't3') {
+      e.preventDefault();
+      toggleApercuPanel();
     } else if (e.key === 'Escape') {
       modal.classList.add('hidden');
       document.getElementById('generic-modal').classList.add('hidden');
@@ -824,6 +836,10 @@ async function boot() {
   });
 
   startPermissionDock();
+  initApercu({
+    ctx: buildContext(),
+    getProjects: () => (appState.data?.projects || []).filter((p) => !p.nodeId || p.nodeId === 'local'),
+  });
 
   // Outils installés : gardés 10 minutes par le serveur ; un clic sur l'encadré les revérifie.
   document.getElementById('sidebar-health').addEventListener('click', async () => {

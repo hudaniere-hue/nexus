@@ -95,6 +95,17 @@ Lots pour l'appli Gemini
                                   "synthese", "regles" (vide : règles par défaut) }. --essai : montre tout,
                                   n'écrit rien. Jamais depuis Tailscale.
 
+Aperçu (panneau IA -> Humain à droite de l'Atelier T3 : rapports Markdown/Mermaid/Chart.js, visuels HTML, SVG, images)
+  presenter --titre "…" [--fichier <f> | --texte "…" | --stdin] [--format md|html|svg|image|texte]
+            [--projet <id>] [--resume "…"] [--auteur <nom>] [--epingle]
+                                  envoie un rapport ou un visuel dans le panneau Aperçu de NEXUS
+                                  (en HTML, /vendor/chart.umd.min.js et /vendor/mermaid.min.js sont disponibles hors-ligne ;
+                                  en Markdown, les blocs \`\`\`mermaid et \`\`\`chart (JSON Chart.js) sont rendus directement)
+  apercu envoyer …                même commande que « presenter »
+  apercu liste [--projet <id>]    liste les aperçus récents (avec nombre de notes de l'utilisateur)
+  apercu notes <id>               lit les annotations laissées par l'utilisateur sur un aperçu
+  apercu supprimer <id>           supprime un aperçu
+
 À savoir
   - File d'attente : deux Gemini (Antigravity) à la fois au plus, dont un seul long (effort high ou plus).
     Une demande de trop attend son tour. Quota épuisé : la file est en pause jusqu'à la remise à zéro ;
@@ -106,7 +117,7 @@ Lots pour l'appli Gemini
 function parse(argv) {
   const words = [];
   const opts = { joindre: [] };
-  const flags = new Set(['attendre', 'accord', 'relire', 'dernier', 'json', 'confirme', 'essai', 'suivre', 'forcer', 'modifier']);
+  const flags = new Set(['attendre', 'accord', 'relire', 'dernier', 'json', 'confirme', 'essai', 'suivre', 'forcer', 'modifier', 'stdin', 'epingle']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { words.push(a); continue; }
@@ -259,8 +270,9 @@ async function main() {
     out(`2. Mettre à jour l’état (chirurgical, garder les autres chantiers ; 25 lignes et 2 000 caractères au plus) : node "${scriptPath}" ${portFlag}projet etat ${match.id} --ecrire - --version <version lue>`);
     out(`3. Consigner au journal : node "${scriptPath}" ${portFlag}projet consigner ${match.id} --auteur "<ton nom>" --texte "Fait : … | Reste : …"`);
     out(`4. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
+    out(`5. Présenter un rapport ou visuel dans le panneau Aperçu : node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
     const guide = path.join(path.dirname(path.dirname(scriptPath)), 'GUIDE-IA.md');
-    if (fs.existsSync(guide)) out(`5. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
+    if (fs.existsSync(guide)) out(`6. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     return;
   }
 
@@ -589,6 +601,65 @@ async function main() {
     out(res.consigne);
     if (!res.essai) info(`Lot ${res.lot.id} créé et inscrit « prepare » (à envoyer).`);
     return;
+  }
+
+  if (cmd === 'presenter' || (cmd === 'apercu' && sub === 'envoyer')) {
+    const payload = {
+      titre: opts.titre || '',
+      format: opts.format || '',
+      projectId: opts.projet || '',
+      resume: opts.resume || '',
+      auteur: author(),
+      epingle: Boolean(opts.epingle),
+    };
+    if (opts.fichier) {
+      payload.fichier = path.resolve(opts.fichier);
+    } else if (opts.stdin) {
+      payload.contenu = readText('-');
+      if (!payload.format) payload.format = 'markdown';
+    } else if (opts.texte !== undefined) {
+      payload.contenu = opts.texte;
+      if (!payload.format) payload.format = 'markdown';
+    } else {
+      throw new Error('Précise --fichier <chemin>, --texte "…" ou --stdin.');
+    }
+    const created = await post('/api/apercus', payload);
+    if (show(created) === undefined) return;
+    info(`Aperçu envoyé dans NEXUS : « ${created.titre} » (${created.format}, ${created.id}).`);
+    return out(created.id);
+  }
+
+  if (cmd === 'apercu') {
+    if (sub === 'liste') {
+      const qs = opts.projet ? `?projet=${encodeURIComponent(opts.projet)}` : '';
+      const data = await call(`/api/apercus${qs}`);
+      if (show(data) === undefined) return;
+      if (!data.apercus.length) return out('Aucun aperçu enregistré.');
+      for (const a of data.apercus) {
+        const notesTag = a.notes?.length ? ` · ${a.notes.length} note(s)` : '';
+        out(`${a.id}\t${a.format}\t${a.epingle ? 'épinglé' : a.lu ? 'lu' : 'nouveau'}\t${day(a.creeLe)}\t${a.titre}${notesTag}`);
+      }
+      return;
+    }
+    if (sub === 'notes') {
+      const id = need(arg, 'l’identifiant de l’aperçu (voir « apercu liste »)');
+      const a = await call(`/api/apercus/${encodeURIComponent(id)}`);
+      if (show({ id: a.id, titre: a.titre, notes: a.notes || [] }) === undefined) return;
+      out(`Aperçu : ${a.titre} (${a.id})`);
+      if (!a.notes?.length) return out('Aucune note sur cet aperçu.');
+      for (const n of a.notes) {
+        out(`\n--- ${n.auteur} · ${day(n.le)} (${n.id}) ---`);
+        if (n.extrait) out(`> ${n.extrait.replace(/\n/g, '\n> ')}`);
+        out(n.texte);
+      }
+      return;
+    }
+    if (sub === 'supprimer') {
+      const id = need(arg, 'l’identifiant de l’aperçu (voir « apercu liste »)');
+      const r = await call(`/api/apercus/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (show(r) === undefined) return;
+      return info(`Aperçu ${id} supprimé.`);
+    }
   }
 
   throw new Error(`Commande inconnue : ${words.join(' ')}. Voir : node outils/nexus.mjs aide`);

@@ -24,7 +24,7 @@ let relay = null;
 let nexusPort = 0;
 let ticking = null;
 
-const fresh = () => ({ etat: 'arret', detail: '', depuis: new Date().toISOString(), pid: 0, lanceA: 0, muetDepuis: 0, echecsSonde: 0, relances: [], pauseJusqua: 0, relais: false });
+const fresh = () => ({ etat: 'arret', detail: '', depuis: new Date().toISOString(), pid: 0, launcherPid: 0, lanceA: 0, muetDepuis: 0, echecsSonde: 0, relances: [], pauseJusqua: 0, relais: false });
 let state = fresh();
 
 function log(message) {
@@ -137,7 +137,42 @@ function prepareHome(home) {
   if (!fs.existsSync(theme) || ancien) fs.copyFileSync(source, theme);
 }
 
-function launch() {
+/** Guillemets Win32 standard (CommandLineToArgvW) pour passer une ligne d'arguments à `conhost.exe --headless`. */
+export function quoteWinArg(value) {
+  const s = String(value);
+  if (s && !/[\s"]/u.test(s)) return s;
+  return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
+/**
+ * Sous Windows, lance T3 via `conhost.exe --headless` (console virtuelle invisible, sans fenêtre).
+ * Sans cela, `spawn(..., { detached: true })` utilise DETACHED_PROCESS (aucune console) : tout sous-processus
+ * console de T3 ou de ses agents lancé sans CREATE_NO_WINDOW ouvre alors une vraie fenêtre terminal au premier plan.
+ * `Start-Process` évite aussi d'hériter d'un handle `NUL` (qui ferait quitter `conhost.exe --headless` aussitôt).
+ */
+function launchWindowsHeadless(program, home, port) {
+  const conhost = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe');
+  if (!fs.existsSync(conhost)) return Promise.resolve(null);
+  const args = ['--headless', program.bin, ...program.prefix, 'serve', '--host', HOST, '--port', String(port), '--no-browser'];
+  const argLine = args.map(quoteWinArg).join(' ');
+  const psCmd = [
+    '$c = $env:NEXUS_T3_CONHOST; $a = $env:NEXUS_T3_ARGS; $w = $env:NEXUS_T3_CWD',
+    'Remove-Item Env:NEXUS_T3_CONHOST, Env:NEXUS_T3_ARGS, Env:NEXUS_T3_CWD -ErrorAction SilentlyContinue',
+    '$p = Start-Process -FilePath $c -ArgumentList $a -WorkingDirectory $w -PassThru -ErrorAction Stop',
+    '[Console]::Out.Write($p.Id)',
+  ].join('; ');
+  const env = { ...t3Env(), NEXUS_T3_CONHOST: conhost, NEXUS_T3_ARGS: argLine, NEXUS_T3_CWD: home };
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+      cwd: home, env, windowsHide: true, timeout: 15000,
+    }, (err, out, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim()));
+      else resolve(Number(String(out).trim()) || 0);
+    });
+  });
+}
+
+async function launch() {
   const program = t3Program();
   const { home, port } = t3Config();
   if (!program || !home) { setEtat('absent', 'T3 Code n’est pas installé ou pas réglé dans NEXUS.'); return; }
@@ -152,15 +187,30 @@ function launch() {
   let err = 'ignore';
   try {
     prepareHome(home);
+    if (process.platform === 'win32') {
+      const launcherPid = await launchWindowsHeadless(program, home, port);
+      if (launcherPid !== null) {
+        state.pid = 0;
+        state.launcherPid = launcherPid;
+        state.lanceA = now;
+        state.muetDepuis = 0;
+        state.echecsSonde = 0;
+        state.relances.push(now);
+        setEtat('demarrage');
+        log(`T3 lancé sous conhost --headless (hôte PID ${launcherPid}, port ${port}).`);
+        return;
+      }
+    }
     const dir = path.join(getDataPaths().dataDir, 'logs');
     fs.mkdirSync(dir, { recursive: true });
     err = fs.openSync(path.join(dir, `t3-${new Date().toISOString().slice(0, 10)}.err.log`), 'a');
     const child = spawn(program.bin, [...program.prefix, 'serve', '--host', HOST, '--port', String(port), '--no-browser'], {
       cwd: home, env: t3Env(), detached: true, windowsHide: true, stdio: ['ignore', 'ignore', err],
     });
-    child.on('error', (e) => { state.pid = 0; state.lanceA = 0; setEtat('arret', `lancement impossible : ${e.message}`); });
+    child.on('error', (e) => { state.pid = 0; state.launcherPid = 0; state.lanceA = 0; setEtat('arret', `lancement impossible : ${e.message}`); });
     child.unref();
     state.pid = child.pid || 0;
+    state.launcherPid = 0;
     state.lanceA = now;
     state.muetDepuis = 0;
     state.echecsSonde = 0;
@@ -201,6 +251,7 @@ async function tick() {
   const now = Date.now();
   if (answer === 'pret') {
     state.pid = knownPid();
+    state.launcherPid = 0;
     state.lanceA = 0;
     state.muetDepuis = 0;
     state.echecsSonde = 0;
@@ -210,7 +261,8 @@ async function tick() {
   }
   if (state.pauseJusqua > now) return;
   const pid = knownPid();
-  if (pid || answer === 'demarrage') {
+  const startingHost = !pid && state.launcherPid && alive(state.launcherPid);
+  if (pid || startingHost || answer === 'demarrage') {
     // Il existe mais ne répond pas (encore) : on lui laisse le temps de démarrer, ou de se débloquer.
     if (state.lanceA && now - state.lanceA < opts.demarrageMax) { setEtat('demarrage'); return; }
     if (!state.muetDepuis) state.muetDepuis = now;
@@ -225,9 +277,10 @@ async function tick() {
     log(`T3 ne répond plus (il n’existe plus)${state.etat === 'demarrage' ? ' pendant son démarrage' : ''}.`);
   }
   state.pid = 0;
+  state.launcherPid = 0;
   state.muetDepuis = 0;
   state.echecsSonde = 0;
-  launch();
+  await launch();
 }
 
 /** Un seul passage à la fois ; « attendre » rend la main quand le passage en cours est fini. */
@@ -288,6 +341,7 @@ export async function relancerT3() {
   const pid = knownPid();
   if (pid && !await closeT3(pid)) throw Object.assign(new Error(`T3 (processus ${pid}) n’a pas pu être fermé.`), { statusCode: 500 });
   state.pid = 0;
+  state.launcherPid = 0;
   state.lanceA = 0;
   state.muetDepuis = 0;
   state.echecsSonde = 0;

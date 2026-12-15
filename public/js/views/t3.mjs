@@ -10,6 +10,7 @@ import { surTheme, theme } from '../theme.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, MODEL_CATALOG, clampEffort, findModel } from '../models.mjs';
 import { STATE_MAX, resetCheck, saveWithCheck } from './project-fiche.mjs';
+import { initApercu, ouvrirApercuPanel, setApercuProject, toggleApercuPanel } from './t3-apercu.mjs';
 
 const WATCH_MS = 4000;
 const PAIR_RETRY_MS = 8000;
@@ -172,6 +173,7 @@ function setProjetAffiche(id, hors = '') {
   affiche.hors = hors;
   renderProjectSelect();
   if (id) applyProjectPreference(id);
+  setApercuProject(id || '');
   if (!$('t3-drawer')?.hidden) refreshContextSummary();
   if (!$('t3-notes-drawer')?.hidden) loadNotesDrawer();
 }
@@ -609,6 +611,7 @@ function wireOnce() {
     if (!cadre.origine || e.origin !== cadre.origine || e.source !== $('t3-cadre')?.contentWindow) return;
     if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); }
     if (e.data?.type === 'nexus-t3-focus') lastCtx?.toggleFocusMode?.();
+    if (e.data?.type === 'nexus-t3-apercu') toggleApercuPanel();
   });
 
   document.querySelectorAll('[data-t3-provider]').forEach((btn) => {
@@ -693,6 +696,7 @@ export async function montrerT3(visible, data, ctx = null) {
   const was = !zone.hidden;
   zone.hidden = !visible;
   wireOnce();
+  initApercu({ ctx: lastCtx, getProjects: () => localProjects(lastState) });
   renderProjectSelect();
 
   if (!visible) {
@@ -707,10 +711,17 @@ export async function montrerT3(visible, data, ctx = null) {
 /**
  * Ouvre l'Atelier T3 sur un projet, un fil précis, ou directement sur le tiroir de création avec texte pré-rempli.
  */
-export async function ouvrirDansT3({ projectId = '', threadUrl = '', compose = false, text = '' } = {}, data = null, ctx = null) {
+export async function ouvrirDansT3({ projectId = '', threadUrl = '', compose = false, text = '', apercuId = '' } = {}, data = null, ctx = null) {
   if (data) lastState = data;
   if (ctx) lastCtx = ctx;
   wireOnce();
+  initApercu({ ctx: lastCtx, getProjects: () => localProjects(lastState) });
+
+  if (apercuId) {
+    if (projectId) setProjetAffiche(projectId);
+    await ouvrirApercuPanel({ id: apercuId });
+    if (!threadUrl && !compose && !text) return;
+  }
 
   if (threadUrl) {
     if (projectId) setProjetAffiche(projectId);

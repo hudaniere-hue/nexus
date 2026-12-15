@@ -16,6 +16,25 @@ import {
 // Version affichée par /api/health : celle du package.json (change avec une mise à jour).
 const NEXUS_VERSION = (() => { try { return JSON.parse(fsSync.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version || ''; } catch { return ''; } })();
 import { configurerMiseAJour, demarrerVerificationAuto, etatMiseAJour, finirMiseAJourAuDemarrage, lancerMiseAJour, marquerVu, verifierMiseAJour } from './mise-a-jour.mjs';
+import {
+  SANDBOX_HTML_CSP,
+  addApercuNote,
+  apercusEvents,
+  createApercu,
+  createApercuFromProjectFile,
+  deleteApercu,
+  deleteApercuNote,
+  getApercu,
+  listApercus,
+  listProjectDir,
+  listProjectDocuments,
+  readApercuBuffer,
+  readProjectDoc,
+  readProjectSavedDoc,
+  renderHtmlForIframe,
+  saveApercuToProject,
+  updateApercu,
+} from './apercus.mjs';
 import { scanProject } from './projects.mjs';
 import {
   cancelRun,
@@ -365,6 +384,136 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 202, { ok: true, ...r, redemarrage: true });
     }
     return sendError(res, 404, 'Route inconnue.');
+  }
+
+  // Aperçus IA -> Humain (panneau Aperçu de l'Atelier T3 + flux temps réel SSE)
+  if (pathname === '/api/apercus' || pathname.startsWith('/api/apercus/')) {
+    const distant = /\.ts\.net(:\d+)?$/i.test(String(req.headers.host || ''));
+    const forbiddenDirs = async () => {
+      const s = await getSettings().catch(() => ({}));
+      return s?.images?.outDir ? [s.images.outDir] : [];
+    };
+
+    if (method === 'GET' && pathname === '/api/apercus/flux') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      });
+      res.write(`event: pret\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+      const onChange = (payload) => {
+        if (!res.writableEnded) res.write(`event: apercu\ndata: ${JSON.stringify(payload)}\n\n`);
+      };
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded) res.write(': keepalive\n\n');
+      }, 25000);
+      apercusEvents.on('change', onChange);
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        apercusEvents.off('change', onChange);
+      });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/apercus') {
+      const projectId = urlObj.searchParams.get('projet') || '';
+      const onlyPinned = urlObj.searchParams.get('epingle') === '1';
+      const search = urlObj.searchParams.get('q') || '';
+      const limit = Number(urlObj.searchParams.get('limit') || 100);
+      return sendJson(res, 200, await listApercus({ projectId, onlyPinned, search, limit }));
+    }
+
+    if (method === 'POST' && pathname === '/api/apercus') {
+      const body = await readBodyJson(req, 22 * 1024 * 1024);
+      if (distant && body.fichier) return sendError(res, 403, 'Lecture d’un chemin local refusée par Tailscale.');
+      const created = await createApercu({
+        titre: body.titre,
+        format: body.format,
+        contenu: body.contenu,
+        contenuB64: body.contenuB64,
+        fichier: body.fichier,
+        projectId: body.projectId || '',
+        auteur: body.auteur || (req.headers['x-nexus-client'] ? 'Claude Code' : 'IA'),
+        resume: body.resume || '',
+        epingle: Boolean(body.epingle),
+        sourcePath: body.sourcePath || '',
+        forbiddenDirs: await forbiddenDirs(),
+      });
+      return sendJson(res, 201, created);
+    }
+
+    const apercuRendu = pathname.match(/^\/api\/apercus\/([^/]+)\/rendu$/);
+    if (method === 'GET' && apercuRendu) {
+      const { meta, buffer } = await readApercuBuffer(apercuRendu[1]);
+      const download = urlObj.searchParams.get('telecharger') === '1';
+      if (download) {
+        const fname = `${(meta.creeLe || '').slice(0, 10) || 'apercu'}_${sanitizeSlug(meta.titre)}${meta.ext || '.txt'}`;
+        res.writeHead(200, {
+          'Content-Type': meta.mime || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${fname}"`,
+          'Cache-Control': 'no-store',
+        });
+        res.end(buffer);
+        return;
+      }
+      if (meta.format === 'html') {
+        const html = renderHtmlForIframe(buffer.toString('utf8'), { theme: urlObj.searchParams.get('theme') || 'sombre' });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': SANDBOX_HTML_CSP,
+        });
+        res.end(html);
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': meta.mime || 'application/octet-stream',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;",
+      });
+      res.end(buffer);
+      return;
+    }
+
+    const apercuSave = pathname.match(/^\/api\/apercus\/([^/]+)\/enregistrer$/);
+    if (method === 'POST' && apercuSave) {
+      const body = await readBodyJson(req);
+      const pid = assertSafeId(String(body.projectId || ''));
+      const proj = (await getProjects()).find((p) => p.id === pid);
+      if (!proj) return sendError(res, 404, 'Projet introuvable.');
+      return sendJson(res, 200, await saveApercuToProject(apercuSave[1], proj));
+    }
+
+    const apercuNoteDel = pathname.match(/^\/api\/apercus\/([^/]+)\/notes\/([^/]+)$/);
+    if (method === 'DELETE' && apercuNoteDel) {
+      return sendJson(res, 200, await deleteApercuNote(apercuNoteDel[1], apercuNoteDel[2]));
+    }
+
+    const apercuNotes = pathname.match(/^\/api\/apercus\/([^/]+)\/notes$/);
+    if (method === 'POST' && apercuNotes) {
+      const body = await readBodyJson(req);
+      return sendJson(res, 201, await addApercuNote(apercuNotes[1], {
+        texte: body.texte,
+        extrait: body.extrait || '',
+        auteur: body.auteur || 'Toi',
+      }));
+    }
+
+    const apercuOne = pathname.match(/^\/api\/apercus\/([^/]+)$/);
+    if (apercuOne) {
+      if (method === 'GET') {
+        const markRead = urlObj.searchParams.get('lu') === '1';
+        return sendJson(res, 200, await getApercu(apercuOne[1], { includeContent: true, markRead }));
+      }
+      if (method === 'PUT' || method === 'PATCH') {
+        const body = await readBodyJson(req);
+        return sendJson(res, 200, await updateApercu(apercuOne[1], body));
+      }
+      if (method === 'DELETE') {
+        return sendJson(res, 200, await deleteApercu(apercuOne[1]));
+      }
+    }
+    return sendError(res, 404, 'Route Aperçu inconnue.');
   }
 
   // Quota de Gemini (agy) : jauge lue par `agy usage`, gardée 90 s (voir quota.mjs).
@@ -749,7 +898,7 @@ async function handleApi(req, res, urlObj) {
     }
   }
 
-  const projCtxMatch = pathname.match(/^\/api\/projects\/([^/]+)\/(context|state|etats|journal|controle)$/);
+  const projCtxMatch = pathname.match(/^\/api\/projects\/([^/]+)\/(context|state|etats|journal|controle|documents|fichiers|fichier)$/);
   if (projCtxMatch) {
     const id = assertSafeId(projCtxMatch[1]);
     const proj = (await getProjects()).find((x) => x.id === id);
@@ -788,6 +937,126 @@ async function handleApi(req, res, urlObj) {
       const body = await readBodyJson(req);
       return sendJson(res, 200, { controle: await runPrivacyCheck(proj, String(body.text || '').slice(0, 20000)) });
     }
+    // Explorateur maison des documents du projet (lecture seule, fichiers sensibles et images privées exclus).
+    if (method === 'GET' && what === 'documents') {
+      return sendJson(res, 200, await listProjectDocuments(proj));
+    }
+    if (method === 'GET' && what === 'fichiers') {
+      assertLocalProject(proj);
+      const s = await getSettings().catch(() => ({}));
+      const forbiddenDirs = s?.images?.outDir ? [s.images.outDir] : [];
+      const relDir = urlObj.searchParams.get('dossier') || '';
+      return sendJson(res, 200, await listProjectDir(proj, relDir, { forbiddenDirs }));
+    }
+    if (method === 'GET' && what === 'fichier') {
+      assertLocalProject(proj);
+      const s = await getSettings().catch(() => ({}));
+      const forbiddenDirs = s?.images?.outDir ? [s.images.outDir] : [];
+      const relPath = urlObj.searchParams.get('chemin') || '';
+      const doc = await readProjectDoc(proj, relPath, { forbiddenDirs });
+      if (urlObj.searchParams.get('telecharger') === '1') {
+        res.writeHead(200, {
+          'Content-Type': doc.mime || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${sanitizeSlug(path.basename(doc.nom, doc.ext))}${doc.ext}"`,
+          'Cache-Control': 'no-store',
+        });
+        res.end(doc.buffer);
+        return;
+      }
+      if (urlObj.searchParams.get('brut') === '1') {
+        if (doc.format === 'html') {
+          const html = renderHtmlForIframe(doc.contenu || '', { theme: urlObj.searchParams.get('theme') || 'sombre' });
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': SANDBOX_HTML_CSP,
+          });
+          res.end(html);
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': doc.mime || 'application/octet-stream',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;",
+        });
+        res.end(doc.buffer);
+        return;
+      }
+      return sendJson(res, 200, {
+        nom: doc.nom,
+        chemin: doc.chemin,
+        ext: doc.ext,
+        format: doc.format,
+        mime: doc.mime,
+        binary: doc.binary,
+        taille: doc.taille,
+        modifieLe: doc.modifieLe,
+        contenu: doc.contenu,
+      });
+    }
+  }
+
+  const projSavedDocMatch = pathname.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)$/);
+  if (method === 'GET' && projSavedDocMatch) {
+    const id = assertSafeId(projSavedDocMatch[1]);
+    const proj = (await getProjects()).find((p) => p.id === id);
+    if (!proj) return sendError(res, 404, 'Projet introuvable.');
+    const doc = await readProjectSavedDoc(proj, decodeURIComponent(projSavedDocMatch[2]));
+    if (urlObj.searchParams.get('telecharger') === '1') {
+      res.writeHead(200, {
+        'Content-Type': doc.mime || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${sanitizeSlug(path.basename(doc.nom, doc.ext))}${doc.ext}"`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(doc.buffer);
+      return;
+    }
+    if (urlObj.searchParams.get('brut') === '1') {
+      if (doc.format === 'html') {
+        const html = renderHtmlForIframe(doc.contenu || '', { theme: urlObj.searchParams.get('theme') || 'sombre' });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': SANDBOX_HTML_CSP,
+        });
+        res.end(html);
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': doc.mime || 'application/octet-stream',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;",
+      });
+      res.end(doc.buffer);
+      return;
+    }
+    return sendJson(res, 200, {
+      nom: doc.nom,
+      ext: doc.ext,
+      format: doc.format,
+      mime: doc.mime,
+      binary: doc.binary,
+      taille: doc.taille,
+      modifieLe: doc.modifieLe,
+      contenu: doc.contenu,
+    });
+  }
+
+  const projFileApercuMatch = pathname.match(/^\/api\/projects\/([^/]+)\/fichier\/apercu$/);
+  if (method === 'POST' && projFileApercuMatch) {
+    const id = assertSafeId(projFileApercuMatch[1]);
+    const proj = (await getProjects()).find((p) => p.id === id);
+    if (!proj) return sendError(res, 404, 'Projet introuvable.');
+    assertLocalProject(proj);
+    const body = await readBodyJson(req);
+    const s = await getSettings().catch(() => ({}));
+    const forbiddenDirs = s?.images?.outDir ? [s.images.outDir] : [];
+    const created = await createApercuFromProjectFile(proj, body.chemin, {
+      titre: body.titre || '',
+      auteur: 'Toi',
+      forbiddenDirs,
+    });
+    return sendJson(res, 201, created);
   }
 
   const projMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
@@ -1340,9 +1609,11 @@ async function handleStatic(res, urlObj) {
     const ext = path.extname(filePath).toLowerCase();
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
     const content = await fs.readFile(filePath);
+    const isVendor = urlObj.pathname.startsWith('/vendor/');
     res.writeHead(200, {
       'Content-Type': mime,
-      'Cache-Control': 'no-cache',
+      'Cache-Control': isVendor ? 'public, max-age=86400' : 'no-cache',
+      ...(isVendor ? { 'Access-Control-Allow-Origin': '*' } : {}),
     });
     res.end(content);
   } catch {

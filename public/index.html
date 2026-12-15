@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/nexus.css">
   <link rel="stylesheet" href="/css/soft-ui.css">
   <link rel="stylesheet" href="/css/mise-a-jour.css">
+  <link rel="stylesheet" href="/css/apercu.css">
   <script>
     // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
     (() => {
@@ -63,9 +64,9 @@
           <span class="icon-slot" data-icon="folder"></span>
           <span>Projets</span>
         </button>
-        <button class="nav-item" data-view="images" type="button" title="Images">
+        <button class="nav-item" data-view="images" type="button" title="Studio — Images et vidéos locales">
           <span class="icon-slot" data-icon="camera"></span>
-          <span>Images</span>
+          <span>Studio</span>
         </button>
         <button class="nav-item" data-view="lots" type="button" title="Lots">
           <span class="icon-slot" data-icon="download"></span>
@@ -194,6 +195,11 @@
             </button>
           </div>
           <div class="t3-bar-right">
+            <button class="t3-bar-btn" id="t3-apercu-btn" type="button" title="Panneau Aperçu (rapports et visuels IA) — F10">
+              <span class="icon-slot" data-icon="eye"></span>
+              <span>Aperçu</span>
+              <span class="t3-apercu-badge" id="t3-apercu-badge" hidden>0</span>
+            </button>
             <button class="t3-bar-btn primary" id="t3-compose-btn" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
               <span class="icon-slot" data-icon="plus"></span>
               <span>Nouveau fil avec contexte</span>
@@ -276,16 +282,116 @@
         </div>
 
         <div class="t3-stage">
-          <iframe id="t3-cadre" title="Atelier T3 Code" allow="clipboard-read; clipboard-write; microphone"></iframe>
-          <div id="t3-offline" class="t3-offline" hidden>
-            <div class="t3-offline-card">
-              <h3><span class="dot dot-warn" id="t3-offline-dot"></span> <span id="t3-offline-title">T3 Code démarre…</span></h3>
-              <p id="t3-offline-detail">NEXUS s’en occupe.</p>
-              <div class="flex-gap">
-                <button class="btn btn-primary btn-sm" id="t3-retry-btn" type="button">Relancer T3</button>
+          <div class="t3-frame-wrap">
+            <iframe id="t3-cadre" title="Atelier T3 Code" allow="clipboard-read; clipboard-write; microphone"></iframe>
+            <div id="t3-offline" class="t3-offline" hidden>
+              <div class="t3-offline-card">
+                <h3><span class="dot dot-warn" id="t3-offline-dot"></span> <span id="t3-offline-title">T3 Code démarre…</span></h3>
+                <p id="t3-offline-detail">NEXUS s’en occupe.</p>
+                <div class="flex-gap">
+                  <button class="btn btn-primary btn-sm" id="t3-retry-btn" type="button">Relancer T3</button>
+                </div>
               </div>
             </div>
           </div>
+          <div class="ap-resizer" id="t3-apercu-resizer" hidden title="Glisser pour redimensionner (double-clic : 48 %)"></div>
+          <aside id="t3-apercu-panel" class="ap-panel" aria-label="Panneau Aperçu" hidden>
+            <input type="file" id="ap-file-input" hidden accept=".md,.markdown,.html,.htm,.svg,.png,.jpg,.jpeg,.webp,.gif,.txt,.json,.csv,.log,.js,.mjs,.ts,.py,.ps1,.css,.yml,.yaml">
+            <header class="ap-head">
+              <div class="ap-head-left">
+                <span class="ap-brand-title"><span class="icon-slot" data-icon="eye"></span> Aperçu</span>
+                <button type="button" class="ap-icon-btn" id="ap-history-btn" title="Liste des aperçus récents">
+                  <span class="icon-slot" data-icon="list"></span>
+                  <span>Liste</span>
+                </button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-upload-btn" title="Ouvrir un fichier local dans Aperçu">
+                  <span class="icon-slot" data-icon="upload"></span>
+                </button>
+              </div>
+              <div class="ap-head-right">
+                <button type="button" class="ap-icon-btn" id="ap-auto-btn" aria-pressed="false" title="Ouverture automatique dès qu’une IA envoie un aperçu">Auto</button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-size-btn" title="Largeur normale / large"><span class="icon-slot" data-icon="columns"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-full-btn" title="Plein écran dans l’Atelier"><span class="icon-slot" data-icon="expand"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-tab-btn" title="Ouvrir dans un nouvel onglet"><span class="icon-slot" data-icon="external"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-close-btn" title="Fermer le panneau Aperçu (F10)"><span class="icon-slot" data-icon="close"></span></button>
+              </div>
+            </header>
+
+            <div id="ap-history" class="ap-history" hidden>
+              <div class="ap-history-top">
+                <div class="segmented" role="group" aria-label="Filtre d’aperçus">
+                  <button type="button" id="ap-scope-proj">Ce projet</button>
+                  <button type="button" id="ap-scope-all" class="active">Tous</button>
+                </div>
+                <input type="search" id="ap-hist-search" placeholder="Filtrer par titre ou auteur…">
+              </div>
+              <div id="ap-history-list" class="ap-history-list"></div>
+            </div>
+
+            <div id="ap-docbar" class="ap-docbar" hidden>
+              <div class="ap-doc-meta">
+                <span class="ap-fmt-pill" id="ap-doc-fmt">MD</span>
+                <div style="min-width:0">
+                  <div class="ap-doc-title" id="ap-doc-title"></div>
+                  <div class="ap-doc-sub" id="ap-doc-sub"></div>
+                </div>
+              </div>
+              <div class="ap-doc-actions">
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-toc-btn" title="Sommaire du rapport" hidden><span class="icon-slot" data-icon="list"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-search-btn" title="Chercher dans le document"><span class="icon-slot" data-icon="search"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-pin-btn" aria-pressed="false" title="Épingler (protégé contre la purge)"><span class="icon-slot" data-icon="pin"></span></button>
+                <button type="button" class="ap-icon-btn" id="ap-notes-btn" title="Annoter ce document et préparer un retour pour l’IA">
+                  <span class="icon-slot" data-icon="note"></span>
+                  <span data-ap-notes-label>Annoter</span>
+                </button>
+                <div class="ap-save-wrap">
+                  <button type="button" class="ap-icon-btn ap-only-icon" id="ap-save-btn" title="Enregistrer / Exporter">
+                    <span class="icon-slot" data-icon="save"></span>
+                  </button>
+                  <div id="ap-save-menu" class="ap-save-menu" hidden>
+                    <button type="button" id="ap-save-download"><span class="icon-slot" data-icon="download"></span><span>Télécharger le fichier</span></button>
+                    <button type="button" id="ap-save-project"><span class="icon-slot" data-icon="folder"></span><span>Garder dans le projet</span></button>
+                    <div class="ap-save-sep"></div>
+                    <button type="button" id="ap-save-copy-rich"><span class="icon-slot" data-icon="copy"></span><span>Copier mis en forme</span></button>
+                    <button type="button" id="ap-save-print"><span class="icon-slot" data-icon="printer"></span><span>Imprimer / PDF</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="ap-searchbar" class="ap-searchbar" hidden>
+              <input type="search" id="ap-search-input" placeholder="Chercher dans ce document…">
+              <span class="ap-search-count" id="ap-search-count"></span>
+              <button type="button" class="ap-icon-btn ap-only-icon" id="ap-search-prev" title="Résultat précédent">↑</button>
+              <button type="button" class="ap-icon-btn ap-only-icon" id="ap-search-next" title="Résultat suivant">↓</button>
+              <button type="button" class="ap-icon-btn ap-only-icon" id="ap-search-close" title="Fermer la recherche"><span class="icon-slot" data-icon="close"></span></button>
+            </div>
+
+            <div class="ap-body">
+              <nav id="ap-toc" class="ap-toc" aria-label="Sommaire du document" hidden></nav>
+              <div id="ap-stage" class="ap-stage"></div>
+            </div>
+
+            <div id="ap-notes-drawer" class="ap-notes-drawer" hidden>
+              <div class="ap-notes-head">
+                <h4><span class="icon-slot" data-icon="note"></span> Annotations &amp; retour vers l’IA</h4>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-notes-close" title="Fermer"><span class="icon-slot" data-icon="close"></span></button>
+              </div>
+              <div id="ap-note-quote" class="ap-note-quote" hidden>
+                <span id="ap-note-quote-text"></span>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-note-quote-clear" title="Retirer l’extrait">×</button>
+              </div>
+              <textarea id="ap-note-input" placeholder="Écris une remarque sur ce rapport ou visuel…"></textarea>
+              <div class="flex-between">
+                <span class="muted" style="font-size:0.72rem">Enregistré sur l’aperçu (lisible par les IA) ou copiable dans T3.</span>
+                <div class="flex-gap">
+                  <button type="button" class="btn btn-ghost btn-sm" id="ap-note-copy">Copier pour T3</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="ap-note-save">Enregistrer la note</button>
+                </div>
+              </div>
+              <div id="ap-notes-list" class="ap-notes-list"></div>
+            </div>
+          </aside>
         </div>
       </section>
     </div>

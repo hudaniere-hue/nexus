@@ -5,6 +5,7 @@ import { bindTagFilter, distinctLabels, nodeName, projectNodeId, tagFilterHtml }
 import { bindFiche, ficheHtml, loadFiche } from './project-fiche.mjs';
 import { actionsHtml, actionsState, bindActions, loadActions } from './project-actions.mjs';
 import { boardHtml, boardState, bindBoard, loadBoard } from './project-board.mjs';
+import { bindProjectDocs, docsHtml, docsState, loadProjectDocs } from './project-docs.mjs';
 
 function formatBytes(bytes) {
   if (!bytes) return '0 o';
@@ -90,6 +91,8 @@ export function renderProjects(container, ctx) {
     ` : ''}
 
     ${activeProject ? ficheHtml(activeProject, ui.projectFiches?.[activeProject.id]) : ''}
+
+    ${activeProject && !activeRemote ? docsHtml(activeProject, ui) : ''}
 
     ${activeProject && !activeRemote ? boardHtml(activeProject, ui) : ''}
 
@@ -234,6 +237,17 @@ export function renderProjects(container, ctx) {
       loadFiche(ui, activeProject).then(() => { if (ui.selectedProjectId === wanted && container.querySelector('#btn-add-project')) renderProjects(container, ctx); });
     } else {
       bindFiche(container, ctx, activeProject, () => renderProjects(container, ctx));
+    }
+  }
+
+  // Explorateur maison des documents du projet : chargé à l'ouverture du projet.
+  if (activeProject && !activeRemote) {
+    const pd = docsState(ui, activeProject.id);
+    if (!pd.loaded && !pd.error && !pd.loading) {
+      const wanted = activeProject.id;
+      loadProjectDocs(ui, activeProject).then(() => { if (ui.selectedProjectId === wanted && container.querySelector('#proj-docs')) renderProjects(container, ctx); });
+    } else {
+      bindProjectDocs(container, ctx, activeProject, () => renderProjects(container, ctx));
     }
   }
 

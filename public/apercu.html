@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aperçu — NEXUS</title>
+  <link rel="icon" type="image/svg+xml" href="/nexus-logo.svg">
+  <link rel="stylesheet" href="/css/nexus.css">
+  <link rel="stylesheet" href="/css/soft-ui.css">
+  <link rel="stylesheet" href="/css/apercu.css">
+  <script>
+    (() => {
+      let t = '';
+      try { t = localStorage.getItem('nexus.theme') || ''; } catch {}
+      if (t !== 'clair' && t !== 'sombre') t = matchMedia('(prefers-color-scheme: light)').matches ? 'clair' : 'sombre';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body class="ap-standalone">
+  <div class="ap-standalone-shell">
+    <header class="ap-head">
+      <div class="ap-head-left">
+        <span class="ap-brand-title"><span class="icon-slot" data-icon="eye"></span> <span id="st-title">Aperçu NEXUS</span></span>
+        <span class="ap-fmt-pill" id="st-fmt" hidden></span>
+        <span class="ap-doc-sub" id="st-sub"></span>
+      </div>
+      <div class="ap-head-right">
+        <button type="button" class="ap-icon-btn" id="st-toc-btn" hidden><span class="icon-slot" data-icon="list"></span> Sommaire</button>
+        <button type="button" class="ap-icon-btn" id="st-copy-rich" hidden><span class="icon-slot" data-icon="copy"></span> Copier mis en forme</button>
+        <button type="button" class="ap-icon-btn" id="st-print"><span class="icon-slot" data-icon="printer"></span> Imprimer / PDF</button>
+        <button type="button" class="ap-icon-btn" id="st-download"><span class="icon-slot" data-icon="download"></span> Télécharger</button>
+        <button type="button" class="ap-icon-btn ap-only-icon" id="st-theme" title="Changer de thème"><span class="icon-slot" data-icon="contrast"></span></button>
+      </div>
+    </header>
+    <div class="ap-body">
+      <nav class="ap-toc" id="st-toc" hidden></nav>
+      <div class="ap-stage" id="st-stage">
+        <div class="loading-state">Chargement du document…</div>
+      </div>
+    </div>
+  </div>
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script type="module">
+    import { api } from '/js/api.mjs';
+    import { renderDocumentView } from '/js/apercu-render.mjs';
+    import { hydrateIcons } from '/js/icons.mjs';
+    import { escapeHtml } from '/js/markdown.mjs';
+    import { copyRich, copyRichMessage, printSections } from '/js/output-tools.mjs';
+    import { basculerTheme, demarrerTheme, surTheme } from '/js/theme.mjs';
+
+    hydrateIcons(document);
+    demarrerTheme();
+    document.getElementById('st-theme').addEventListener('click', basculerTheme);
+
+    const notify = (msg, type = 'info') => {
+      const s = document.getElementById('toast-stack');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      s.appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    };
+
+    const q = new URLSearchParams(location.search);
+    const id = q.get('id') || '';
+    const projet = q.get('projet') || '';
+    const chemin = q.get('chemin') || '';
+    const savedDoc = q.get('doc') || '';
+    const wantPrint = q.get('print') === '1';
+
+    let doc = null;
+    let rawUrl = '';
+    let downloadUrl = '';
+    let controller = null;
+    let tocOpen = true;
+
+    async function load() {
+      try {
+        if (id) {
+          doc = await api.getApercu(id, true);
+          rawUrl = `/api/apercus/${encodeURIComponent(id)}/rendu`;
+          downloadUrl = `${rawUrl}?telecharger=1`;
+        } else if (projet && savedDoc) {
+          doc = await api.readProjectSavedDoc(projet, savedDoc);
+          doc.titre = doc.nom;
+          rawUrl = `/api/projects/${encodeURIComponent(projet)}/documents/${encodeURIComponent(savedDoc)}?brut=1`;
+          downloadUrl = `/api/projects/${encodeURIComponent(projet)}/documents/${encodeURIComponent(savedDoc)}?telecharger=1`;
+        } else if (projet && chemin) {
+          doc = await api.readProjectFile(projet, chemin);
+          doc.titre = doc.nom;
+          rawUrl = `/api/projects/${encodeURIComponent(projet)}/fichier?chemin=${encodeURIComponent(chemin)}&brut=1`;
+          downloadUrl = `/api/projects/${encodeURIComponent(projet)}/fichier?chemin=${encodeURIComponent(chemin)}&telecharger=1`;
+        } else {
+          throw new Error('Aucun document précisé dans l’adresse.');
+        }
+
+        document.title = `${doc.titre} — Aperçu NEXUS`;
+        document.getElementById('st-title').textContent = doc.titre;
+        const fmtEl = document.getElementById('st-fmt');
+        fmtEl.textContent = doc.format.toUpperCase();
+        fmtEl.className = `ap-fmt-pill ${doc.format}`;
+        fmtEl.hidden = false;
+        document.getElementById('st-sub').textContent = doc.auteur ? `${doc.auteur}` : (doc.chemin || '');
+        document.getElementById('st-copy-rich').hidden = doc.format !== 'markdown';
+
+        const stage = document.getElementById('st-stage');
+        controller = await renderDocumentView(stage, doc, { rawUrl, onCopied: () => notify('Code copié.', 'ok') });
+        surTheme(() => controller?.syncTheme?.());
+
+        const headings = controller.headings || [];
+        const tocBtn = document.getElementById('st-toc-btn');
+        const toc = document.getElementById('st-toc');
+        if (headings.length >= 2) {
+          tocBtn.hidden = false;
+          toc.innerHTML = `<div class="ap-toc-head">Sommaire</div>${headings.map((h) => `<button type="button" class="ap-toc-link lvl-${h.level}" data-toc-id="${escapeHtml(h.id)}">${escapeHtml(h.text)}</button>`).join('')}`;
+          toc.querySelectorAll('[data-toc-id]').forEach((b) => {
+            b.addEventListener('click', () => stage.querySelector(`#${CSS.escape(b.getAttribute('data-toc-id'))}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+          });
+          toc.hidden = !tocOpen;
+          tocBtn.classList.toggle('active', tocOpen);
+          tocBtn.addEventListener('click', () => { tocOpen = !tocOpen; toc.hidden = !tocOpen; tocBtn.classList.toggle('active', tocOpen); });
+        }
+
+        document.getElementById('st-download').addEventListener('click', () => location.assign(downloadUrl));
+        document.getElementById('st-copy-rich').addEventListener('click', async () => {
+          const [msg, kind] = copyRichMessage(await copyRich([{ heading: doc.titre, markdown: doc.contenu || '' }]));
+          notify(msg, kind);
+        });
+        document.getElementById('st-print').addEventListener('click', () => {
+          if (doc.format === 'markdown') printSections(doc.titre, [{ markdown: doc.contenu || '' }]);
+          else window.print();
+        });
+        if (wantPrint) setTimeout(() => window.print(), 450);
+      } catch (err) {
+        document.getElementById('st-stage').innerHTML = `<div class="ap-empty"><div class="ap-empty-card"><h3>Document introuvable</h3><p>${escapeHtml(err.message)}</p></div></div>`;
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

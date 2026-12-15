@@ -64,9 +64,10 @@ export function pontScript(origins) {
     if (d.type === 'nexus-redire') { dernier = ''; dire(); }
     if (d.type === 'nexus-aller' && typeof d.chemin === 'string' && /^\\/(?![\\/\\\\])/.test(d.chemin)) location.assign(d.chemin);
   });
-  // F9 : mode Focus de NEXUS, même quand le curseur est dans T3 (Ctrl+B et Ctrl+K restent ceux de T3).
+  // F9 : mode Focus de NEXUS, F10 : panneau Aperçu, même quand le curseur est dans T3 (Ctrl+B et Ctrl+K restent ceux de T3).
   window.addEventListener('keydown', (e) => {
     if (e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-focus' }, origine); }
+    if (e.key === 'F10' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-apercu' }, origine); }
   }, true);
 })();
 `;
