@@ -8,9 +8,39 @@ import { escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, modelOptionsHtml } from '../models.mjs';
 import { projectNodeId } from '../tag-filter.mjs';
 
-export const STATE_MAX = 2000;
+export const STATE_MAX = 4000;
+export const STATE_MAX_LINES = 40;
 export const RULES_MAX = 4000;
 export const JOURNAL_PLACEHOLDER = 'Fait : \nTrouvé : \nReste à faire : \nPièges : ';
+
+/** Nombre de lignes effectives d'un état (aligné sur la validation serveur). */
+export function countStateLines(text) {
+  const clean = String(text ?? '').replace(/\r\n/g, '\n').trimEnd();
+  return clean ? clean.split('\n').length : 0;
+}
+
+function journalListHtml(state, limit) {
+  const journal = state.journal || [];
+  const total = state.journalTotal || 0;
+  const matched = state.journalMatched ?? total;
+  const q = state.journalQuery || '';
+  if (journal.length === 0) {
+    return `<div class="empty-state">${q ? `Aucune entrée ne correspond à « ${escapeHtml(q)} » (sur ${total}).` : 'Journal vide pour l’instant.'}</div>`;
+  }
+  const items = journal.map((e) => `
+    <div class="pf-entry">
+      <div class="pf-entry-title">${escapeHtml(e.title)}</div>
+      <div class="pf-entry-text">${escapeHtml(e.text)}</div>
+    </div>`).join('');
+  const remaining = Math.max(0, matched - journal.length);
+  const more = remaining > 0
+    ? `<div class="flex-gap" style="justify-content:space-between;align-items:center;padding-top:0.2rem">
+         <span class="muted" style="font-size:0.76rem">… et ${remaining} entrée${remaining > 1 ? 's' : ''} plus ancienne${remaining > 1 ? 's' : ''} (${q ? `correspondantes dans ` : ''}<span class="mono">${escapeHtml(state.dossier)}\\journal.md</span>)</span>
+         <button class="btn btn-ghost btn-sm" type="button" id="pf-journal-more" data-next-limit="${(Number(limit) || 20) + 20}">Afficher plus</button>
+       </div>`
+    : '';
+  return items + more;
+}
 
 function formatSize(bytes) {
   if (bytes == null) return '';
@@ -26,6 +56,8 @@ function draftFrom(project, server) {
     etat: server.state.etatVide && !server.state.etat ? server.state.modele : server.state.etat,
     etatVersion: server.state.version, // version lue : le serveur refuse d'écraser une version plus récente
     journalText: '',
+    journalQuery: server.state.journalQuery || '',
+    journalLimit: 20,
     files: (c.files || []).map((f) => ({ path: f.path, role: f.role || '', when: f.when === 'onDemand' ? 'onDemand' : 'always' })),
     rules: c.rules || '',
     agent: c.preferred?.agent || '',
@@ -131,8 +163,8 @@ export function ficheHtml(project, fiche) {
   const { server, draft } = fiche;
   const local = projectNodeId(project) === 'local';
   const infoByPath = new Map(server.context.files.map((f) => [f.path, f]));
-  const journal = server.state.journal;
   const alwaysKo = Math.round(server.context.alwaysBytes / 1024);
+  const limits = server.state.limits || { stateChars: STATE_MAX, stateLines: STATE_MAX_LINES, rulesChars: RULES_MAX };
   const answers = server.answers || [];
   const templates = draft.templates || [];
   return `
@@ -141,27 +173,27 @@ export function ficheHtml(project, fiche) {
         <div class="card-header" style="margin-bottom:0">
           <h2 class="card-title"><span class="icon-slot" data-icon="book"></span> État du projet — ${escapeHtml(project.name)}</h2>
         </div>
-        <p class="muted" style="margin:0;font-size:0.8rem">Un court résumé : où on en est, et la suite. Il est injecté au début de chaque fil T3 et de chaque demande dans ce projet (25 lignes au plus). Le détail va dans le journal.</p>
+        <p class="muted" style="margin:0;font-size:0.8rem">Un court résumé : où on en est, et la suite. Il est injecté au début de chaque fil T3 et de chaque demande dans ce projet (${limits.stateLines} lignes et ${limits.stateChars} caractères au plus). Le détail va dans le journal.</p>
         <textarea id="pf-etat" style="min-height:190px" aria-label="État du projet">${escapeHtml(draft.etat)}</textarea>
         <div class="flex-gap" style="flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" type="button" id="pf-save-etat">Enregistrer l’état</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="pf-etat-versions-btn" title="Voir les 20 dernières sauvegardes de l’état">Historique</button>
           <span class="muted" style="font-size:0.76rem" id="pf-etat-count"></span>
           ${server.state.updatedAt && !server.state.etatVide ? `<span class="muted" style="font-size:0.76rem">enregistré le ${escapeHtml(new Date(server.state.updatedAt).toLocaleString('fr-FR'))}</span>` : '<span class="badge badge-amber">pas encore d’état</span>'}
         </div>
         <div class="cmd-preview" id="pf-etat-check" hidden style="white-space:pre-wrap"></div>
+        <div id="pf-etat-versions" hidden style="display:grid;gap:0.5rem"></div>
 
-        <h3 style="margin:0.4rem 0 0;font-size:0.92rem">Journal du projet <span class="muted" style="font-weight:400">(${server.state.journalTotal} entrée${server.state.journalTotal > 1 ? 's' : ''})</span></h3>
-        <p class="muted" style="margin:0;font-size:0.8rem">Ce qui a été fait, trouvé, ce qui reste et les pièges. Les IA ne le reçoivent pas : il sert à reprendre plus tard. Depuis un fil, le bouton « Consigner » y ajoute une entrée.</p>
+        <h3 style="margin:0.4rem 0 0;font-size:0.92rem">Journal du projet <span class="muted" style="font-weight:400" id="pf-journal-total">(${server.state.journalTotal} entrée${server.state.journalTotal > 1 ? 's' : ''})</span></h3>
+        <p class="muted" style="margin:0;font-size:0.8rem">Ce qui a été fait, trouvé, ce qui reste et les pièges. Les ${limits.headerJournalEntries || 3} dernières entrées apparaissent en aperçu au début d’un fil ; le reste se filtre ci-dessous ou via <span class="mono">projet journal</span>.</p>
         <textarea id="pf-journal-text" style="min-height:96px" aria-label="Nouvelle entrée du journal" placeholder="${escapeHtml(JOURNAL_PLACEHOLDER)}">${escapeHtml(draft.journalText)}</textarea>
-        <div><button class="btn btn-ghost btn-sm" type="button" id="pf-add-journal">Ajouter au journal</button></div>
+        <div class="flex-gap" style="flex-wrap:wrap;justify-content:space-between;align-items:center">
+          <button class="btn btn-ghost btn-sm" type="button" id="pf-add-journal">Ajouter au journal</button>
+          <input type="search" id="pf-journal-search" value="${escapeHtml(draft.journalQuery || '')}" placeholder="Filtrer le journal…" aria-label="Filtrer le journal" style="max-width:240px;font-size:0.8rem">
+        </div>
         <div class="cmd-preview" id="pf-journal-check" hidden style="white-space:pre-wrap"></div>
         <div class="list-stack" style="max-height:340px;overflow-y:auto" id="pf-journal">
-          ${journal.length === 0 ? '<div class="empty-state">Journal vide pour l’instant.</div>' : journal.map((e) => `
-            <div class="pf-entry">
-              <div class="pf-entry-title">${escapeHtml(e.title)}</div>
-              <div class="pf-entry-text">${escapeHtml(e.text)}</div>
-            </div>`).join('')}
-          ${server.state.journalTotal > journal.length ? `<div class="muted" style="font-size:0.76rem">… et ${server.state.journalTotal - journal.length} entrées plus anciennes dans <span class="mono">${escapeHtml(server.state.dossier)}\\journal.md</span></div>` : ''}
+          ${journalListHtml(server.state, draft.journalLimit || 20)}
         </div>
         <h3 style="margin:0.4rem 0 0;font-size:0.92rem">Réponses gardées <span class="muted" style="font-weight:400">(${answers.length})</span></h3>
         <p class="muted" style="margin:0;font-size:0.8rem">Ce que tu as gardé depuis une conversation avec « Garder dans le projet ». C’est rangé dans les données de NEXUS, pas dans le dossier du projet.</p>
@@ -268,6 +300,7 @@ export function bindFiche(container, ctx, project, rerender) {
   const d = fiche.draft;
   const q = (sel) => container.querySelector(sel);
 
+  const limits = fiche.server?.state?.limits || { stateChars: STATE_MAX, stateLines: STATE_MAX_LINES, rulesChars: RULES_MAX };
   const counter = (input, out, max) => {
     const show = () => {
       const n = input.value.trim().length;
@@ -278,12 +311,103 @@ export function bindFiche(container, ctx, project, rerender) {
     return show;
   };
   const etat = q('#pf-etat');
-  const showEtat = counter(etat, q('#pf-etat-count'), STATE_MAX);
+  const etatCount = q('#pf-etat-count');
+  const showEtat = () => {
+    const chars = etat.value.trimEnd().length;
+    const lines = countStateLines(etat.value);
+    const over = chars > limits.stateChars || lines > limits.stateLines;
+    etatCount.textContent = `${chars} / ${limits.stateChars} car. · ${lines} / ${limits.stateLines} lignes`;
+    etatCount.style.color = over ? 'var(--danger, #f87171)' : '';
+  };
+  showEtat();
   etat.addEventListener('input', () => { d.etat = etat.value; showEtat(); });
   const rules = q('#pf-rules');
-  const showRules = counter(rules, q('#pf-rules-count'), RULES_MAX);
+  const showRules = counter(rules, q('#pf-rules-count'), limits.rulesChars || RULES_MAX);
   rules.addEventListener('input', () => { d.rules = rules.value; showRules(); });
   q('#pf-journal-text').addEventListener('input', (e) => { d.journalText = e.target.value; });
+
+  // Historique des 20 dernières versions de l'état (consultation et rechargement dans l'éditeur).
+  const versionsBox = q('#pf-etat-versions');
+  q('#pf-etat-versions-btn')?.addEventListener('click', async () => {
+    if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
+    versionsBox.hidden = false;
+    versionsBox.innerHTML = '<div class="muted" style="font-size:0.78rem">Chargement de l’historique…</div>';
+    try {
+      const { versions = [] } = await api.listProjectStateVersions(project.id);
+      if (!versions.length) {
+        versionsBox.innerHTML = '<div class="empty-state" style="padding:0.6rem">Aucune ancienne version enregistrée pour l’instant.</div>';
+        return;
+      }
+      versionsBox.innerHTML = `
+        <div class="flex-between">
+          <span class="muted" style="font-size:0.76rem">${versions.length} ancienne${versions.length > 1 ? 's' : ''} version${versions.length > 1 ? 's' : ''} gardée${versions.length > 1 ? 's' : ''} (cliquer pour voir)</span>
+          <button class="btn btn-ghost btn-sm" type="button" id="pf-etat-versions-close">Fermer</button>
+        </div>
+        <div class="list-stack" style="max-height:180px;overflow-y:auto">
+          ${versions.map((v, i) => `
+            <button class="list-row" type="button" data-state-ver="${i}" style="text-align:left;cursor:pointer">
+              <div class="list-row-main"><span class="list-row-title">${escapeHtml(v.le)}</span><span class="list-row-sub">${v.texte.length} car. · ${countStateLines(v.texte)} lignes · <span class="mono">${escapeHtml(v.nom)}</span></span></div>
+            </button>`).join('')}
+        </div>
+        <div id="pf-etat-version-preview" hidden></div>`;
+      versionsBox.querySelector('#pf-etat-versions-close')?.addEventListener('click', () => { versionsBox.hidden = true; });
+      const preview = versionsBox.querySelector('#pf-etat-version-preview');
+      versionsBox.querySelectorAll('[data-state-ver]').forEach((btn) => btn.addEventListener('click', () => {
+        const v = versions[Number(btn.dataset.stateVer)];
+        if (!v) return;
+        preview.hidden = false;
+        preview.innerHTML = `
+          <div class="flex-between" style="margin-bottom:0.35rem">
+            <span class="muted" style="font-size:0.76rem">Version du ${escapeHtml(v.le)}</span>
+            <button class="btn btn-primary btn-sm" type="button" id="pf-etat-version-load">Charger dans l’éditeur</button>
+          </div>
+          <pre class="cmd-preview" style="white-space:pre-wrap;max-height:200px;overflow-y:auto;margin:0">${escapeHtml(v.texte)}</pre>`;
+        preview.querySelector('#pf-etat-version-load')?.addEventListener('click', () => {
+          etat.value = v.texte;
+          d.etat = v.texte;
+          showEtat();
+          versionsBox.hidden = true;
+          notify('Ancienne version chargée dans l’éditeur : relis, puis clique « Enregistrer l’état » pour la remettre en service.', 'info');
+        });
+      }));
+    } catch (err) {
+      versionsBox.innerHTML = `<div class="muted" style="font-size:0.78rem;color:var(--danger, #f87171)">${escapeHtml(err.message)}</div>`;
+    }
+  });
+
+  // Recherche & pagination du journal sans perdre le brouillon en cours.
+  const journalBox = q('#pf-journal');
+  const journalTotalEl = q('#pf-journal-total');
+  const bindJournalMore = () => {
+    journalBox.querySelector('#pf-journal-more')?.addEventListener('click', async (ev) => {
+      const nextLimit = Number(ev.currentTarget.dataset.nextLimit) || ((d.journalLimit || 20) + 20);
+      d.journalLimit = nextLimit;
+      await refreshJournalList();
+    });
+  };
+  const refreshJournalList = async () => {
+    try {
+      const st = await api.getProjectState(project.id, { limit: d.journalLimit || 20, q: d.journalQuery || '' });
+      fiche.server.state = { ...fiche.server.state, journal: st.journal, journalTotal: st.journalTotal, journalMatched: st.journalMatched, journalQuery: st.journalQuery };
+      journalBox.innerHTML = journalListHtml(st, d.journalLimit || 20);
+      if (journalTotalEl) {
+        journalTotalEl.textContent = st.journalQuery
+          ? `(${st.journalMatched} / ${st.journalTotal} entrée${st.journalTotal > 1 ? 's' : ''})`
+          : `(${st.journalTotal} entrée${st.journalTotal > 1 ? 's' : ''})`;
+      }
+      bindJournalMore();
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  };
+  bindJournalMore();
+  let journalTimer = null;
+  q('#pf-journal-search')?.addEventListener('input', (e) => {
+    d.journalQuery = e.target.value.trim();
+    d.journalLimit = 20;
+    clearTimeout(journalTimer);
+    journalTimer = setTimeout(refreshJournalList, 250);
+  });
   q('#pf-dirs')?.addEventListener('input', (e) => { d.allowedDirs = e.target.value; });
   q('#pf-script')?.addEventListener('input', (e) => { d.script = e.target.value; });
   q('#pf-script-label')?.addEventListener('input', (e) => { d.scriptLabel = e.target.value; });
@@ -372,8 +496,10 @@ export function bindFiche(container, ctx, project, rerender) {
 
   q('#pf-save-etat').addEventListener('click', async (e) => {
     const button = e.currentTarget;
-    const text = etat.value.trim();
-    if (text.length > STATE_MAX) return notify(`État trop long : ${text.length} caractères, ${STATE_MAX} au plus. Garde l’essentiel, le détail va dans le journal.`, 'err');
+    const text = etat.value.trimEnd();
+    const lines = countStateLines(text);
+    if (text.length > limits.stateChars) return notify(`État trop long : ${text.length} caractères, ${limits.stateChars} au plus. Garde l’essentiel, le détail va dans le journal.`, 'err');
+    if (lines > limits.stateLines) return notify(`État trop long : ${lines} lignes, ${limits.stateLines} au plus. Garde l’essentiel, le détail va dans le journal.`, 'err');
     button.disabled = true;
     try {
       const saved = await saveWithCheck({

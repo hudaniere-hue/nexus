@@ -85,6 +85,7 @@ import {
   appendProjectJournal,
   assertPrivacy,
   buildProjectContext,
+  buildProjectToolsBlock,
   listProjectAnswers,
   listStateVersions,
   openProjectAnswers,
@@ -922,9 +923,24 @@ async function handleApi(req, res, urlObj) {
         warnings: ctx.warnings,
         preview: ctx.header,
         etatVide: ctx.etatVide,
+        etatUpdatedAt: ctx.etatUpdatedAt,
+        journalTotal: ctx.journalTotal,
+        answersCount: ctx.answersCount,
+        limits: ctx.limits,
+        tools: buildProjectToolsBlock(id, { port: getConfiguredPort() }),
       });
     }
-    if (method === 'GET' && what === 'state') return sendJson(res, 200, await readProjectState(id));
+    if (method === 'GET' && what === 'state') {
+      const rawLimit = urlObj.searchParams.get('limit');
+      const journalQuery = urlObj.searchParams.get('q') || '';
+      let journalLimit = 20;
+      if (rawLimit === 'all') journalLimit = 'all';
+      else if (rawLimit !== null && rawLimit !== '') {
+        const parsed = Number(rawLimit);
+        if (Number.isFinite(parsed) && parsed >= 0) journalLimit = Math.min(500, Math.floor(parsed));
+      }
+      return sendJson(res, 200, await readProjectState(id, { journalLimit, journalQuery }));
+    }
     if (method === 'PUT' && what === 'state') {
       const body = await readBodyJson(req);
       await assertPrivacy(proj, body.etat, { force: body.force === true });

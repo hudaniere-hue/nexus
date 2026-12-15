@@ -337,6 +337,26 @@ describe('Outil nexus.mjs : commande « ici » et contrôle de confidentialité'
     assert.equal(stJournal.body.journalTotal, 1);
     assert.match(stJournal.body.journal[0].title, /Antigravity/);
   });
+
+  it('« projet journal » filtre/pagine et « projet reponses » liste et lit les réponses gardées', async () => {
+    const { saveProjectAnswer } = await import('../server/project-context.mjs');
+    const c1 = await runOutil(['projet', 'consigner', PROJ_LOCAL, '--texte', 'Réglage mémoire T3 terminé.', '--auteur', 'Gemini']);
+    assert.equal(c1.code, 0);
+    const search = await runOutil(['projet', 'journal', PROJ_LOCAL, '--chercher', 'memoire', '--n', '5']);
+    assert.equal(search.code, 0);
+    assert.match(search.stdout, /Réglage mémoire T3 terminé/);
+    assert.ok(!search.stdout.includes('Jean Dupont'));
+
+    const saved = await saveProjectAnswer(PROJ_LOCAL, { title: 'Note architecture', text: 'Contenu gardé pour reprise.', author: 'Gemini' });
+    const listAns = await runOutil(['projet', 'reponses', PROJ_LOCAL]);
+    assert.equal(listAns.code, 0);
+    assert.ok(listAns.stdout.includes(saved.name));
+    assert.match(listAns.stdout, /Note architecture/);
+
+    const readAns = await runOutil(['projet', 'reponses', PROJ_LOCAL, '--lire', saved.name]);
+    assert.equal(readAns.code, 0);
+    assert.match(readAns.stdout, /Contenu gardé pour reprise/);
+  });
 });
 
 describe('Résilience sous forte charge (SQLite direct & détection des outils)', () => {

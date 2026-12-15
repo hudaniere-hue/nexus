@@ -262,8 +262,9 @@
             <div class="t3-notes-col">
               <h4>État actuel (lu au début des fils T3)</h4>
               <textarea id="t3-notes-etat" placeholder="## Où on en est&#10;…&#10;&#10;## Prochaines étapes&#10;…"></textarea>
-              <div class="flex-between">
+              <div class="flex-between" style="flex-wrap:wrap;gap:0.4rem">
                 <span class="muted" id="t3-notes-etat-meta" style="font-size:0.74rem"></span>
+                <span class="muted" id="t3-notes-etat-count" style="font-size:0.74rem"></span>
                 <button class="btn btn-primary btn-sm" id="t3-notes-save-etat" type="button">Enregistrer l’état</button>
               </div>
               <div class="cmd-preview t3-notes-check" id="t3-notes-etat-check" hidden></div>

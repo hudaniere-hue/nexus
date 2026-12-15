@@ -20,13 +20,27 @@ import { writeTextAtomic } from './store.mjs';
 
 export const MAX_CONTEXT_FILES = 12;
 export const MAX_RULES_CHARS = 4000;
-export const MAX_STATE_CHARS = 2000;
-export const STATE_HEADER_LINES = 25;
+export const MAX_STATE_CHARS = 4000;
+export const STATE_HEADER_LINES = 40;
+export const MAX_STATE_LINES = STATE_HEADER_LINES;
 export const ALWAYS_WARN_BYTES = 60 * 1024;
 export const MAX_ALLOWED_DIRS = 3;
 export const MAX_JOURNAL_ENTRY_CHARS = 4000;
+/** Nombre d'entrées récentes du journal résumées dans l'en-tête donné aux IA, et plafond par entrée. */
+export const HEADER_JOURNAL_ENTRIES = 3;
+export const HEADER_JOURNAL_ENTRY_CHARS = 350;
 /** Anciennes versions de l'état gardées par projet (data/projets/<id>/etats). */
 export const MAX_STATE_VERSIONS = 20;
+/** Source de vérité unique exposée à l'UI et à la CLI. */
+export const PROJECT_LIMITS = Object.freeze({
+  stateChars: MAX_STATE_CHARS,
+  stateLines: STATE_HEADER_LINES,
+  journalEntryChars: MAX_JOURNAL_ENTRY_CHARS,
+  rulesChars: MAX_RULES_CHARS,
+  contextFiles: MAX_CONTEXT_FILES,
+  allowedDirs: MAX_ALLOWED_DIRS,
+  headerJournalEntries: HEADER_JOURNAL_ENTRIES,
+});
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 const bad = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -192,8 +206,12 @@ function parseJournal(text) {
   return entries;
 }
 
-/** État et dernières entrées du journal d'un projet. */
-export async function readProjectState(projectId, { journalLimit = 20 } = {}) {
+function normalizeSearchText(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** État et dernières entrées du journal d'un projet (avec filtrage et pagination optionnels). */
+export async function readProjectState(projectId, { journalLimit = 20, journalQuery = '' } = {}) {
   const dir = projectDataDir(projectId);
   const [etat, journalText] = await Promise.all([readTextOrEmpty(path.join(dir, 'etat.md')), readTextOrEmpty(path.join(dir, 'journal.md'))]);
   let updatedAt = null;
@@ -201,14 +219,27 @@ export async function readProjectState(projectId, { journalLimit = 20 } = {}) {
     updatedAt = (await fs.stat(path.join(dir, 'etat.md'))).mtime.toISOString();
   } catch { /* pas encore d'état */ }
   const entries = parseJournal(journalText);
+  const cleanQuery = String(journalQuery || '').trim();
+  const needle = cleanQuery ? normalizeSearchText(cleanQuery) : '';
+  const filtered = needle
+    ? entries.filter((e) => normalizeSearchText(`${e.title}\n${e.text}`).includes(needle))
+    : entries;
+  const sliced = journalLimit === 'all' || journalLimit < 0
+    ? filtered
+    : journalLimit === 0
+      ? []
+      : filtered.slice(0, Number(journalLimit) || 20);
   return {
     etat,
     etatVide: stateIsEmpty(etat),
     version: stateVersion(etat),
     modele: STATE_TEMPLATE,
     updatedAt,
-    journal: entries.slice(0, journalLimit),
+    journal: sliced,
     journalTotal: entries.length,
+    journalMatched: filtered.length,
+    journalQuery: cleanQuery,
+    limits: PROJECT_LIMITS,
     dossier: dir,
   };
 }
@@ -244,6 +275,8 @@ export async function listStateVersions(projectId) {
 export function writeProjectState(projectId, text, { base } = {}) {
   const clean = String(text ?? '').replace(/\r\n/g, '\n').trimEnd();
   if (clean.length > MAX_STATE_CHARS) throw bad(`État du projet : ${MAX_STATE_CHARS} caractères au plus (${clean.length} ici). C’est un résumé : le détail va dans le journal.`);
+  const lineCount = clean ? clean.split('\n').length : 0;
+  if (lineCount > MAX_STATE_LINES) throw bad(`État du projet : ${MAX_STATE_LINES} lignes au plus (${lineCount} ici). C’est un résumé : le détail va dans le journal.`);
   const dir = projectDataDir(projectId);
   return queued(projectId, async () => {
     const file = path.join(dir, 'etat.md');
@@ -322,31 +355,107 @@ export async function describeContextFiles(project) {
   return out;
 }
 
+function formatShortStamp(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function summarizeJournalEntry(text, max = HEADER_JOURNAL_ENTRY_CHARS) {
+  const compact = String(text || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(' | ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!compact) return '(vide)';
+  return compact.length > max ? `${compact.slice(0, max - 1).trimEnd()}…` : compact;
+}
+
 /**
  * Compose l'en-tête. Fonction pure : tout ce qu'elle écrit lui est donné.
- * @param {{ name: string, context?: object }} project
- * @param {{ etat?: string, objective?: string, files?: Array }} state
+ * @param {{ id?: string, name: string, context?: object }} project
+ * @param {{ etat?: string, etatUpdatedAt?: string|null, objective?: string, files?: Array, journal?: Array, journalTotal?: number, journalPath?: string, answersCount?: number, answersDir?: string }} state
  */
-export function buildProjectHeader(project, { etat = '', objective = '', files = [] } = {}) {
+export function buildProjectHeader(project, {
+  etat = '',
+  etatUpdatedAt = null,
+  objective = '',
+  files = [],
+  journal = [],
+  journalTotal = 0,
+  journalPath = '',
+  answersCount = 0,
+  answersDir = '',
+} = {}) {
   const lines = [`[Projet « ${project.name} » — contexte fourni par NEXUS]`];
   const goal = firstLine(objective);
   if (goal) lines.push(`Objectif de ce tour : ${goal}`);
   if (!stateIsEmpty(etat)) {
     const stateLines = String(etat).trim().split('\n');
-    lines.push('État du projet :', ...stateLines.slice(0, STATE_HEADER_LINES).map((l) => `  ${l}`));
+    const stamp = formatShortStamp(etatUpdatedAt);
+    lines.push(stamp ? `État du projet (mis à jour le ${stamp}) :` : 'État du projet :', ...stateLines.slice(0, STATE_HEADER_LINES).map((l) => `  ${l}`));
     if (stateLines.length > STATE_HEADER_LINES) lines.push('  […]');
   }
   const rules = String(project.context?.rules || '').trim();
   if (rules) lines.push('Consignes permanentes :', ...rules.split('\n').map((l) => `  ${l}`));
+  const recentJournal = Array.isArray(journal) ? journal.slice(0, HEADER_JOURNAL_ENTRIES) : [];
+  const totalJournal = Math.max(Number(journalTotal) || 0, recentJournal.length);
+  if (recentJournal.length) {
+    lines.push(`Journal récent (${recentJournal.length} sur ${totalJournal} entrée${totalJournal > 1 ? 's' : ''}) :`);
+    for (const e of recentJournal) {
+      lines.push(`  - ${e.title} : ${summarizeJournalEntry(e.text)}`);
+    }
+    const hintParts = [];
+    if (project.id) hintParts.push(`commande « projet journal ${project.id} --chercher "…" »`);
+    if (journalPath) hintParts.push(journalPath);
+    if (hintParts.length) {
+      lines.push(`  (Historique complet du journal : ${hintParts.join(' ou ')})`);
+    }
+  }
+  if (answersCount > 0) {
+    const dirNote = answersDir ? ` dans ${answersDir}` : '';
+    const cmdNote = project.id ? ` (commande « projet reponses ${project.id} »)` : '';
+    lines.push(`Réponses gardées : ${answersCount} fichier${answersCount > 1 ? 's' : ''}${dirNote}${cmdNote}.`);
+  }
   const usable = files.filter((f) => !f.refused && f.exists !== false);
   const always = usable.filter((f) => f.when !== 'onDemand');
   const onDemand = usable.filter((f) => f.when === 'onDemand');
   const label = (f) => `${f.absPath}${f.role ? ` (${f.role})` : ''}`;
   if (always.length) lines.push('Avant de répondre, lis en entier, dans cet ordre :', ...always.map((f, i) => ` ${i + 1}. ${label(f)}`));
   if (onDemand.length) lines.push('À lire seulement si la demande le demande :', ...onDemand.map((f) => ` - ${label(f)}`));
-  // Rien à dire sur ce projet (ni état, ni consignes, ni fichiers) : pas d'en-tête du tout.
-  const hasContent = !stateIsEmpty(etat) || Boolean(rules) || always.length > 0 || onDemand.length > 0;
+  // Rien à dire sur ce projet (ni état, ni consignes, ni journal, ni réponses gardées, ni fichiers) : pas d'en-tête.
+  const hasContent = !stateIsEmpty(etat) || Boolean(rules) || recentJournal.length > 0 || answersCount > 0 || always.length > 0 || onDemand.length > 0;
   return hasContent ? lines.join('\n') : '';
+}
+
+/**
+ * Bloc unifié des commandes NEXUS pour les IA (Atelier T3 et `nexus ici`).
+ */
+export function buildProjectToolsBlock(projectId, { port = 4242, outilPath = '', author = '<ton nom>', heading = '' } = {}) {
+  const safeId = assertSafeId(projectId);
+  const resolvedOutil = outilPath || process.env.NEXUS_OUTIL || path.resolve(import.meta.dirname, '..', 'outils', 'nexus.mjs');
+  const portFlag = port ? `--port ${Number(port)} ` : '';
+  const cmd = `node "${resolvedOutil}" ${portFlag}`.trim();
+  const title = heading || `Outils NEXUS disponibles (port ${Number(port) || 4242}) :`;
+  const lines = [
+    title,
+    `- Relire l’état actuel et sa version : ${cmd} projet etat ${safeId}`,
+    `- Mettre à jour l’état en fin de tâche significative (chirurgical, conserver les autres chantiers ; ${MAX_STATE_LINES} lignes et ${MAX_STATE_CHARS} caractères au plus ; format « ## Où on en est » + « ## Prochaines étapes ») : ${cmd} projet etat ${safeId} --ecrire - --version <version lue>`,
+    `- Consigner une avancée au journal : ${cmd} projet consigner ${safeId} --auteur "${author}" --texte "Fait : … | Reste : …"`,
+    `- Fouiller le journal (pagination et recherche) : ${cmd} projet journal ${safeId} --n 20 --chercher "<mot>"`,
+    `- Lister ou lire les réponses gardées : ${cmd} projet reponses ${safeId}`,
+    `- Consulter Gemini (second avis / relecture) : ${cmd} fil creer --projet ${safeId} --agent agy --question "…" --attendre`,
+    `- Présenter un rapport ou visuel dans le panneau Aperçu : ${cmd} presenter --projet ${safeId} --titre "…" --fichier <f>`,
+  ];
+  const guide = path.join(path.dirname(path.dirname(resolvedOutil)), 'GUIDE-IA.md');
+  if (fsSync.existsSync(guide)) {
+    lines.push(`- Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -355,8 +464,24 @@ export function buildProjectHeader(project, { etat = '', objective = '', files =
  */
 export async function buildProjectContext(project, { objective = '', withFiles = true } = {}) {
   // withFiles = false : l'IA tourne sur une autre machine que le projet, ses chemins n'y existent pas.
-  const [files, state] = await Promise.all([withFiles ? describeContextFiles(project) : [], readProjectState(project.id, { journalLimit: 0 })]);
-  const header = buildProjectHeader(project, { etat: state.etat, objective, files });
+  const [files, state, kept] = await Promise.all([
+    withFiles ? describeContextFiles(project) : [],
+    readProjectState(project.id, { journalLimit: HEADER_JOURNAL_ENTRIES }),
+    listProjectAnswers(project.id).catch(() => ({ dir: projectAnswersDir(project.id), answers: [] })),
+  ]);
+  const journalPath = withFiles && isLocalProject(project) ? path.join(state.dossier, 'journal.md') : '';
+  const answersDir = withFiles && isLocalProject(project) ? kept.dir : '';
+  const header = buildProjectHeader(project, {
+    etat: state.etat,
+    etatUpdatedAt: state.updatedAt,
+    objective,
+    files,
+    journal: state.journal,
+    journalTotal: state.journalTotal,
+    journalPath,
+    answersCount: kept.answers.length,
+    answersDir,
+  });
   const warnings = [];
   for (const f of files) {
     if (f.refused) warnings.push(`Fichier de contexte refusé (hors des dossiers autorisés ou sensible) : ${f.path}`);
@@ -372,7 +497,20 @@ export async function buildProjectContext(project, { objective = '', withFiles =
       add(isInside(project.path, f.absPath) ? path.resolve(project.path) : path.dirname(f.absPath));
     }
   }
-  return { header, addDirs, warnings, files, alwaysBytes, etat: state.etat, etatVide: state.etatVide };
+  return {
+    header,
+    addDirs,
+    warnings,
+    files,
+    alwaysBytes,
+    etat: state.etat,
+    etatVide: state.etatVide,
+    etatVersion: state.version,
+    etatUpdatedAt: state.updatedAt,
+    journalTotal: state.journalTotal,
+    answersCount: kept.answers.length,
+    limits: PROJECT_LIMITS,
+  };
 }
 
 /* ---------- Contrôle de confidentialité déclaré par le projet ---------- */

@@ -35,6 +35,10 @@ Projets
                                   les 20 dernières versions de l'état (pour retrouver un passage effacé)
   projet consigner <id> --texte "…" | --fichier <f> [--fil <id>] [--auteur <nom>] [--forcer]
                                   ajoute une entrée datée au journal (fait, trouvé, reste à faire, pièges)
+  projet journal <id> [--n 20|all] [--chercher "<mot>"]
+                                  lit le journal du projet avec pagination et recherche insensible aux accents
+  projet reponses <id> [--lire <nom>]
+                                  liste ou lit les réponses gardées dans le projet
   projet pistes <id> [--etat a_demander|archive_en_ligne|a_verifier|bloque|resolue] [--priorite haute|moyenne|basse]
                   [--branche <saga>] [--id <piste>]
                                   pistes de recherche du projet (son leads.json, lecture seule ; sans --etat : les ouvertes)
@@ -260,19 +264,23 @@ async function main() {
     out('');
     out('--- Contexte projet ---');
     out(ctxData.preview || '(pas encore d’état, de consignes ni de fichiers de contexte)');
-    const recent = (projState.journal || []).slice(0, 3);
-    if (recent.length) {
-      out('\n--- Journal récent ---');
-      for (const j of recent) out(`## ${j.title}\n${String(j.text || '').trim()}\n`);
+    out('');
+    if (ctxData.tools) {
+      out(ctxData.tools);
+    } else {
+      const maxLines = projState.limits?.stateLines || 40;
+      const maxChars = projState.limits?.stateChars || 4000;
+      out('--- Mise à jour NEXUS (en fin de tâche significative) ---');
+      out(`1. Relire l’état actuel et sa version : node "${scriptPath}" ${portFlag}projet etat ${match.id}`);
+      out(`2. Mettre à jour l’état (chirurgical, garder les autres chantiers ; ${maxLines} lignes et ${maxChars} caractères au plus) : node "${scriptPath}" ${portFlag}projet etat ${match.id} --ecrire - --version <version lue>`);
+      out(`3. Consigner au journal : node "${scriptPath}" ${portFlag}projet consigner ${match.id} --auteur "<ton nom>" --texte "Fait : … | Reste : …"`);
+      out(`4. Fouiller le journal : node "${scriptPath}" ${portFlag}projet journal ${match.id} --n 20 --chercher "<mot>"`);
+      out(`5. Réponses gardées : node "${scriptPath}" ${portFlag}projet reponses ${match.id}`);
+      out(`6. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
+      out(`7. Présenter un rapport ou visuel dans le panneau Aperçu : node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
+      const guide = path.join(path.dirname(path.dirname(scriptPath)), 'GUIDE-IA.md');
+      if (fs.existsSync(guide)) out(`8. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     }
-    out('--- Mise à jour NEXUS (en fin de tâche significative) ---');
-    out(`1. Relire l’état actuel et sa version : node "${scriptPath}" ${portFlag}projet etat ${match.id}`);
-    out(`2. Mettre à jour l’état (chirurgical, garder les autres chantiers ; 25 lignes et 2 000 caractères au plus) : node "${scriptPath}" ${portFlag}projet etat ${match.id} --ecrire - --version <version lue>`);
-    out(`3. Consigner au journal : node "${scriptPath}" ${portFlag}projet consigner ${match.id} --auteur "<ton nom>" --texte "Fait : … | Reste : …"`);
-    out(`4. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
-    out(`5. Présenter un rapport ou visuel dans le panneau Aperçu : node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
-    const guide = path.join(path.dirname(path.dirname(scriptPath)), 'GUIDE-IA.md');
-    if (fs.existsSync(guide)) out(`6. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     return;
   }
 
@@ -384,9 +392,10 @@ async function main() {
           throw new Error(`Ce projet a déjà un état (version ${now.version}). Rien n’a été écrit. Voici l’état actuel : garde les chantiers des autres, puis relance avec --version ${now.version}\n\n${now.etat}`);
         }
         const s = await writeChecked((extra) => put(`/api/projects/${encodeURIComponent(id)}/state`, { etat: text, base: opts.version || now.version, ...extra }));
-        const lines = (s.etat || '').trim().split('\n').length;
-        if (lines > 25) info(`Attention : ${lines} lignes. Seules les 25 premières sont données aux IA : raccourcis l’état, le détail va au journal.`);
-        return info(`État du projet ${id} enregistré (${(s.etat || '').length} caractères, version ${s.version}).`);
+        const maxLines = s.limits?.stateLines || 40;
+        const lines = (s.etat || '').trim() ? (s.etat || '').trim().split('\n').length : 0;
+        if (lines > maxLines) info(`Attention : ${lines} lignes. Seules les ${maxLines} premières sont données aux IA : raccourcis l’état, le détail va au journal.`);
+        return info(`État du projet ${id} enregistré (${(s.etat || '').length} caractères, ${lines} lignes, version ${s.version}).`);
       }
       const s = await call(`/api/projects/${encodeURIComponent(id)}/state`);
       if (show(s) === undefined) return;
@@ -414,6 +423,34 @@ async function main() {
       const text = opts.fichier ? readText(opts.fichier) : need(opts.texte, '--texte ou --fichier');
       await writeChecked((extra) => post(`/api/projects/${encodeURIComponent(id)}/journal`, { text, author: author(), ...(opts.fil ? { threadId: opts.fil } : {}), ...extra }));
       return info(`Entrée ajoutée au journal du projet ${id}.`);
+    }
+    if (sub === 'journal') {
+      const params = new URLSearchParams();
+      if (opts.n !== undefined) params.set('limit', String(opts.n));
+      if (opts.chercher) params.set('q', String(opts.chercher));
+      const qs = params.toString();
+      const s = await call(`/api/projects/${encodeURIComponent(id)}/state${qs ? `?${qs}` : ''}`);
+      if (show({ journal: s.journal, journalTotal: s.journalTotal, journalMatched: s.journalMatched ?? s.journal.length, journalQuery: s.journalQuery || '', dossier: s.dossier }) === undefined) return;
+      const matched = s.journalMatched ?? s.journal.length;
+      if (!s.journal.length) {
+        return out(s.journalQuery ? `Aucune entrée du journal ne correspond à « ${s.journalQuery} » (sur ${s.journalTotal}).` : 'Journal vide.');
+      }
+      info(`${s.journal.length} entrée(s) affichée(s)${s.journalQuery ? ` sur ${matched} correspondante(s) pour « ${s.journalQuery} »` : ''} (${s.journalTotal} au total).`);
+      for (const j of s.journal) out(`## ${j.title}\n${String(j.text || '').trim()}\n`);
+      return;
+    }
+    if (sub === 'reponses') {
+      if (opts.lire) {
+        const r = await call(`/api/projects/${encodeURIComponent(id)}/reponses/${encodeURIComponent(opts.lire)}`);
+        if (show(r) === undefined) return;
+        return out(r.text || '');
+      }
+      const r = await call(`/api/projects/${encodeURIComponent(id)}/reponses`);
+      if (show(r) === undefined) return;
+      if (!r.answers?.length) return out('Aucune réponse gardée pour ce projet.');
+      info(`${r.answers.length} réponse(s) gardée(s) — ${r.dir}`);
+      for (const a of r.answers) out(`${a.name}\t${day(a.at)}\t${Math.max(1, Math.round((a.bytes || 0) / 1024))} Ko\t${a.title}`);
+      return;
     }
   }
 

@@ -564,14 +564,22 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
   const session = t.sessions[slot];
   const isRemoteAgy = node.type === 'ssh' && p.agent === 'agy';
   let run;
+  let projectCtx = null;
   try {
-    // Contexte du projet (A1) : en-tête au premier tour de chaque IA ; les dossiers sont redonnés à chaque tour.
-    let projectCtx = null;
+    // Contexte du projet (A1) : en-tête au premier tour de chaque IA ; aux tours suivants, note légère si etat.md a changé.
     if (project && !t.noProjectContext) {
       const lastAsk = [...t.messages].reverse().find((m) => m.author !== slot && m.author !== 'nexus' && isHumanSide(t, m.author));
       projectCtx = await buildProjectContext(project, { objective: lastAsk?.text || t.title, withFiles: (project.nodeId || 'local') === node.id });
     }
     const projectDirs = projectCtx && isLocalProject(project) && node.type !== 'ssh' ? projectCtx.addDirs : [];
+    let projectHeader = '';
+    if (projectCtx) {
+      if (firstTurn) {
+        projectHeader = projectCtx.header;
+      } else if (session.etatVersion && projectCtx.etatVersion && session.etatVersion !== projectCtx.etatVersion) {
+        projectHeader = `[NEXUS — projet « ${project.name} » : l’état du projet a évolué depuis le début de ce fil (version ${projectCtx.etatVersion}) — relis-le avec « projet etat ${project.id} » si cela concerne ce tour.]`;
+      }
+    }
     run = await missionStarter({
       title: `Fil · ${t.title} · ${participantLabel(p)}`,
       prompt,
@@ -594,7 +602,7 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
       fixedAttachName: isRemoteAgy && firstTurn && t.attachments ? t.attachNames[slot] : '',
       extraAddDirs: [...(!firstTurn && p.agent === 'claude' && t.attachments?.dir ? [t.attachments.dir] : []), ...projectDirs],
       projectId: project?.id || '',
-      projectHeader: firstTurn && projectCtx ? projectCtx.header : '',
+      projectHeader,
       extraWarnings: firstTurn && projectCtx ? projectCtx.warnings : [],
       askPermissions: wantAsk,
       localTools: p.localTools || [],
@@ -612,7 +620,10 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
     throw err;
   }
   await updateThread(id, (x) => {
-    if (x && x.status === 'running') x.currentRunId = run.id;
+    if (x && x.status === 'running') {
+      x.currentRunId = run.id;
+      if (projectCtx?.etatVersion && x.sessions?.[slot]) x.sessions[slot].etatVersion = projectCtx.etatVersion;
+    }
   });
   return { thread: await getThread(id), run };
 }
@@ -821,7 +832,7 @@ export async function recordTurnResult(id, slot, mode, record, { continuation = 
     // Session : retenue seulement si l'IA l'a vraiment créée (une réponse coupée l'a créée aussi).
     const s = t.sessions[slot];
     if (entry.conversationId && (ok || entry.exitCode === 0 || partial)) {
-      t.sessions[slot] = { id: entry.conversationId, started: true };
+      t.sessions[slot] = { ...s, id: entry.conversationId, started: true };
     } else if (!s.started && ['claude', 'local'].includes(t.participants[slot].agent) && entry.exitCode === 0) {
       t.sessions[slot] = { ...s, started: true };
     } else if (!s.started && isDrive(t.participants[slot]) && ok) {

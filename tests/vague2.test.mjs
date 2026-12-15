@@ -183,17 +183,19 @@ describe('A1 : contexte d’un projet', () => {
     assert.equal(ctx.buildProjectHeader({ name: 'Vide' }, {}), '');
     const header = ctx.buildProjectHeader({ name: 'P', context: { rules: 'Une règle' } }, { etat: '## Où on en est\nLigne A\n', objective: 'Première ligne\nDeuxième', files: [] });
     assert.deepEqual(header.split('\n'), ['[Projet « P » — contexte fourni par NEXUS]', 'Objectif de ce tour : Première ligne', 'État du projet :', '  ## Où on en est', '  Ligne A', 'Consignes permanentes :', '  Une règle']);
-    const long = ctx.buildProjectHeader({ name: 'P' }, { etat: Array.from({ length: 40 }, (_, i) => `ligne ${i}`).join('\n') });
-    assert.ok(long.includes('ligne 24') && !long.includes('ligne 25') && long.endsWith('[…]'));
+    const long = ctx.buildProjectHeader({ name: 'P' }, { etat: Array.from({ length: 50 }, (_, i) => `ligne ${i}`).join('\n') });
+    assert.ok(long.includes('ligne 39') && !long.includes('ligne 40') && long.endsWith('[…]'));
   });
 });
 
 describe('A2 : état et journal', () => {
-  it('état : écrit, relu, ancienne version gardée, limite de 2 000 caractères', async () => {
+  it('état : écrit, relu, ancienne version gardée, limites de 4 000 caractères et 40 lignes', async () => {
     const empty = await apiJson(`/api/projects/${PROJECT}/state`);
     assert.equal(empty.body.etat, '');
     assert.equal(empty.body.etatVide, true);
     assert.equal(empty.body.journal.length, 0);
+    assert.equal(empty.body.limits.stateChars, 4000);
+    assert.equal(empty.body.limits.stateLines, 40);
     const first = await put(`/api/projects/${PROJECT}/state`, { etat: '## Où on en est\nPremière version.\n\n## Prochaines étapes\nSuite.' });
     assert.equal(first.status, 200);
     assert.equal(first.body.etatVide, false);
@@ -201,8 +203,10 @@ describe('A2 : état et journal', () => {
     const dir = path.join(dataDir, 'projets', PROJECT);
     assert.match(await fs.readFile(path.join(dir, 'etat.md'), 'utf8'), /Deuxième version/);
     assert.match(await fs.readFile(path.join(dir, 'etat.avant.md'), 'utf8'), /Première version/);
-    const tooLong = await put(`/api/projects/${PROJECT}/state`, { etat: 'e'.repeat(2001) });
+    const tooLong = await put(`/api/projects/${PROJECT}/state`, { etat: 'e'.repeat(4001) });
     assert.equal(tooLong.status, 400);
+    const tooManyLines = await put(`/api/projects/${PROJECT}/state`, { etat: Array.from({ length: 41 }, (_, i) => `ligne ${i}`).join('\n') });
+    assert.equal(tooManyLines.status, 400);
     assert.match((await apiJson(`/api/projects/${PROJECT}/state`)).body.etat, /Deuxième version/);
   });
 
@@ -252,7 +256,8 @@ describe('A1 + A2 : ce qui part vers l’IA', () => {
     const res = await post('/api/run/mission', { title: 'Essai', prompt: 'Cherche le mariage.\nDétails…', agent: 'agy', nodeId: 'local', projectId: PROJECT, context: 'Mon contexte', dryRun: true });
     assert.equal(res.status, 202);
     const out = res.body.entries[0].stdout;
-    assert.match(out, /Contexte du projet envoyé avec la demande :\n```\n\[Projet « Essai » — contexte fourni par NEXUS\]\nObjectif de ce tour : Cherche le mariage\.\nÉtat du projet :\n {2}## Où on en est\n {2}Deuxième version\./);
+    assert.match(out, /Contexte du projet envoyé avec la demande :\n```\n\[Projet « Essai » — contexte fourni par NEXUS\]\nObjectif de ce tour : Cherche le mariage\.\nÉtat du projet \(mis à jour le \d\d\/\d\d\/\d{4} \d\d:\d\d\) :\n {2}## Où on en est\n {2}Deuxième version\./);
+    assert.match(out, /Journal récent \(2 sur 2 entrées\) :/);
     assert.ok(res.body.entries[0].displayCommand.includes(`--add-dir "${projDir}"`) || res.body.entries[0].displayCommand.includes(`--add-dir ${projDir}`), res.body.entries[0].displayCommand);
     assert.equal(res.body.projectId, PROJECT);
     assert.equal(res.body.projectContext, true);
@@ -264,8 +269,10 @@ describe('A1 + A2 : ce qui part vers l’IA', () => {
     const off = await post('/api/run/mission', { prompt: 'Question', agent: 'agy', nodeId: 'local', projectId: PROJECT, noProjectContext: true, dryRun: true });
     assert.ok(!off.body.entries[0].stdout.includes('contexte fourni par NEXUS'));
     assert.equal(off.body.projectContext, false);
+    // Supprime le journal écrit par le test de concurrence sur proj-nu-0002 pour vérifier un projet totalement vierge.
+    await fs.rm(path.join(dataDir, 'projets', 'proj-nu-0002', 'journal.md'), { force: true });
     const bare = await post('/api/run/mission', { prompt: 'Question', agent: 'agy', nodeId: 'local', projectId: 'proj-nu-0002', dryRun: true });
-    assert.ok(!bare.body.entries[0].stdout.includes('Contexte du projet envoyé'), 'aucun en-tête pour un projet sans contexte ni état');
+    assert.ok(!bare.body.entries[0].stdout.includes('Contexte du projet envoyé'), 'aucun en-tête pour un projet sans contexte ni état ni journal');
     const unknown = await post('/api/run/mission', { prompt: 'Question', agent: 'agy', nodeId: 'local', projectId: 'proj-inconnu', dryRun: true });
     assert.equal(unknown.status, 400);
     const none = await post('/api/run/mission', { prompt: 'Question', agent: 'agy', nodeId: 'local', dryRun: true });
@@ -336,6 +343,53 @@ describe('A1 + A2 : ce qui part vers l’IA', () => {
     const noProject = await post('/api/threads/thread-2-aaaaaa/consigner', {});
     assert.equal(noProject.status, 400);
     assert.match(noProject.body.error, /aucun projet/);
+  });
+
+  it('fil long : prévient l’IA si etat.md change entre deux tours, une seule fois', async () => {
+    const calls = [];
+    threads.setMissionStarterForTests(async (args) => { calls.push(args); return { id: `thread-fresh-${calls.length}` }; });
+    await writeJson('threads.json', [seedThread({ id: 'thread-4-cccccc' })]);
+    await threads.runTurn('thread-4-cccccc', { target: 'a', text: 'Tour 1' });
+    assert.match(calls[0].projectHeader, /contexte fourni par NEXUS/);
+    await threads.recordTurnResult('thread-4-cccccc', 'a', 'plan', { id: 'thread-fresh-1', status: 'success', entries: [{ status: 'success', stdout: 'OK 1', stderr: '', exitCode: 0, conversationId: 'conv-fresh-1' }] });
+    const upd = await put(`/api/projects/${PROJECT}/state`, { etat: '## Où on en est\nTroisième version (mise à jour ailleurs).' });
+    assert.equal(upd.status, 200);
+    await threads.runTurn('thread-4-cccccc', { target: 'a', text: 'Tour 2' });
+    assert.match(calls[1].projectHeader, /l’état du projet a évolué depuis le début de ce fil/);
+    assert.ok(calls[1].projectHeader.includes(upd.body.version));
+    await threads.recordTurnResult('thread-4-cccccc', 'a', 'plan', { id: 'thread-fresh-2', status: 'success', entries: [{ status: 'success', stdout: 'OK 2', stderr: '', exitCode: 0, conversationId: 'conv-fresh-1' }] });
+    await threads.runTurn('thread-4-cccccc', { target: 'a', text: 'Tour 3' });
+    assert.equal(calls[2].projectHeader, '');
+    await threads.recordTurnResult('thread-4-cccccc', 'a', 'plan', { id: 'thread-fresh-3', status: 'success', entries: [{ status: 'success', stdout: 'OK 3', stderr: '', exitCode: 0, conversationId: 'conv-fresh-1' }] });
+  });
+
+  it('journal : filtrage (?q=) insensible aux accents et pagination (?limit=)', async () => {
+    await post(`/api/projects/${PROJECT}/journal`, { text: 'Vérifié la généalogie à Saint-Quentin.', author: 'Gemini' });
+    await post(`/api/projects/${PROJECT}/journal`, { text: 'Réglé le quota Antigravity.', author: 'Claude' });
+    const filtered = await apiJson(`/api/projects/${PROJECT}/state?q=genealogie`);
+    assert.equal(filtered.status, 200);
+    assert.equal(filtered.body.journalMatched, 1);
+    assert.equal(filtered.body.journal.length, 1);
+    assert.match(filtered.body.journal[0].text, /généalogie/);
+    const paged = await apiJson(`/api/projects/${PROJECT}/state?limit=2`);
+    assert.equal(paged.body.journal.length, 2);
+    assert.ok(paged.body.journalTotal >= 4);
+    const all = await apiJson(`/api/projects/${PROJECT}/state?limit=all`);
+    assert.equal(all.body.journal.length, all.body.journalTotal);
+  });
+
+  it('contexte : mentionne les réponses gardées et expose limits + tools unifiés', async () => {
+    await ctx.saveProjectAnswer(PROJECT, { title: 'Analyse quota', text: 'Détails conservés.', author: 'Gemini' });
+    const res = await apiJson(`/api/projects/${PROJECT}/context`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.answersCount, 1);
+    assert.match(res.body.preview, /Réponses gardées : 1 fichier/);
+    assert.match(res.body.preview, /projet reponses/);
+    assert.equal(res.body.limits.stateChars, 4000);
+    assert.equal(res.body.limits.stateLines, 40);
+    assert.match(res.body.tools, /projet journal/);
+    assert.match(res.body.tools, /projet reponses/);
+    assert.match(res.body.tools, /presenter/);
   });
 });
 

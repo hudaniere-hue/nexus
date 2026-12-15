@@ -1,5 +1,13 @@
 # Changements
 
+## 1.22.2 (15/12/2026) : mémoire projet élargie, journal filtrable et historique d’état dans l’interface
+
+- **État du projet plus spacieux et sans troncature silencieuse** : plafond porté de 2 000 caractères / 25 lignes à **4 000 caractères et 40 lignes**, validé dès l’écriture (serveur, CLI et interface partagent désormais la même source de vérité).
+- **En-tête donné aux IA enrichi et aligné** : inclut la **date de mise à jour** de l’état, un **aperçu condensé des 3 dernières entrées du journal**, la mention des **réponses gardées** lorsqu’il y en a, ainsi qu’une boîte à outils `nexus.mjs` unifiée entre l’Atelier T3 et `nexus ici`.
+- **Journal filtrable et paginé** : recherche insensible aux accents et pagination via `GET /api/projects/:id/state?q=&limit=`, commande CLI `nexus projet journal <id> [--n 20|all] [--chercher "<mot>"]`, commande `nexus projet reponses <id> [--lire <nom>]`, et champ *Filtrer le journal* + bouton *Afficher plus* dans la fiche projet.
+- **Fraîcheur de l’état dans les fils longs** : si `etat.md` évolue ailleurs pendant un fil, NEXUS prévient l’IA par une note discrète d’une ligne au tour suivant.
+- **Confort dans l’interface** : compteur **caractères + lignes** en direct dans la fiche projet et dans le tiroir *État & Journal* de l’Atelier T3, plus un panneau **Historique** dans la fiche projet pour parcourir les 20 anciennes sauvegardes de l’état et en recharger une dans l’éditeur en 1 clic.
+
 ## 1.22.1 (15/12/2026) : mode « Lot » dans Aperçu, copie des paquets d’images par Ctrl+V et barre T3 responsive
 
 - **Mode « Lot » dans le panneau Aperçu** (`nexus presenter --lot <ID>` ou bouton **« Dans Aperçu (T3) »** depuis la page Lots) : affiche la consigne copiable en 1 clic, chaque paquet (`lot-01`, `lot-02`…), les cases « Envoyé » synchronisées et le dépôt de la réponse Gemini sans quitter l’Atelier T3.

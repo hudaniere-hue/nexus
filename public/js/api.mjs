@@ -40,7 +40,14 @@ export const api = {
   updateProject: (id, payload) => requestJson(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   scanProject: (id) => requestJson(`/api/projects/${id}/scan`),
   getProjectContext: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/context`),
-  getProjectState: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/state`),
+  getProjectState: (id, { limit, q } = {}) => {
+    const p = new URLSearchParams();
+    if (limit !== undefined && limit !== null && limit !== '') p.set('limit', String(limit));
+    if (q) p.set('q', String(q));
+    const qs = p.toString();
+    return requestJson(`/api/projects/${encodeURIComponent(id)}/state${qs ? `?${qs}` : ''}`);
+  },
+  listProjectStateVersions: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/etats`),
   // extra : { base: version lue, force: confirmé malgré l'alerte de confidentialité }
   saveProjectState: (id, etat, extra = {}) => requestJson(`/api/projects/${encodeURIComponent(id)}/state`, { method: 'PUT', body: JSON.stringify({ etat, ...extra }) }),
   addProjectJournal: (id, payload) => requestJson(`/api/projects/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(payload) }),

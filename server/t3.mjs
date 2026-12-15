@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfiguredPort } from './config.mjs';
-import { buildProjectContext } from './project-context.mjs';
+import { buildProjectContext, buildProjectToolsBlock } from './project-context.mjs';
 import { t3Config, t3Env, t3Program } from './t3-config.mjs';
 import { sonderT3, t3GardienEtat } from './t3-gardien.mjs';
 import { nouveauFilPath } from './t3-relais.mjs';
@@ -602,13 +602,11 @@ export async function discuter(projet, inputOrText, legacyModel) {
     const ctx = await buildProjectContext(projet, { objective: texte });
     const port = getConfiguredPort();
     const outilPath = process.env.NEXUS_OUTIL || path.resolve(import.meta.dirname, '..', 'outils', 'nexus.mjs');
-    const outils = [
-      `Outils NEXUS disponibles (port ${port}) :`,
-      `- Relire l’état du projet (il donne aussi sa version, demandée pour écrire) : node "${outilPath}" --port ${port} projet etat ${projet.id}`,
-      `- Mettre à jour l’état en fin de tâche significative (chirurgical, conserver les autres chantiers ; format « ## Où on en est » + « ## Prochaines étapes ») : node "${outilPath}" --port ${port} projet etat ${projet.id} --ecrire - --version <version lue>`,
-      `- Consigner une avancée au journal : node "${outilPath}" --port ${port} projet consigner ${projet.id} --auteur "${provider === 'antigravity' ? 'Gemini' : 'Claude'} (T3)" --texte "…"`,
-      `- Consulter Gemini (second avis / relecture) : node "${outilPath}" --port ${port} fil creer --projet ${projet.id} --agent agy --question "…" --attendre`,
-    ].join('\n');
+    const outils = buildProjectToolsBlock(projet.id, {
+      port,
+      outilPath,
+      author: `${provider === 'antigravity' ? 'Gemini' : 'Claude'} (T3)`,
+    });
     prompt = [ctx.header, outils, texte].filter(Boolean).join('\n\n');
   }
 

@@ -9,7 +9,7 @@ import { api } from '../api.mjs';
 import { surTheme, theme } from '../theme.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, MODEL_CATALOG, clampEffort, findModel } from '../models.mjs';
-import { STATE_MAX, resetCheck, saveWithCheck } from './project-fiche.mjs';
+import { STATE_MAX, STATE_MAX_LINES, countStateLines, resetCheck, saveWithCheck } from './project-fiche.mjs';
 import { initApercu, ouvrirApercuPanel, setApercuProject, toggleApercuPanel } from './t3-apercu.mjs';
 
 const WATCH_MS = 4000;
@@ -230,6 +230,20 @@ function toggleDrawer(open) {
 
 const notesDirty = () => Boolean(notes.projetId) && ($('t3-notes-etat').value !== notes.lu || Boolean($('t3-notes-journal-in').value.trim()));
 
+function updateNotesEtatCount() {
+  const el = $('t3-notes-etat-count');
+  const input = $('t3-notes-etat');
+  if (!el || !input) return;
+  if (!notes.projetId) { el.textContent = ''; el.style.color = ''; return; }
+  const maxChars = notes.limits?.stateChars || STATE_MAX;
+  const maxLines = notes.limits?.stateLines || STATE_MAX_LINES;
+  const chars = input.value.trimEnd().length;
+  const lines = countStateLines(input.value);
+  const over = chars > maxChars || lines > maxLines;
+  el.textContent = `${chars} / ${maxChars} car. · ${lines} / ${maxLines} lignes`;
+  el.style.color = over ? 'var(--danger, #f87171)' : '';
+}
+
 function notesProject() {
   return localProjects(lastState).find((p) => p.id === notes.projetId) || null;
 }
@@ -249,6 +263,7 @@ async function loadNotesDrawer({ journalOnly = false } = {}) {
     $('t3-notes-title').textContent = 'État & Journal';
     $('t3-notes-etat').value = '';
     etatMeta.textContent = affiche.hors ? `« ${affiche.hors} » n’est pas un projet de NEXUS.` : 'Choisis un projet.';
+    updateNotesEtatCount();
     $('t3-notes-recent').innerHTML = '';
     $('t3-notes-save-etat').disabled = true;
     $('t3-notes-add-journal').disabled = true;
@@ -270,6 +285,7 @@ async function loadNotesDrawer({ journalOnly = false } = {}) {
   try {
     const st = await api.getProjectState(proj.id);
     if (notes.projetId !== proj.id) return; // on a changé de projet pendant la lecture
+    if (st.limits) notes.limits = st.limits;
     if (!journalOnly) {
       if (etatEl.value) return; // déjà en train d'écrire
       etatEl.value = st.etatVide && !st.etat ? (st.modele || '') : (st.etat || '');
@@ -278,6 +294,7 @@ async function loadNotesDrawer({ journalOnly = false } = {}) {
       etatMeta.textContent = st.updatedAt && !st.etatVide
         ? `Mis à jour le ${new Date(st.updatedAt).toLocaleString('fr-FR')}`
         : 'Pas encore d’état enregistré';
+      updateNotesEtatCount();
       $('t3-notes-save-etat').disabled = false;
       $('t3-notes-add-journal').disabled = false;
     }
@@ -513,13 +530,18 @@ function wireOnce() {
 
   $('t3-notes-btn')?.addEventListener('click', () => toggleNotesDrawer());
   $('t3-notes-close')?.addEventListener('click', () => toggleNotesDrawer(false));
+  $('t3-notes-etat')?.addEventListener('input', updateNotesEtatCount);
 
   $('t3-notes-save-etat')?.addEventListener('click', async () => {
     const proj = notesProject();
     const button = $('t3-notes-save-etat');
-    const text = $('t3-notes-etat').value.trim();
+    const text = $('t3-notes-etat').value.trimEnd();
     if (!proj) return;
-    if (text.length > STATE_MAX) { lastCtx?.notify?.(`État trop long : ${text.length} caractères, ${STATE_MAX} au plus. Le détail va dans le journal.`, 'err'); return; }
+    const maxChars = notes.limits?.stateChars || STATE_MAX;
+    const maxLines = notes.limits?.stateLines || STATE_MAX_LINES;
+    const lines = countStateLines(text);
+    if (text.length > maxChars) { lastCtx?.notify?.(`État trop long : ${text.length} caractères, ${maxChars} au plus. Le détail va dans le journal.`, 'err'); return; }
+    if (lines > maxLines) { lastCtx?.notify?.(`État trop long : ${lines} lignes, ${maxLines} au plus. Le détail va dans le journal.`, 'err'); return; }
     button.disabled = true;
     try {
       const saved = await saveWithCheck({
