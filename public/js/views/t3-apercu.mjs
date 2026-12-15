@@ -68,6 +68,7 @@ function formatBadgeLabel(fmt) {
   if (fmt === 'svg') return 'SVG';
   if (fmt === 'image') return 'IMG';
   if (fmt === 'code') return 'CODE';
+  if (fmt === 'lot') return 'LOT';
   return 'TXT';
 }
 
@@ -361,6 +362,7 @@ async function selectApercu(id, { closeHistory = false } = {}) {
     state.controller = await renderDocumentView(stage, doc, {
       rawUrl: `/api/apercus/${encodeURIComponent(doc.id)}/rendu`,
       onCopied: () => state.ctx?.notify?.('Code copié.', 'ok'),
+      notify: (m, t) => state.ctx?.notify?.(m, t),
     });
     // Sommaire ouvert par défaut sur les rapports longs (>= 4 titres) si l'écran est assez large
     state.tocOpen = state.controller.headings.length >= 4 && ($('t3-apercu-panel')?.clientWidth || 0) >= 680;

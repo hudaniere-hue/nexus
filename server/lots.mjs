@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { getDataPaths } from './config.mjs';
 import { getProjects, writeJsonAtomic, writeTextAtomic } from './store.mjs';
 import { gdriveRoot } from './gdrive.mjs';
@@ -253,13 +253,100 @@ export function setLotOpenerForTests(fn) {
   opener = fn || opener;
 }
 
-/** Ouvre le dossier du lot dans l'Explorateur de ce PC. `local` : la requête vient-elle de ce PC ? */
-export async function openLotFolder(id, { local }) {
+/** Ouvre le dossier du lot (ou d'un paquet précis) dans l'Explorateur de ce PC. */
+export async function openLotFolder(id, { local, paquet = 0 } = {}) {
   if (!local) throw httpError(403, 'Ouvrir le dossier ne marche que sur ce PC (pas depuis le téléphone ni par Tailscale).');
   const lot = await lotOrThrow(id);
-  if (!(await fs.stat(lot.folder).then((s) => s.isDirectory(), () => false))) throw httpError(409, 'Dossier du lot introuvable : Google Drive pour ordinateur est-il lancé ?');
-  opener(lot.folder);
-  return { opened: lot.folder };
+  const info = await inspectLotFolder(lot.folder);
+  if (!info.exists) throw httpError(409, 'Dossier du lot introuvable : Google Drive pour ordinateur est-il lancé ?');
+  let target = lot.folder;
+  const num = Number(paquet) || 0;
+  if (num >= 1 && info.packetNames.length) {
+    const pkt = info.packetNames[num - 1];
+    if (!pkt) throw httpError(404, `Paquet ${num} introuvable dans ce lot.`);
+    target = path.join(lot.folder, pkt.name);
+  }
+  opener(target);
+  return { opened: target };
+}
+
+/** Place une liste de fichiers réels dans le presse-papiers Windows (format CF_HDROP, collable par Ctrl+V). */
+let clipboardFilesImpl = (files) => new Promise((resolve, reject) => {
+  if (process.platform !== 'win32') {
+    reject(httpError(501, 'Copier des fichiers dans le presse-papiers ne marche que sous Windows.'));
+    return;
+  }
+  const ps = [
+    '$ErrorActionPreference = "Stop"',
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$items = $env:NEXUS_CLIP_FILES | ConvertFrom-Json',
+    'Remove-Item Env:NEXUS_CLIP_FILES -ErrorAction SilentlyContinue',
+    '$col = New-Object System.Collections.Specialized.StringCollection',
+    'foreach ($f in @($items)) { [void]$col.Add([string]$f) }',
+    '[System.Windows.Forms.Clipboard]::SetFileDropList($col)',
+  ].join('; ');
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', ps], {
+    env: { ...process.env, NEXUS_CLIP_FILES: JSON.stringify(files) },
+    windowsHide: true,
+    timeout: 10000,
+  }, (err, _stdout, stderr) => {
+    if (err) reject(httpError(500, `Impossible de copier dans le presse-papiers Windows : ${String(stderr || err.message).trim()}`));
+    else resolve();
+  });
+});
+
+/** Tests seulement : remplace la copie de fichiers dans le presse-papiers. */
+export function setLotClipboardForTests(fn) {
+  clipboardFilesImpl = fn || clipboardFilesImpl;
+}
+
+/** Détail d'un lot pour le panneau Aperçu : métadonnées, consigne lue et liste exacte des paquets. */
+export async function lotDetail(id) {
+  const lot = await lotOrThrow(id);
+  const info = await inspectLotFolder(lot.folder);
+  let consigneText = '';
+  if (info.exists && info.consigne) {
+    consigneText = await fs.readFile(path.join(lot.folder, info.consigne), 'utf8').catch(() => '');
+  }
+  const packets = info.packetNames.length
+    ? info.packetNames.map((p, idx) => ({ numero: idx + 1, nom: p.name, images: p.images }))
+    : (info.images > 0 ? [{ numero: 1, nom: 'Dossier du lot', images: info.images }] : []);
+  return {
+    lot,
+    exists: info.exists,
+    consigneFile: info.consigne,
+    consigne: consigneText,
+    packets,
+  };
+}
+
+/**
+ * Copie les fichiers images d'un paquet (ou de la racine du lot s'il n'y a pas de sous-dossiers)
+ * dans le presse-papiers Windows (format CF_HDROP : prêt pour Ctrl+V dans l'appli Gemini).
+ */
+export async function copyLotPacketImages(id, { local, paquet = 1 } = {}) {
+  if (!local) throw httpError(403, 'Copier les images dans le presse-papiers ne marche que sur ce PC (pas par Tailscale).');
+  const lot = await lotOrThrow(id);
+  const info = await inspectLotFolder(lot.folder);
+  if (!info.exists) throw httpError(409, 'Dossier du lot introuvable : Google Drive pour ordinateur est-il lancé ?');
+
+  let dir = lot.folder;
+  let nom = 'Dossier du lot';
+  const num = Math.max(1, Number(paquet) || 1);
+  if (info.packetNames.length) {
+    const pkt = info.packetNames[num - 1];
+    if (!pkt) throw httpError(404, `Paquet ${num} introuvable dans ce lot.`);
+    dir = path.join(lot.folder, pkt.name);
+    nom = pkt.name;
+  }
+  const names = (await fs.readdir(dir).catch(() => []))
+    .filter((f) => IMAGE_RE.test(f))
+    .sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  if (!names.length) throw httpError(404, `Aucune image trouvée dans « ${nom} ».`);
+
+  const files = names.map((f) => path.join(dir, f));
+  await clipboardFilesImpl(files);
+  return { copied: files.length, paquet: num, nom, files: names };
 }
 
 /**

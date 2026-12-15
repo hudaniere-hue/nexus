@@ -77,7 +77,10 @@ function detailHtml(ctx, l) {
     <section class="card lot-detail" id="lot-detail">
       <div class="card-header">
         <h2 class="card-title"><button class="btn btn-ghost btn-sm mobile-only" type="button" id="lot-back">← Lots</button>Lot ${escapeHtml(l.id)} : ${escapeHtml(l.title)}</h2>
-        <span class="badge ${cls}">${label}</span>
+        <div class="flex-gap">
+          <button class="btn btn-ghost btn-sm" type="button" id="lot-open-apercu" title="Ouvrir ce lot dans le panneau Aperçu à droite de l’Atelier T3"><span class="icon-slot" data-icon="eye"></span> Dans Aperçu (T3)</button>
+          <span class="badge ${cls}">${label}</span>
+        </div>
       </div>
       <div class="lot-steps" aria-label="Avancement">${STEPS.map(([s, name], i) => `<span class="lot-step ${i < idx ? 'done' : i === idx ? 'now' : ''}">${name}</span>`).join('')}</div>
       <p class="muted lot-small">${[
@@ -98,13 +101,23 @@ function detailHtml(ctx, l) {
         </ol>
         <div class="flex-gap" style="flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" type="button" id="lot-copy" ${l.consigne ? '' : 'disabled title="Ce lot n’a ni consigne.md ni prompt.md"'}><span class="icon-slot" data-icon="copy"></span> Copier la consigne</button>
+          ${l.kind === 'images' && l.packets <= 1 ? `<button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="1" title="Place les images dans le presse-papiers Windows pour faire Ctrl+V dans l’appli Gemini"><span class="icon-slot" data-icon="copy"></span> Copier les ${l.images} image${l.images > 1 ? 's' : ''} (Ctrl+V)</button>` : ''}
           <button class="btn btn-ghost btn-sm" type="button" id="lot-open"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button>
         </div>
         <p class="muted lot-small">Dossier : <span class="mono">${escapeHtml(l.folder)}</span></p>
         ${l.packets > 1 ? `
-        <h3>Paquets envoyés</h3>
-        <div class="lot-packets" role="group" aria-label="Paquets envoyés">
-          ${Array.from({ length: l.packets }, (_, i) => i + 1).map((n) => `<label class="lot-packet ${sent.has(n) ? 'sent' : ''}"><input type="checkbox" data-lot-packet="${n}" ${sent.has(n) ? 'checked' : ''}> ${n}</label>`).join('')}
+        <h3>Paquets à envoyer</h3>
+        <div class="list-stack" role="group" aria-label="Paquets envoyés">
+          ${Array.from({ length: l.packets }, (_, i) => i + 1).map((n) => {
+            const count = l.packetImages?.[n - 1];
+            return `<div class="lot-packet-row ${sent.has(n) ? 'sent' : ''}">
+              <label class="ap-lot-pkt-left"><input type="checkbox" data-lot-packet="${n}" ${sent.has(n) ? 'checked' : ''}> <span>Paquet ${n}</span>${count ? ` <span class="muted" style="font-weight:400">(${count} images)</span>` : ''}</label>
+              <div class="flex-gap">
+                <button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="${n}" title="Place les fichiers du paquet ${n} dans le presse-papiers Windows (Ctrl+V dans Gemini)"><span class="icon-slot" data-icon="copy"></span> Copier${count ? ` les ${count} images` : ''}</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-lot-open-pkt="${n}" title="Ouvrir le paquet ${n} dans l’Explorateur"><span class="icon-slot" data-icon="folder"></span></button>
+              </div>
+            </div>`;
+          }).join('')}
         </div>` : ''}
         ${l.status !== 'envoye' ? '<div><button class="btn btn-amber btn-sm" type="button" id="lot-all-sent">Tout est envoyé</button></div>' : ''}
       </div>` : ''}
@@ -352,6 +365,17 @@ function draw(container, ctx) {
     }
     btn.blur();
   });
+  container.querySelector('#lot-open-apercu')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const created = await api.createApercu({ lotId: current.id, projectId: current.projectId || '', auteur: 'Toi' });
+      ctx.openT3?.({ projectId: current.projectId || '', apercuId: created.id });
+    } catch (err) {
+      notify(err.message, 'err');
+      btn.disabled = false;
+    }
+  });
   container.querySelector('#lot-open')?.addEventListener('click', async () => {
     try {
       await api.openLot(current.id);
@@ -360,6 +384,27 @@ function draw(container, ctx) {
       notify(err.message, 'err');
     }
   });
+  container.querySelectorAll('[data-lot-copy-pkt]').forEach((btn) => btn.addEventListener('click', async () => {
+    const n = Number(btn.getAttribute('data-lot-copy-pkt'));
+    btn.disabled = true;
+    try {
+      const r = await api.copyLotImages(current.id, n);
+      notify(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais Ctrl+V dans l’appli Gemini !`, 'ok');
+    } catch (err) {
+      notify(err.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }));
+  container.querySelectorAll('[data-lot-open-pkt]').forEach((btn) => btn.addEventListener('click', async () => {
+    const n = Number(btn.getAttribute('data-lot-open-pkt'));
+    try {
+      await api.openLot(current.id, n);
+      notify(`Paquet ${n} ouvert dans l’Explorateur de ce PC.`, 'info');
+    } catch (err) {
+      notify(err.message, 'err');
+    }
+  }));
   container.querySelectorAll('[data-lot-packet]').forEach((box) => box.addEventListener('change', () => {
     const packetsSent = [...container.querySelectorAll('[data-lot-packet]')].filter((b) => b.checked).map((b) => Number(b.getAttribute('data-lot-packet')));
     // Premier paquet coché : le lot est en cours d'envoi. Tous cochés : rien de plus à faire, il attend la réponse.

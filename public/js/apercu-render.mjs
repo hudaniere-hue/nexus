@@ -9,6 +9,8 @@
  * - Code / Texte brut : numérotation discrète des lignes et copie rapide.
  * - Recherche interne dans le document rendu avec surlignage et navigation précédent/suivant.
  */
+import { api } from './api.mjs';
+import { hydrateIcons } from './icons.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { theme } from './theme.mjs';
 
@@ -374,13 +376,170 @@ export function highlightSearch(root, query) {
  * Affiche un document (markdown, html, svg, image, code, text) dans `host`.
  * Retourne un contrôleur `{ destroy(), syncTheme(), headings, search(q), getSelectionText() }`.
  */
-export async function renderDocumentView(host, doc, { rawUrl = '', onCopied } = {}) {
+export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, notify } = {}) {
   const cleanups = [];
   const format = doc.format || 'markdown';
   let iframeEl = null;
   let contentRoot = null;
   let headings = [];
   let cachedMd = null;
+
+  if (format === 'lot') {
+    let lotId = doc.lotId || '';
+    if (!lotId && doc.contenu) {
+      try { lotId = JSON.parse(doc.contenu).lotId || ''; } catch { /* ignore */ }
+    }
+    const say = (msg, kind = 'info') => notify?.(msg, kind);
+    const drawLot = async () => {
+      host.innerHTML = '<div class="loading-state">Chargement du lot…</div>';
+      try {
+        const d = await api.getLotDetail(lotId);
+        const l = d.lot;
+        const sent = new Set(l.packetsSent || []);
+        const consigneHtml = d.consigne ? parseRichMarkdown(d.consigne).html : '<p class="muted">Aucune consigne trouvée dans ce dossier.</p>';
+        host.innerHTML = `
+          <div class="ap-doc-scroll">
+            <div class="ap-lot">
+              <div class="ap-lot-card">
+                <h3>
+                  <span>Lot ${escapeHtml(l.id)} — ${escapeHtml(l.title)}</span>
+                  <span class="badge badge-cyan">${escapeHtml(l.status)}</span>
+                </h3>
+                <div class="muted" style="font-size:0.76rem">
+                  ${l.images || 0} image${(l.images || 0) > 1 ? 's' : ''}${d.packets.length > 1 ? ` · ${d.packets.length} paquets` : ''} · <span class="mono">${escapeHtml(l.folder)}</span>
+                </div>
+                ${!d.exists ? '<div style="color:var(--amber);font-size:0.8rem">Dossier introuvable : vérifie que Google Drive pour ordinateur est lancé.</div>' : ''}
+                <div class="flex-gap" style="flex-wrap:wrap">
+                  <button type="button" class="btn btn-primary btn-sm" id="ap-lot-copy-consigne" ${d.consigne ? '' : 'disabled'}><span class="icon-slot" data-icon="copy"></span> Copier la consigne</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="ap-lot-open-root"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="ap-lot-refresh" title="Relire le dossier du lot"><span class="icon-slot" data-icon="refresh"></span></button>
+                </div>
+              </div>
+
+              ${d.packets.length ? `
+              <div class="ap-lot-card">
+                <h3><span>Paquets d’images (Ctrl+V dans l’appli Gemini)</span><span class="muted" style="font-size:0.74rem">${sent.size} / ${d.packets.length} envoyé${sent.size > 1 ? 's' : ''}</span></h3>
+                <div class="ap-lot-pkts">
+                  ${d.packets.map((p) => `
+                    <div class="ap-lot-pkt ${sent.has(p.numero) ? 'sent' : ''}">
+                      <label class="ap-lot-pkt-left">
+                        <input type="checkbox" data-ap-pkt-sent="${p.numero}" ${sent.has(p.numero) ? 'checked' : ''}>
+                        <span>${escapeHtml(p.nom)}</span>
+                        <span class="muted" style="font-weight:400">(${p.images} image${p.images > 1 ? 's' : ''})</span>
+                      </label>
+                      <div class="flex-gap">
+                        <button type="button" class="btn btn-primary btn-sm" data-ap-pkt-copy="${p.numero}" title="Place les ${p.images} fichiers dans le presse-papiers Windows pour faire Ctrl+V dans l’appli Gemini">
+                          <span class="icon-slot" data-icon="copy"></span> Copier les ${p.images} image${p.images > 1 ? 's' : ''}
+                        </button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-ap-pkt-open="${p.numero}" title="Ouvrir ce paquet dans l’Explorateur Windows">
+                          <span class="icon-slot" data-icon="folder"></span>
+                        </button>
+                      </div>
+                    </div>`).join('')}
+                </div>
+                ${l.status !== 'envoye' ? '<div><button type="button" class="btn btn-amber btn-sm" id="ap-lot-all-sent">Tout est envoyé</button></div>' : ''}
+              </div>` : ''}
+
+              <div class="ap-lot-card">
+                <details ${d.packets.length ? '' : 'open'}>
+                  <summary style="cursor:pointer;font-weight:700;font-size:0.84rem">Consigne (${escapeHtml(d.consigneFile || 'absente')})</summary>
+                  <div class="ap-lot-consigne-body md-body" style="margin-top:0.55rem">${consigneHtml}</div>
+                </details>
+              </div>
+
+              <div class="ap-lot-card">
+                <h3><span>Déposer la réponse de Gemini</span></h3>
+                <textarea id="ap-lot-report" style="min-height:84px" placeholder="Colle ici la réponse de Gemini pour ce lot…"></textarea>
+                <div class="flex-between">
+                  <span class="muted" style="font-size:0.74rem">Rangée dans NEXUS (sans toucher à Google Drive) et contrôlée automatiquement.</span>
+                  <button type="button" class="btn btn-primary btn-sm" id="ap-lot-report-save">Ranger la réponse</button>
+                </div>
+              </div>
+            </div>
+          </div>`;
+        hydrateIcons(host);
+        contentRoot = host.querySelector('.ap-lot');
+
+        host.querySelector('#ap-lot-refresh')?.addEventListener('click', () => drawLot());
+        host.querySelector('#ap-lot-copy-consigne')?.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(d.consigne || '');
+            say('Consigne copiée : colle-la dans l’appli Gemini.', 'ok');
+          } catch {
+            say('Le navigateur a refusé la copie.', 'err');
+          }
+        });
+        host.querySelector('#ap-lot-open-root')?.addEventListener('click', async () => {
+          try { await api.openLot(lotId); say('Dossier du lot ouvert dans l’Explorateur.', 'info'); }
+          catch (err) { say(err.message, 'err'); }
+        });
+        host.querySelectorAll('[data-ap-pkt-copy]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const num = Number(b.getAttribute('data-ap-pkt-copy'));
+            b.disabled = true;
+            try {
+              const r = await api.copyLotImages(lotId, num);
+              say(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais Ctrl+V dans l’appli Gemini !`, 'ok');
+            } catch (err) {
+              say(err.message, 'err');
+            } finally {
+              b.disabled = false;
+            }
+          });
+        });
+        host.querySelectorAll('[data-ap-pkt-open]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const num = Number(b.getAttribute('data-ap-pkt-open'));
+            try { await api.openLot(lotId, num); say(`Paquet ${num} ouvert dans l’Explorateur.`, 'info'); }
+            catch (err) { say(err.message, 'err'); }
+          });
+        });
+        host.querySelectorAll('[data-ap-pkt-sent]').forEach((cb) => {
+          cb.addEventListener('change', async () => {
+            const packetsSent = [...host.querySelectorAll('[data-ap-pkt-sent]')].filter((x) => x.checked).map((x) => Number(x.getAttribute('data-ap-pkt-sent')));
+            const status = packetsSent.length && ['a-classer', 'prepare'].includes(l.status) ? { status: 'envoye' } : {};
+            try {
+              await api.updateLot(lotId, { packetsSent, ...status });
+              await drawLot();
+            } catch (err) { say(err.message, 'err'); }
+          });
+        });
+        host.querySelector('#ap-lot-all-sent')?.addEventListener('click', async () => {
+          try {
+            await api.updateLot(lotId, { status: 'envoye', packetsSent: d.packets.map((p) => p.numero) });
+            say('Lot marqué « envoyé ».', 'ok');
+            await drawLot();
+          } catch (err) { say(err.message, 'err'); }
+        });
+        host.querySelector('#ap-lot-report-save')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          const text = host.querySelector('#ap-lot-report')?.value || '';
+          if (!text.trim()) { say('Colle d’abord la réponse de Gemini.', 'err'); return; }
+          btn.disabled = true;
+          try {
+            const res = await api.saveLotReport(lotId, { text });
+            const warn = (res.controles || []).filter((c) => c.etat === 'attention').length;
+            say(`Réponse rangée (${String(res.file).split(/[\\/]/).pop()})${warn ? ` · ${warn} point(s) à vérifier` : ''}.`, warn ? 'info' : 'ok');
+            await drawLot();
+          } catch (err) {
+            say(err.message, 'err');
+            btn.disabled = false;
+          }
+        });
+      } catch (err) {
+        host.innerHTML = `<div class="ap-empty"><div class="ap-empty-card"><h3>Lot introuvable</h3><p>${escapeHtml(err.message)}</p></div></div>`;
+      }
+    };
+    await drawLot();
+    return {
+      headings: [],
+      get scrollContainer() { return host.querySelector('.ap-doc-scroll'); },
+      syncTheme() {},
+      search(query) { return contentRoot ? highlightSearch(contentRoot, query) : []; },
+      getSelectionText() { return ''; },
+      destroy() {},
+    };
+  }
 
   if (format === 'html') {
     const sep = rawUrl.includes('?') ? '&' : '?';

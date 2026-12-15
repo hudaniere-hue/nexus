@@ -1,6 +1,6 @@
 {
   "name": "nexus",
-  "version": "1.22.0",
+  "version": "1.22.1",
   "description": "NEXUS — Poste de pilotage multi-IA local pour orchestrer Antigravity (agy), Claude Code et vos nœuds SSH",
   "type": "module",
   "private": true,

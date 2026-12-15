@@ -95,10 +95,10 @@ Lots pour l'appli Gemini
                                   "synthese", "regles" (vide : règles par défaut) }. --essai : montre tout,
                                   n'écrit rien. Jamais depuis Tailscale.
 
-Aperçu (panneau IA -> Humain à droite de l'Atelier T3 : rapports Markdown/Mermaid/Chart.js, visuels HTML, SVG, images)
-  presenter --titre "…" [--fichier <f> | --texte "…" | --stdin] [--format md|html|svg|image|texte]
+Aperçu (panneau IA -> Humain à droite de l'Atelier T3 : rapports Markdown/Mermaid/Chart.js, visuels HTML, SVG, images, lots Gemini)
+  presenter --titre "…" [--fichier <f> | --texte "…" | --stdin | --lot <ID>] [--format md|html|svg|image|texte]
             [--projet <id>] [--resume "…"] [--auteur <nom>] [--epingle]
-                                  envoie un rapport ou un visuel dans le panneau Aperçu de NEXUS
+                                  envoie un rapport, un visuel ou un lot d'images (--lot) dans le panneau Aperçu de NEXUS
                                   (en HTML, /vendor/chart.umd.min.js et /vendor/mermaid.min.js sont disponibles hors-ligne ;
                                   en Markdown, les blocs \`\`\`mermaid et \`\`\`chart (JSON Chart.js) sont rendus directement)
   apercu envoyer …                même commande que « presenter »
@@ -612,7 +612,9 @@ async function main() {
       auteur: author(),
       epingle: Boolean(opts.epingle),
     };
-    if (opts.fichier) {
+    if (opts.lot) {
+      payload.lotId = opts.lot;
+    } else if (opts.fichier) {
       payload.fichier = path.resolve(opts.fichier);
     } else if (opts.stdin) {
       payload.contenu = readText('-');
@@ -621,7 +623,7 @@ async function main() {
       payload.contenu = opts.texte;
       if (!payload.format) payload.format = 'markdown';
     } else {
-      throw new Error('Précise --fichier <chemin>, --texte "…" ou --stdin.');
+      throw new Error('Précise --lot <ID>, --fichier <chemin>, --texte "…" ou --stdin.');
     }
     const created = await post('/api/apercus', payload);
     if (show(created) === undefined) return;

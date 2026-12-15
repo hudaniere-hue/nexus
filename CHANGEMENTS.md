@@ -1,5 +1,11 @@
 # Changements
 
+## 1.22.1 (15/12/2026) : mode « Lot » dans Aperçu, copie des paquets d’images par Ctrl+V et barre T3 responsive
+
+- **Mode « Lot » dans le panneau Aperçu** (`nexus presenter --lot <ID>` ou bouton **« Dans Aperçu (T3) »** depuis la page Lots) : affiche la consigne copiable en 1 clic, chaque paquet (`lot-01`, `lot-02`…), les cases « Envoyé » synchronisées et le dépôt de la réponse Gemini sans quitter l’Atelier T3.
+- **Copier les paquets d’images dans le presse-papiers Windows (`Ctrl+V`)** : dans Aperçu et dans la page Lots, un bouton **« Copier les N images »** place directement les fichiers du paquet dans le presse-papiers Windows (`CF_HDROP`) — il suffit ensuite de faire **`Ctrl+V`** dans l’appli Gemini pour joindre toutes les images d’un coup, plus un bouton pour ouvrir directement le sous-dossier du paquet.
+- **Barre de l’Atelier T3 responsive** : le bouton **Aperçu** passe automatiquement à l’icône œil seule sous 1280 px (et les autres boutons en icônes sous 1080 px) pour éviter tout chevauchement en réduisant la fenêtre.
+
 ## 1.22.0 (15/12/2026) : panneau « Aperçu » (IA → Humain), explorateur maison et T3 sans fenêtres terminal
 
 - **Panneau « Aperçu » à droite de l’Atelier T3** (`F10` ou bouton **Aperçu** dans la barre) : un espace confortable et redimensionnable (mode Normal, Large, Plein écran ou Nouvel onglet) où tes IA peuvent pousser de longs rapports, schémas ou visuels sans encombrer le chat.

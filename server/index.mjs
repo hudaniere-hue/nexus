@@ -73,7 +73,7 @@ import { createPermissionRequest, decidePermission, listPendingPermissions, setP
 import { buildHome, buildQueueView, checkRequest } from './home.mjs';
 import { applyQueueSettings, cancelWaiting, cleanQueueSettings, isWaiting, moveFirst, queueState, resumeLane } from './queue.mjs';
 import { clientFromHeader, runWithClient } from './client.mjs';
-import { listLots, lotConsigne, openLotFolder, recheckLot, registerLot, saveLotReport, scanLots, updateLot, verifyLot } from './lots.mjs';
+import { copyLotPacketImages, listLots, lotConsigne, lotDetail, openLotFolder, recheckLot, registerLot, saveLotReport, scanLots, updateLot, verifyLot } from './lots.mjs';
 import { durationStats } from './stats.mjs';
 import { migrateThreadsToFiles } from './thread-store.mjs';
 import { actionResult, launchAction, listActions, stopAction } from './project-actions.mjs';
@@ -426,13 +426,21 @@ async function handleApi(req, res, urlObj) {
     if (method === 'POST' && pathname === '/api/apercus') {
       const body = await readBodyJson(req, 22 * 1024 * 1024);
       if (distant && body.fichier) return sendError(res, 403, 'Lecture d’un chemin local refusée par Tailscale.');
+      let lotTitre = body.titre;
+      let lotProjectId = body.projectId || '';
+      if (body.lotId) {
+        const info = await lotDetail(String(body.lotId).trim());
+        if (!lotTitre) lotTitre = `Lot ${info.lot.id} : ${info.lot.title}`;
+        if (!lotProjectId && info.lot.projectId) lotProjectId = info.lot.projectId;
+      }
       const created = await createApercu({
-        titre: body.titre,
+        titre: lotTitre,
         format: body.format,
         contenu: body.contenu,
         contenuB64: body.contenuB64,
         fichier: body.fichier,
-        projectId: body.projectId || '',
+        lotId: body.lotId || '',
+        projectId: lotProjectId,
         auteur: body.auteur || (req.headers['x-nexus-client'] ? 'Claude Code' : 'IA'),
         resume: body.resume || '',
         epingle: Boolean(body.epingle),
@@ -1486,13 +1494,22 @@ async function handleApi(req, res, urlObj) {
     const scan = await scanLots();
     return sendJson(res, 200, { added: scan.added, ...(await listLots()) });
   }
-  const lotMatch = pathname.match(/^\/api\/lots\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})(?:\/(consigne|ouvrir|rapport|controler|verifier))?$/);
+  const lotMatch = pathname.match(/^\/api\/lots\/([A-Za-z0-9][A-Za-z0-9_-]{0,39})(?:\/(consigne|detail|ouvrir|copier-images|rapport|controler|verifier))?$/);
   if (lotMatch) {
     const [, lotId, what] = lotMatch;
+    const isLocal = !/\.ts\.net(:\d+)?$/i.test(String(req.headers.host || ''));
     if (method === 'PUT' && !what) return sendJson(res, 200, { lot: await updateLot(lotId, await readBodyJson(req)) });
     if (method === 'GET' && what === 'consigne') return sendJson(res, 200, await lotConsigne(lotId));
-    // « Ouvrir le dossier » : seulement depuis ce PC (jamais par Tailscale).
-    if (method === 'POST' && what === 'ouvrir') return sendJson(res, 200, await openLotFolder(lotId, { local: !/\.ts\.net(:\d+)?$/i.test(String(req.headers.host || '')) }));
+    if (method === 'GET' && what === 'detail') return sendJson(res, 200, await lotDetail(lotId));
+    // « Ouvrir le dossier » et « Copier les images » : seulement depuis ce PC (jamais par Tailscale).
+    if (method === 'POST' && what === 'ouvrir') {
+      const b = await readBodyJson(req).catch(() => ({}));
+      return sendJson(res, 200, await openLotFolder(lotId, { local: isLocal, paquet: b?.paquet }));
+    }
+    if (method === 'POST' && what === 'copier-images') {
+      const b = await readBodyJson(req).catch(() => ({}));
+      return sendJson(res, 200, await copyLotPacketImages(lotId, { local: isLocal, paquet: b?.paquet }));
+    }
     if (method === 'POST' && what === 'rapport') return sendJson(res, 201, await saveLotReport(lotId, await readBodyJson(req, 8 * 1024 * 1024)));
     // Contrôles à la réception relancés sur la dernière réponse, et « Faire vérifier par Claude » (vague 5, C3).
     if (method === 'POST' && what === 'controler') return sendJson(res, 200, await recheckLot(lotId));

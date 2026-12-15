@@ -3,6 +3,23 @@
  * Reprend strictement les jetons Soft UI clair/sombre de NEXUS (soft-ui.css).
  */
 
+/* ---------- Barre T3 : aucun chevauchement en réduisant la fenêtre ---------- */
+.t3-bar { flex-wrap: nowrap; overflow: hidden; }
+.t3-bar-left { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.t3-bar-right { flex: 0 0 auto; }
+.t3-proj-select { min-width: 96px !important; max-width: 210px; flex: 0 1 200px; }
+#t3-apercu-btn { flex-shrink: 0; }
+@media (max-width: 1280px) {
+  .t3-apercu-label { display: none; }
+  #t3-apercu-btn { padding: 0.32rem 0.52rem; }
+}
+@media (max-width: 1080px) {
+  #t3-notes-btn > span:last-child,
+  #t3-snap-btn > span:last-child,
+  #t3-compose-btn > span:last-child { display: none; }
+  #t3-notes-btn, #t3-snap-btn, #t3-compose-btn { padding: 0.32rem 0.52rem; }
+}
+
 /* ---------- Scène T3 en deux colonnes redimensionnables ---------- */
 .t3-stage {
   display: flex;
@@ -228,6 +245,7 @@
 .ap-fmt-pill.html { color: var(--amber); }
 .ap-fmt-pill.svg, .ap-fmt-pill.image { color: var(--violet); }
 .ap-fmt-pill.code, .ap-fmt-pill.text { color: var(--ok); }
+.ap-fmt-pill.lot { color: var(--amber); }
 
 /* Popover discret « Enregistrer » */
 .ap-save-wrap { position: relative; }
@@ -814,6 +832,83 @@ mark.ap-hit.current {
   flex-direction: column;
   overflow: hidden;
 }
+
+/* Mode Lot dans Aperçu (consigne + paquets d'images Ctrl+V + dépôt réponse) */
+.ap-lot {
+  max-width: 78ch;
+  margin: 0 auto;
+  display: grid;
+  gap: 0.9rem;
+}
+.ap-lot-card {
+  padding: 0.9rem 1rem;
+  border-radius: 17px;
+  background: var(--relief);
+  box-shadow: var(--up-sm);
+  display: grid;
+  gap: 0.65rem;
+}
+.ap-lot-card h3 {
+  margin: 0;
+  font-size: 0.88rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.ap-lot-pkts {
+  display: grid;
+  gap: 0.45rem;
+}
+.ap-lot-pkt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  padding: 0.52rem 0.72rem;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--down);
+}
+.ap-lot-pkt.sent {
+  opacity: 0.75;
+  box-shadow: var(--down), 0 0 0 1px var(--ok);
+}
+.ap-lot-pkt-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.ap-lot-pkt-left input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+.ap-lot-consigne-body {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0.65rem 0.8rem;
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--down);
+  font-size: 0.82rem;
+}
+.lot-packet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--down);
+}
+.lot-packet-row.sent { box-shadow: var(--down), 0 0 0 1px var(--ok); }
 
 /* Page autonome /apercu.html */
 body.ap-standalone {

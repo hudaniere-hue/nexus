@@ -37,6 +37,7 @@ const FORMAT_INFO = {
   text: { ext: '.txt', mime: 'text/plain; charset=utf-8', binary: false },
   code: { ext: '.txt', mime: 'text/plain; charset=utf-8', binary: false },
   image: { ext: '.png', mime: 'image/png', binary: true },
+  lot: { ext: '.json', mime: 'application/json; charset=utf-8', binary: false },
 };
 
 const EXT_TO_FORMAT = {
@@ -164,6 +165,7 @@ function normalizeFormat(rawFormat, filename = '') {
   if (f === 'md' || f === 'markdown') return { format: 'markdown', ext: '.md', mime: FORMAT_INFO.markdown.mime, binary: false };
   if (f === 'html' || f === 'htm') return { format: 'html', ext: '.html', mime: FORMAT_INFO.html.mime, binary: false };
   if (f === 'svg') return { format: 'svg', ext: '.svg', mime: FORMAT_INFO.svg.mime, binary: false };
+  if (f === 'lot') return { format: 'lot', ext: '.json', mime: FORMAT_INFO.lot.mime, binary: false };
   if (f === 'txt' || f === 'text' || f === 'texte') return { format: 'text', ext: extFromName && EXT_TO_FORMAT[extFromName] ? extFromName : '.txt', mime: FORMAT_INFO.text.mime, binary: false };
   if (f === 'code') return { format: 'code', ext: extFromName && EXT_TO_FORMAT[extFromName] ? extFromName : '.txt', mime: FORMAT_INFO.code.mime, binary: false };
   if (f === 'image' || f === 'img' || f === 'png' || f === 'jpg' || f === 'jpeg' || f === 'webp' || f === 'gif') {
@@ -193,6 +195,7 @@ function sanitizeMeta(item) {
     ext: item.ext,
     mime: item.mime,
     projectId: item.projectId || '',
+    lotId: item.lotId || '',
     auteur: item.auteur || 'IA',
     resume: item.resume || '',
     sourcePath: item.sourcePath || '',
@@ -294,6 +297,7 @@ export async function createApercu({
   contenu = undefined,
   contenuB64 = undefined,
   fichier = '',
+  lotId = '',
   projectId = '',
   auteur = 'IA',
   resume = '',
@@ -302,12 +306,21 @@ export async function createApercu({
   forbiddenDirs = [],
 } = {}) {
   const cleanProjectId = projectId ? assertSafeId(String(projectId)) : '';
+  const cleanLotId = String(lotId || '').trim();
+  if (cleanLotId && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(cleanLotId)) {
+    throw bad('Identifiant de lot invalide.');
+  }
   let buf;
   let info;
   let derivedTitle = String(titre || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   let cleanSource = String(sourcePath || '').trim().slice(0, 260);
 
-  if (fichier) {
+  if (cleanLotId) {
+    info = { format: 'lot', ext: '.json', mime: FORMAT_INFO.lot.mime, binary: false };
+    buf = Buffer.from(JSON.stringify({ lotId: cleanLotId }, null, 2), 'utf8');
+    if (!derivedTitle) derivedTitle = `Lot ${cleanLotId}`;
+    if (!cleanSource) cleanSource = `lot:${cleanLotId}`;
+  } else if (fichier) {
     const resolved = path.resolve(String(fichier));
     if (isForbiddenContextPath(resolved) || isPrivateImagePath(resolved, forbiddenDirs)) {
       throw bad('Fichier refusé pour raison de sécurité ou de confidentialité.', 403);
@@ -360,6 +373,7 @@ export async function createApercu({
     ext: info.ext,
     mime: info.mime,
     projectId: cleanProjectId,
+    lotId: cleanLotId,
     auteur: String(auteur || 'IA').replace(/\s+/g, ' ').trim().slice(0, 60) || 'IA',
     resume: String(resume || '').replace(/\s+/g, ' ').trim().slice(0, 240),
     sourcePath: cleanSource,

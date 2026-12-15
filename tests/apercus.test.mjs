@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createNexusServer } from '../server/index.mjs';
 import { isPrivateImagePath, renderHtmlForIframe } from '../server/apercus.mjs';
+import { setLotClipboardForTests, setLotOpenerForTests } from '../server/lots.mjs';
 import { pontScript } from '../server/t3-relais.mjs';
 import { parseRichMarkdown } from '../public/js/apercu-render.mjs';
 
@@ -268,5 +269,59 @@ test('API Aperçus : CRUD, rendu HTML sandboxé, notes, enregistrement projet, S
     await new Promise((r) => setTimeout(r, 80));
     sseReq.r.destroy();
     assert.ok(sseEvents.some((e) => e.type === 'created' && e.apercu?.id === htmlId));
+  });
+});
+
+test('Mode Lot dans Aperçu : détail, copie presse-papiers (CF_HDROP), ouverture paquet et CLI --lot', async () => {
+  await withServer(async ({ port, req, dataDir }) => {
+    const lotsRootDir = path.join(path.dirname(dataDir), 'lots-root');
+    const lotDir = path.join(lotsRootDir, 'L1-test-images');
+    await fs.mkdir(path.join(lotDir, 'lot-01'), { recursive: true });
+    await fs.mkdir(path.join(lotDir, 'lot-02'), { recursive: true });
+    await fs.writeFile(path.join(lotDir, 'consigne.md'), '# Consigne\nLis ces 2 paquets.', 'utf8');
+    await fs.writeFile(path.join(lotDir, 'lot-01', 'img1.jpg'), Buffer.from([255, 216, 255]));
+    await fs.writeFile(path.join(lotDir, 'lot-01', 'img2.jpg'), Buffer.from([255, 216, 255]));
+    await fs.writeFile(path.join(lotDir, 'lot-02', 'img3.png'), Buffer.from([137, 80, 78, 71]));
+
+    const prevLots = process.env.NEXUS_LOTS_ROOT;
+    process.env.NEXUS_LOTS_ROOT = lotsRootDir;
+    const copiedBatches = [];
+    const openedDirs = [];
+    setLotClipboardForTests(async (files) => { copiedBatches.push(files); });
+    setLotOpenerForTests((dir) => { openedDirs.push(dir); });
+
+    try {
+      const reg = await req('/api/lots', { method: 'POST', body: { folder: 'L1-test-images', id: 'L1', title: 'Test images' } });
+      assert.equal(reg.status, 201);
+
+      const det = await req('/api/lots/L1/detail');
+      assert.equal(det.status, 200);
+      assert.equal(det.json.packets.length, 2);
+      assert.equal(det.json.packets[0].images, 2);
+      assert.match(det.json.consigne, /Lis ces 2 paquets/);
+
+      const clip = await req('/api/lots/L1/copier-images', { method: 'POST', body: { paquet: 1 } });
+      assert.equal(clip.status, 200);
+      assert.equal(clip.json.copied, 2);
+      assert.equal(copiedBatches[0].length, 2);
+      assert.match(copiedBatches[0][0], /lot-01[\\/]img1\.jpg$/);
+
+      const openPkt = await req('/api/lots/L1/ouvrir', { method: 'POST', body: { paquet: 2 } });
+      assert.equal(openPkt.status, 200);
+      assert.match(openedDirs[0], /lot-02$/);
+
+      // Pousser le lot dans Aperçu via CLI `nexus presenter --lot L1`
+      const { stdout: apIdRaw } = await execFileAsync(process.execPath, [
+        NEXUS_CLI, '--port', String(port), 'presenter', '--lot', 'L1',
+      ]);
+      const apId = apIdRaw.trim();
+      const ap = await req(`/api/apercus/${apId}`);
+      assert.equal(ap.status, 200);
+      assert.equal(ap.json.format, 'lot');
+      assert.equal(ap.json.lotId, 'L1');
+      assert.match(ap.json.titre, /Lot L1/);
+    } finally {
+      if (prevLots === undefined) delete process.env.NEXUS_LOTS_ROOT; else process.env.NEXUS_LOTS_ROOT = prevLots;
+    }
   });
 });

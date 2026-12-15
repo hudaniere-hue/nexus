@@ -151,7 +151,7 @@ Si la personne l'a installé, l'Atelier (onglet de la page NEXUS) est une discus
 
 - T3 doit rester en version **0.1.16** : jamais `t3 update`. Le mode « accès complet » reste désactivé.
 - **Panneau « Aperçu » (présenter un rapport ou un visuel à la personne)** : au lieu de noyer le chat avec un long rapport ou d'utiliser une visionneuse externe, pousse le document vers le panneau Aperçu à droite de T3 :
-  `nexus presenter --projet <id> --titre "Audit v1.22" --fichier rapport.md` (ou `--stdin` / `--texte "…"` avec `--format md|html|svg`).
+  `nexus presenter --projet <id> --titre "Audit v1.22" --fichier rapport.md` (ou `--stdin` / `--texte "…"` avec `--format md|html|svg`, ou `--lot <ID>` pour présenter un lot d'images Gemini avec copie des paquets par `Ctrl+V`).
   - En Markdown : sommaire auto, callouts `[!NOTE]`/`[!WARNING]`, blocs ```` ```mermaid ```` et ```` ```chart ```` (JSON Chart.js) rendus hors-ligne.
   - En HTML : iframe isolée (`connect-src 'none'`) avec `/vendor/chart.umd.min.js` et `/vendor/mermaid.min.js` disponibles hors-ligne.
   - Lire les annotations laissées par la personne : `nexus apercu notes <id>` (`nexus apercu liste` pour les identifiants).

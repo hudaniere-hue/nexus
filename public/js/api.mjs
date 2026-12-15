@@ -87,7 +87,9 @@ export const api = {
   scanLots: () => requestJson('/api/lots/scan', { method: 'POST', body: '{}' }),
   updateLot: (id, payload) => requestJson(`/api/lots/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) }),
   getLotConsigne: (id) => requestJson(`/api/lots/${encodeURIComponent(id)}/consigne`),
-  openLot: (id) => requestJson(`/api/lots/${encodeURIComponent(id)}/ouvrir`, { method: 'POST', body: '{}' }),
+  getLotDetail: (id) => requestJson(`/api/lots/${encodeURIComponent(id)}/detail`),
+  openLot: (id, paquet = 0) => requestJson(`/api/lots/${encodeURIComponent(id)}/ouvrir`, { method: 'POST', body: JSON.stringify(paquet ? { paquet } : {}) }),
+  copyLotImages: (id, paquet = 1) => requestJson(`/api/lots/${encodeURIComponent(id)}/copier-images`, { method: 'POST', body: JSON.stringify({ paquet }) }),
   saveLotReport: (id, payload) => requestJson(`/api/lots/${encodeURIComponent(id)}/rapport`, { method: 'POST', body: JSON.stringify(payload) }),
   // File d'attente des IA (vague 4)
   getQueue: () => requestJson('/api/queue'),
