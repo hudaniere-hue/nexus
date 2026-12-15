@@ -17,9 +17,20 @@ let cache = null;
 let pending = null;
 let exhausted = null;
 
+/**
+ * Environnement des appels automatiques à agy (jauge, sonde de version) : vérification de mise à jour coupée.
+ * Vu le 15/12/2026 (agy 1.5.x) : environ toutes les 16 min, un appel à agy lance `agy --bg-updater` (détaché),
+ * qui lance `agy --version` dans une VRAIE console : une fenêtre Windows Terminal s'ouvre une demi-seconde et
+ * vole le premier plan (le jeu en plein écran passe en arrière-plan). `AGY_CLI_DISABLE_AUTO_UPDATE=true` l'évite
+ * (la valeur "1" ne suffit pas). Les fils lancés par l'utilisateur gardent la mise à jour automatique d'agy.
+ */
+export function agyQuietEnv(base = process.env) {
+  return { ...base, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+}
+
 function defaultUsageRunner() {
   return new Promise((resolve) => {
-    execFile('agy', ['usage'], { timeout: USAGE_TIMEOUT_MS, windowsHide: true, maxBuffer: 256 * 1024 }, (err, stdout) => {
+    execFile('agy', ['usage'], { timeout: USAGE_TIMEOUT_MS, windowsHide: true, maxBuffer: 256 * 1024, env: agyQuietEnv() }, (err, stdout) => {
       resolve(err ? null : String(stdout || ''));
     });
   });

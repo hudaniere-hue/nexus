@@ -1,5 +1,10 @@
 # Changements
 
+## 1.22.3 (15/12/2026) : plus de jeu qui passe en arrière-plan (alt-tab) à cause d’Antigravity
+
+- **Fin des « alt-tab » fantômes en plein écran** : environ toutes les 16 minutes, une fenêtre Windows Terminal s’ouvrait une demi-seconde et faisait passer le jeu (ou toute application plein écran) en arrière-plan. Cause : la jauge de quota Gemini appelle `agy usage`, et `agy` lançait alors en douce sa vérification de mise à jour, qui ouvrait une vraie console. NEXUS lance désormais ses appels automatiques à `agy` (jauge de quota, détection de la version) avec `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Les demandes que tu fais à Gemini gardent la mise à jour automatique d’`agy`.
+- Cette version contient aussi la 1.22.2 (mémoire projet élargie, journal filtrable, historique d’état), qui n’avait pas eu de release à part.
+
 ## 1.22.2 (15/12/2026) : mémoire projet élargie, journal filtrable et historique d’état dans l’interface
 
 - **État du projet plus spacieux et sans troncature silencieuse** : plafond porté de 2 000 caractères / 25 lignes à **4 000 caractères et 40 lignes**, validé dès l’écriture (serveur, CLI et interface partagent désormais la même source de vérité).

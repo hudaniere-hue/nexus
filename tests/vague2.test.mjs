@@ -364,13 +364,13 @@ describe('A1 + A2 : ce qui part vers l’IA', () => {
   });
 
   it('journal : filtrage (?q=) insensible aux accents et pagination (?limit=)', async () => {
-    await post(`/api/projects/${PROJECT}/journal`, { text: 'Vérifié la généalogie à Saint-Quentin.', author: 'Gemini' });
+    await post(`/api/projects/${PROJECT}/journal`, { text: 'Vérifié la météo à Lyon.', author: 'Gemini' });
     await post(`/api/projects/${PROJECT}/journal`, { text: 'Réglé le quota Antigravity.', author: 'Claude' });
-    const filtered = await apiJson(`/api/projects/${PROJECT}/state?q=genealogie`);
+    const filtered = await apiJson(`/api/projects/${PROJECT}/state?q=meteo`);
     assert.equal(filtered.status, 200);
     assert.equal(filtered.body.journalMatched, 1);
     assert.equal(filtered.body.journal.length, 1);
-    assert.match(filtered.body.journal[0].text, /généalogie/);
+    assert.match(filtered.body.journal[0].text, /météo/);
     const paged = await apiJson(`/api/projects/${PROJECT}/state?limit=2`);
     assert.equal(paged.body.journal.length, 2);
     assert.ok(paged.body.journalTotal >= 4);

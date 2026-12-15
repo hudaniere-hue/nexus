@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { validateSafePort } from './security.mjs';
+import { agyQuietEnv } from './quota.mjs';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -82,6 +83,8 @@ export async function probeTool(bin, args = ['--version'], timeoutMs = PROBE_TIM
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 128 * 1024,
+      // agy : sans sa vérification de mise à jour, qui ouvre une fenêtre console (voir agyQuietEnv, quota.mjs).
+      ...(bin === 'agy' ? { env: agyQuietEnv() } : {}),
     });
     const raw = (stdout || stderr || '').trim();
     const firstLine = raw.split(/\r?\n/).find((l) => l.trim().length > 0) || 'Disponible';
