@@ -119,8 +119,9 @@ function updateT3Health(t3State) {
     tag.textContent = 'Prêt';
   } else {
     const starting = t3State.garde?.etat === 'demarrage';
-    dot.className = `dot ${starting ? 'dot-warn' : 'dot-err'}`;
-    tag.textContent = starting ? 'Démarre' : t3State.garde?.etat === 'pause' ? 'En pause' : 'Arrêté';
+    const busy = t3State.garde?.etat === 'muet';
+    dot.className = `dot ${starting || busy ? 'dot-warn' : 'dot-err'}`;
+    tag.textContent = starting ? 'Démarre' : busy ? 'Occupé' : t3State.garde?.etat === 'pause' ? 'En pause' : 'Arrêté';
   }
 }
 

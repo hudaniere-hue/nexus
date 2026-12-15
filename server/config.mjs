@@ -61,10 +61,25 @@ export function getSuggestedProjects() {
   });
 }
 
-async function probeTool(bin, args = ['--version']) {
+const PROBE_TIMEOUT_MS = 12000;
+const ENV_CACHE_MS = 10 * 60 * 1000;
+const ENV_RETRY_CACHE_MS = 30 * 1000;
+let envCache = null;
+let envPending = null;
+let customProbeForTests = null;
+
+/** Tests seulement : remplace le lancement réel de `--version` (vide le cache si `reset` est vrai). */
+export function setProbeToolForTests(fn = null, { reset = !fn } = {}) {
+  customProbeForTests = fn;
+  if (reset) envCache = null;
+  envPending = null;
+}
+
+export async function probeTool(bin, args = ['--version'], timeoutMs = PROBE_TIMEOUT_MS) {
+  if (customProbeForTests) return customProbeForTests(bin, args, timeoutMs);
   try {
     const { stdout, stderr } = await execFileAsync(bin, args, {
-      timeout: 4000,
+      timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 128 * 1024,
     });
@@ -85,7 +100,12 @@ async function probeTool(bin, args = ['--version']) {
         version: fallback.split(/\r?\n/)[0].slice(0, 120),
       };
     }
-    return { available: false, version: 'Indisponible' };
+    const timedOut = Boolean(err?.killed || err?.code === 'ETIMEDOUT' || err?.signal === 'SIGTERM');
+    return {
+      available: false,
+      version: timedOut ? 'Délai dépassé' : 'Indisponible',
+      transient: timedOut,
+    };
   }
 }
 
@@ -93,27 +113,33 @@ async function probeTool(bin, args = ['--version']) {
  * Détecte les caractéristiques matérielles de la machine et la disponibilité des CLI locales.
  */
 export async function detectEnvironment({ force = false } = {}) {
-  // Cinq programmes lancés à chaque détection : le résultat est gardé 10 minutes (les outils installés
-  // ne changent pas d'une minute à l'autre). `force` : bouton « Revérifier » de la page.
-  if (!force && envCache && Date.now() - envCache.at < ENV_CACHE_MS) {
+  // Cinq programmes lancés à chaque détection : le résultat est gardé 10 minutes quand tout va bien,
+  // mais seulement 30 s si un outil installé (agy/claude) a dépassé le délai sous forte charge disque/mémoire.
+  const ttl = envCache?.transient ? ENV_RETRY_CACHE_MS : ENV_CACHE_MS;
+  if (!force && envCache && Date.now() - envCache.at < ttl) {
     return { ...envCache.value, freeMemGB: Number((os.freemem() / 1024 ** 3).toFixed(1)) };
   }
   if (!envPending) {
-    envPending = probeEnvironment().then((value) => {
-      envCache = { at: Date.now(), value };
+    const previous = envCache?.value?.tools || null;
+    envPending = probeEnvironment(previous).then(({ value, transient }) => {
+      envCache = { at: Date.now(), value, transient };
       return value;
     }).finally(() => { envPending = null; });
   }
   return envPending;
 }
 
-const ENV_CACHE_MS = 10 * 60 * 1000;
-let envCache = null;
-let envPending = null;
+function keepIfTransient(probed, prev) {
+  if (!probed.available && probed.transient && prev?.available) {
+    return { available: true, version: prev.version };
+  }
+  const { available, version } = probed;
+  return { available, version };
+}
 
-async function probeEnvironment() {
+async function probeEnvironment(previousTools = null) {
   const cpus = os.cpus();
-  const [agy, claude, ssh, git, nodeInfo, python] = await Promise.all([
+  const [agyRaw, claudeRaw, sshRaw, gitRaw, nodeInfo, pythonRaw] = await Promise.all([
     probeTool('agy', ['--version']),
     probeTool('claude', ['--version']),
     probeTool('ssh', ['-V']),
@@ -122,20 +148,25 @@ async function probeEnvironment() {
     probeTool('python', ['--version']),
   ]);
 
+  const transient = Boolean(agyRaw.transient || claudeRaw.transient || sshRaw.transient || gitRaw.transient || pythonRaw.transient);
+
   return {
-    host: os.hostname(),
-    platform: `${os.type()} ${os.release()} (${os.arch()})`,
-    cpu: cpus[0]?.model?.trim() || 'CPU inconnu',
-    cores: cpus.length,
-    totalMemGB: Number((os.totalmem() / 1024 ** 3).toFixed(1)),
-    freeMemGB: Number((os.freemem() / 1024 ** 3).toFixed(1)),
-    tools: {
-      agy,
-      claude,
-      ssh,
-      git,
-      node: nodeInfo,
-      python,
+    transient,
+    value: {
+      host: os.hostname(),
+      platform: `${os.type()} ${os.release()} (${os.arch()})`,
+      cpu: cpus[0]?.model?.trim() || 'CPU inconnu',
+      cores: cpus.length,
+      totalMemGB: Number((os.totalmem() / 1024 ** 3).toFixed(1)),
+      freeMemGB: Number((os.freemem() / 1024 ** 3).toFixed(1)),
+      tools: {
+        agy: keepIfTransient(agyRaw, previousTools?.agy),
+        claude: keepIfTransient(claudeRaw, previousTools?.claude),
+        ssh: keepIfTransient(sshRaw, previousTools?.ssh),
+        git: keepIfTransient(gitRaw, previousTools?.git),
+        node: nodeInfo,
+        python: keepIfTransient(pythonRaw, previousTools?.python),
+      },
     },
   };
 }

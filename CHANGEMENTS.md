@@ -1,5 +1,11 @@
 # Changements
 
+## 1.21.1 (15/12/2026) : stabilité de l’Atelier T3 et détection des outils sous forte charge
+
+- **Atelier T3 plus léger et plus stable** : NEXUS lit désormais la liste des fils directement dans la base de T3 en lecture seule (~1 ms), sans lancer plusieurs processus `t3.exe` toutes les 15 s ni saturer la base SQLite. Repli automatique sur la commande CLI si une future version de T3 change son format.
+- **Moins de fausses déconnexions** : la sonde de vie de T3 tolère un ralentissement passager (délai porté à 8 s, 2 échecs consécutifs avant alerte), la fermeture vérifie le processus plus vite (`tasklist`), et un simple ralentissement affiche « T3 occupé… » dans la barre au lieu de masquer ta conversation.
+- **Antigravity (`agy`) et Claude Code** : délai de détection porté à 12 s ; un dépassement de délai ponctuel (PC très chargé) ne les marque plus « Absent » pendant 10 minutes.
+
 ## 1.21.0 (14/12/2026) : bouton « Mettre à jour », mode d'emploi pour ton IA, nouveau logo
 
 - **Bouton « Mettre à jour »** : quand une version sort, un bandeau le dit en haut de la page, avec les nouveautés. Un clic (puis une confirmation) : NEXUS se met à jour et redémarre tout seul. Si la nouvelle version ne démarrait pas, il revient seul à l'ancienne. « Vérifier » en bas du menu pour regarder tout de suite. Pas pendant qu'une IA répond ou qu'une image se crée ; jamais si tu as modifié des fichiers de NEXUS toi-même. Cette fois-ci, la mise à jour se fait encore à la main (« mets NEXUS à jour » à ton IA) : le bouton sert à partir de la suivante.

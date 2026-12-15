@@ -16,17 +16,19 @@ import { EFFORT_ORDER, resolveModelChoice } from '../public/js/models.mjs';
 const VALID_PROVIDERS = new Set(['claudeAgent', 'antigravity']);
 const T3_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
 const MODEL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
-// Chaque liste lance t3.exe une fois par projet (environ 0,3 s) : gardée 12 s, et les projets sans fil relus toutes les 3 min.
-const CACHE_TTL_MS = 12000;
+// Lecture directe dans statev2.sqlite (en lecture seule, ~1 ms, aucun sous-processus ni session MCP créée).
+// Si un futur T3 change ce format, repli automatique sur `t3 thread list` (gardé 25 s, au plus 2 en parallèle).
+const CACHE_TTL_MS = 25000;
+const SQLITE_CACHE_TTL_MS = 4000;
 const EMPTY_TTL_MS = 3 * 60 * 1000;
-const PARALLEL = 4;
+const PARALLEL = 2;
 const RUNNING = new Set(['queued', 'pending', 'preparing', 'starting', 'running', 'working', 'streaming', 'waiting']);
 const FAILED = new Set(['failed', 'error']);
 
 let customRunnerForTests = null;
 let customPingForTests = null;
 let customProjectsForTests = null;
-let threadsCache = { at: 0, key: '', value: null };
+let threadsCache = { at: 0, key: '', ttl: CACHE_TTL_MS, value: null };
 let threadsPending = null;
 const emptyProjects = new Map(); // projet sans fil T3 -> date de la dernière lecture
 
@@ -38,7 +40,7 @@ export function setT3TestHooks({ runner = null, ping = null, projets = null } = 
 }
 
 export function invalidateT3Cache() {
-  threadsCache = { at: 0, key: '', value: null };
+  threadsCache = { at: 0, key: '', ttl: CACHE_TTL_MS, value: null };
   threadsPending = null;
   emptyProjects.clear();
 }
@@ -48,7 +50,9 @@ function badRequest(message, statusCode = 400) {
 }
 
 export function isT3Configured() {
-  return Boolean(customRunnerForTests || (t3Config().actif && t3Program()));
+  if (customRunnerForTests) return true;
+  const { actif, home } = t3Config();
+  return Boolean(actif && (t3Program() || (home && fs.existsSync(path.join(home, 'userdata', 'statev2.sqlite')))));
 }
 
 export function t3PageUrl() {
@@ -261,6 +265,78 @@ async function t3Projects() {
 }
 
 /**
+ * Lit tous les fils de T3 directement dans statev2.sqlite en LECTURE SEULE (~1 ms), sans lancer t3.exe ni créer
+ * de session MCP dans auth_sessions. Renvoie null si la base est absente ou si son schéma a changé (repli CLI).
+ */
+export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 'userdata', 'statev2.sqlite'), now = Date.now()) {
+  if (!dbPath || !fs.existsSync(dbPath)) return null;
+  let db;
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1000 });
+    const projs = db.prepare('SELECT project_id AS id, title AS titre, workspace_root AS dossier FROM projection_projects WHERE deleted_at IS NULL').all();
+    const tRows = db.prepare('SELECT thread_id, project_id, payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND archived_at IS NULL').all();
+    const rRows = db.prepare(`
+      SELECT r.thread_id, r.run_id, r.status
+      FROM orchestration_v2_projection_runs r
+      INNER JOIN (
+        SELECT thread_id, MAX(ordinal) AS max_ord
+        FROM orchestration_v2_projection_runs
+        GROUP BY thread_id
+      ) m ON r.thread_id = m.thread_id AND r.ordinal = m.max_ord
+    `).all();
+    let waitingSet = new Set();
+    try {
+      const reqs = db.prepare("SELECT DISTINCT thread_id FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL").all();
+      waitingSet = new Set(reqs.map((r) => String(r.thread_id || '')));
+    } catch { /* table facultative */ }
+
+    const projById = new Map(projs.map((p) => [String(p.id), { id: String(p.id), titre: String(p.titre || ''), dossier: String(p.dossier || '') }]));
+    const latestRun = new Map(rRows.map((r) => [String(r.thread_id), { runId: String(r.run_id || ''), status: String(r.status || 'idle') }]));
+
+    const items = [];
+    for (const row of tRows) {
+      const tp = JSON.parse(row.payload_json || '{}');
+      if (tp.deletedAt || tp.archivedAt) continue;
+      // Les sous-tâches déléguées ont un parentThreadId : comme `t3 thread list`, seuls les fils principaux comptent.
+      if (tp.lineage?.parentThreadId) continue;
+      const id = String(tp.id || row.thread_id || '');
+      const projectId = String(tp.projectId || row.project_id || '');
+      const pInfo = projById.get(projectId);
+      const run = latestRun.get(id);
+      const settled = tp.settledOverride !== null && tp.settledOverride !== undefined
+        ? Boolean(tp.settledOverride)
+        : Boolean(tp.settledAt);
+      const snoozedUntil = tp.snoozedUntil ? String(tp.snoozedUntil) : null;
+      const snoozedUntilMs = snoozedUntil ? new Date(snoozedUntil).getTime() : NaN;
+      const snoozed = Boolean(tp.snoozedAt) && (!snoozedUntil || (Number.isFinite(snoozedUntilMs) && snoozedUntilMs > now));
+      const waitingForInput = waitingSet.has(id) || Number(tp.pendingApprovalCount) > 0 || Number(tp.pendingUserInputCount) > 0;
+      items.push({
+        threadId: id,
+        projectId,
+        dossier: pInfo?.dossier || '',
+        title: String(tp.title || 'Sans titre'),
+        status: run?.status || 'idle',
+        latestRunId: run?.runId || '',
+        providerInstanceId: String(tp.providerInstanceId || tp.modelSelection?.instanceId || ''),
+        model: String(tp.modelSelection?.model || ''),
+        waitingForInput,
+        settled,
+        snoozed,
+        snoozedUntil: snoozed ? snoozedUntil : null,
+        createdAt: String(tp.createdAt || ''),
+        updatedAt: String(tp.updatedAt || tp.createdAt || ''),
+      });
+    }
+    return { projs: [...projById.values()], items };
+  } catch {
+    return null;
+  } finally {
+    try { db?.close(); } catch { /* déjà fermée */ }
+  }
+}
+
+/**
  * Projet NEXUS du fil ou du brouillon affiché dans T3 (dit par le pont du relais).
  * { connu, projetId, nom, titre } ; connu = false : T3 n'affiche aucun projet (réglages, accueil), ou on ne sait pas.
  */
@@ -270,8 +346,15 @@ export async function projetAffiche({ fil = '', projetT3 = '' } = {}, projects =
     const id = assertSafeT3Id(fil);
     const known = threadsCache.value?.fils.find((f) => f.id === id);
     if (known) return { connu: true, projetId: known.projetId, nom: known.projetNom, titre: known.titre };
-    const shown = JSON.parse(await runT3(['thread', 'show', id, '--messages', '1', '--json']));
-    t3Id = String(shown.thread?.projectId || '');
+    if (!customRunnerForTests) {
+      const sql = await readThreadsFromSqlite();
+      const hit = sql?.items.find((x) => x.threadId === id);
+      if (hit?.projectId) t3Id = hit.projectId;
+    }
+    if (!t3Id) {
+      const shown = JSON.parse(await runT3(['thread', 'show', id, '--messages', '1', '--json']));
+      t3Id = String(shown.thread?.projectId || '');
+    }
   }
   if (!t3Id) return { connu: false, projetId: '', nom: '', titre: '' };
   const found = (await t3Projects()).find((p) => p.id === t3Id);
@@ -316,6 +399,16 @@ function normalizeThread(f, projet) {
 
 export async function fils(projet) {
   assertLocalT3Project(projet);
+  if (!customRunnerForTests) {
+    const sql = await readThreadsFromSqlite();
+    if (sql) {
+      const root = normPath(projet.path);
+      return sql.items
+        .filter((item) => item.dossier && normPath(item.dossier) === root)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+        .map((f) => normalizeThread(f, projet));
+    }
+  }
   let raw;
   try {
     raw = await runT3(['thread', 'list', '--project', projet.path, '--json']);
@@ -338,7 +431,7 @@ export async function tousLesFils(projects = [], { force = false } = {}) {
   }
   const locals = (Array.isArray(projects) ? projects : []).filter((p) => (!p.nodeId || p.nodeId === 'local') && p.path);
   const key = locals.map((p) => `${p.id}:${p.path}`).join('|');
-  if (!force && threadsCache.value && threadsCache.key === key && Date.now() - threadsCache.at < CACHE_TTL_MS) {
+  if (!force && threadsCache.value && threadsCache.key === key && Date.now() - threadsCache.at < (threadsCache.ttl || CACHE_TTL_MS)) {
     return threadsCache.value;
   }
   // Plusieurs écrans demandent en même temps (accueil, veille) : une seule lecture pour tous.
@@ -352,8 +445,34 @@ export async function tousLesFils(projects = [], { force = false } = {}) {
 async function readAllThreads(locals, key, force) {
   if (!await serverReady()) {
     const offline = { disponible: false, fils: [], enAttente: 0, enCours: 0 };
-    threadsCache = { at: Date.now(), key, value: offline };
+    threadsCache = { at: Date.now(), key, ttl: SQLITE_CACHE_TTL_MS, value: offline };
     return offline;
+  }
+
+  // Voie rapide : lecture directe de statev2.sqlite en lecture seule (aucun t3.exe lancé, aucune écriture SQLite).
+  if (!customRunnerForTests) {
+    const sql = await readThreadsFromSqlite();
+    if (sql) {
+      const byRoot = new Map(locals.map((p) => [normPath(p.path), p]));
+      const merged = [];
+      const seen = new Set();
+      for (const item of sql.items) {
+        if (!item.threadId || seen.has(item.threadId)) continue;
+        const proj = item.dossier ? (byRoot.get(normPath(item.dossier)) || projetPourDossier(locals, item.dossier)) : null;
+        if (!proj) continue;
+        seen.add(item.threadId);
+        merged.push(normalizeThread(item, proj));
+      }
+      merged.sort((a, b) => Number(b.attend) - Number(a.attend) || Number(b.enCours) - Number(a.enCours) || String(b.maj).localeCompare(String(a.maj)));
+      const summary = {
+        disponible: true,
+        fils: merged,
+        enAttente: merged.filter((x) => x.attend).length,
+        enCours: merged.filter((x) => x.enCours).length,
+      };
+      threadsCache = { at: Date.now(), key, ttl: SQLITE_CACHE_TTL_MS, value: summary };
+      return summary;
+    }
   }
 
   const now = Date.now();
@@ -384,7 +503,7 @@ async function readAllThreads(locals, key, force) {
     enAttente: merged.filter((x) => x.attend).length,
     enCours: merged.filter((x) => x.enCours).length,
   };
-  threadsCache = { at: Date.now(), key, value: summary };
+  threadsCache = { at: Date.now(), key, ttl: CACHE_TTL_MS, value: summary };
   return summary;
 }
 

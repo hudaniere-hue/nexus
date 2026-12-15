@@ -105,8 +105,23 @@ describe('Garde-fou de T3', () => {
     assert.equal(await pidT3(), old);
     assert.equal(gardien.t3GardienEtat().relances, 0);
   });
-  it('T3 figé : fermé puis relancé', { timeout: 60000 }, async () => {
+  it('T3 figé : un seul retard est toléré, puis fermé et relancé après muetMax', { timeout: 60000 }, async () => {
     const old = await pidT3();
+    // 1. Retard isolé avec echecsAvantMuet = 2 : T3 reste « pret » au premier passage, puis reprend sans alerte.
+    await gardien.stopT3Guard();
+    await gardien.startT3Guard({ port: server.address().port, options: { ...options, muetMax: 4000, sondeTimeoutMs: 120, echecsAvantMuet: 2 } });
+    assert.equal(etat(), 'pret');
+    await mode('muet');
+    await wait(200);
+    assert.equal(etat(), 'pret', 'un seul échec de sonde ne déclare pas T3 muet');
+    await mode('ok');
+    await wait(150);
+    assert.equal(etat(), 'pret');
+    assert.equal(await pidT3(), old);
+
+    // 2. Vrai gel durable : passe à « muet », puis fermé et relancé.
+    await gardien.stopT3Guard();
+    await gardien.startT3Guard({ port: server.address().port, options });
     await mode('muet');
     assert.ok(await until(() => etat() === 'muet', 20000));
     assert.ok(await until(() => { try { process.kill(old, 0); return false; } catch { return true; } }, 30000));

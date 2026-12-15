@@ -16,7 +16,7 @@ import { HOST, ROOT_DIR, getDataPaths } from './config.mjs';
 import { createT3Relay } from './t3-relais.mjs';
 import { t3Config, t3Env, t3Program } from './t3-config.mjs';
 
-const DEFAULTS = { veilleMs: 10000, attenteMs: 1000, demarrageMax: 60000, muetMax: 60000, relancesMax: 5, fenetreMs: 10 * 60000, pauseMs: 10 * 60000 };
+const DEFAULTS = { veilleMs: 10000, attenteMs: 1000, sondeTimeoutMs: 8000, echecsAvantMuet: 2, demarrageMax: 60000, muetMax: 60000, relancesMax: 5, fenetreMs: 10 * 60000, pauseMs: 10 * 60000 };
 let opts = { ...DEFAULTS };
 let timer = null;
 let running = false;
@@ -24,7 +24,7 @@ let relay = null;
 let nexusPort = 0;
 let ticking = null;
 
-const fresh = () => ({ etat: 'arret', detail: '', depuis: new Date().toISOString(), pid: 0, lanceA: 0, muetDepuis: 0, relances: [], pauseJusqua: 0, relais: false });
+const fresh = () => ({ etat: 'arret', detail: '', depuis: new Date().toISOString(), pid: 0, lanceA: 0, muetDepuis: 0, echecsSonde: 0, relances: [], pauseJusqua: 0, relais: false });
 let state = fresh();
 
 function log(message) {
@@ -58,9 +58,9 @@ export function t3GardienEtat() {
 }
 
 /** T3 répond-il ? 'pret' (200), 'demarrage' (503 pendant ses premières secondes) ou '' (rien). */
-export async function sonderT3(port = t3Config().port) {
+export async function sonderT3(port = t3Config().port, timeoutMs = opts.sondeTimeoutMs || DEFAULTS.sondeTimeoutMs) {
   try {
-    const r = await fetch(`http://${HOST}:${port}/`, { signal: AbortSignal.timeout(3000), headers: { accept: 'text/html' } });
+    const r = await fetch(`http://${HOST}:${port}/`, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'text/html' } });
     await r.arrayBuffer().catch(() => null);
     return r.status === 200 ? 'pret' : r.status === 503 ? 'demarrage' : '';
   } catch {
@@ -80,13 +80,27 @@ function knownPid() {
   return 0;
 }
 
-/** Ce PID est-il bien notre T3 ? Windows réutilise les PID : on compare le chemin du programme avant de fermer. */
+/**
+ * Ce PID est-il bien notre T3 ? Windows réutilise les PID : on vérifie d'abord le nom de l'exécutable avec
+ * `tasklist` (~80 ms, sans charger PowerShell ni WMI qui peuvent dépasser 10 s sous fort swap mémoire).
+ */
 function isOurT3(pid) {
   const bin = t3Program()?.bin || '';
   if (!bin || process.platform !== 'win32') return Promise.resolve(pid === state.pid);
+  const expectedExe = path.basename(bin).toLowerCase();
   return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").ExecutablePath`], { windowsHide: true, timeout: 10000 }, (err, out) => {
-      resolve(!err && path.resolve(String(out).trim() || '.').toLowerCase() === path.resolve(bin).toLowerCase());
+    execFile('tasklist', ['/FI', `PID eq ${Number(pid)}`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000 }, (err, out) => {
+      if (!err && out) {
+        const m = String(out).trim().match(/^"([^"]+)"/);
+        if (m) {
+          resolve(m[1].toLowerCase() === expectedExe);
+          return;
+        }
+      }
+      // Secours si tasklist échoue : PowerShell + CIM avec un délai généreux.
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").ExecutablePath`], { windowsHide: true, timeout: 20000 }, (err2, out2) => {
+        resolve(!err2 && path.resolve(String(out2).trim() || '.').toLowerCase() === path.resolve(bin).toLowerCase());
+      });
     });
   });
 }
@@ -149,6 +163,7 @@ function launch() {
     state.pid = child.pid || 0;
     state.lanceA = now;
     state.muetDepuis = 0;
+    state.echecsSonde = 0;
     state.relances.push(now);
     setEtat('demarrage');
     log(`T3 lancé (PID ${state.pid}, port ${port}).`);
@@ -188,6 +203,7 @@ async function tick() {
     state.pid = knownPid();
     state.lanceA = 0;
     state.muetDepuis = 0;
+    state.echecsSonde = 0;
     state.pauseJusqua = 0;
     setEtat('pret');
     return;
@@ -198,6 +214,9 @@ async function tick() {
     // Il existe mais ne répond pas (encore) : on lui laisse le temps de démarrer, ou de se débloquer.
     if (state.lanceA && now - state.lanceA < opts.demarrageMax) { setEtat('demarrage'); return; }
     if (!state.muetDepuis) state.muetDepuis = now;
+    state.echecsSonde += 1;
+    // Un seul retard ponctuel (swap, checkpoint Git) garde l'état « pret » et revérifie vite, sans alarmer la page.
+    if (answer !== 'demarrage' && state.etat === 'pret' && state.echecsSonde < (opts.echecsAvantMuet || 1)) return;
     if (now - state.muetDepuis < opts.muetMax) { setEtat(answer === 'demarrage' ? 'demarrage' : 'muet'); return; }
     if (!pid) { setEtat('arret', `le port ${t3Config().port} est pris par un autre programme`); return; }
     log(`T3 muet depuis ${Math.round((now - state.muetDepuis) / 1000)} s (PID ${pid}) : fermeture.`);
@@ -207,6 +226,7 @@ async function tick() {
   }
   state.pid = 0;
   state.muetDepuis = 0;
+  state.echecsSonde = 0;
   launch();
 }
 
@@ -219,7 +239,8 @@ function runTick() {
 function schedule() {
   clearTimeout(timer); // une seule échéance en cours, même après « Relancer »
   if (!running) return;
-  timer = setTimeout(async () => { await runTick(); schedule(); }, state.etat === 'pret' ? opts.veilleMs : opts.attenteMs);
+  const fast = state.etat !== 'pret' || state.echecsSonde > 0;
+  timer = setTimeout(async () => { await runTick(); schedule(); }, fast ? opts.attenteMs : opts.veilleMs);
   timer.unref?.();
 }
 
@@ -231,6 +252,13 @@ export async function startT3Guard({ port, options = {} }) {
     return false;
   }
   opts = { ...DEFAULTS, ...options };
+  // Si muetMax est raccourci (ex. tests à 400 ms), une sonde de 8 s le dépasserait dès le premier essai.
+  if (options.sondeTimeoutMs === undefined && opts.muetMax < opts.sondeTimeoutMs * 2) {
+    opts.sondeTimeoutMs = Math.max(100, Math.floor(opts.muetMax / 3));
+  }
+  if (options.echecsAvantMuet === undefined && opts.muetMax < 3000) {
+    opts.echecsAvantMuet = 1;
+  }
   nexusPort = port;
   running = true;
   await runTick();
@@ -262,6 +290,7 @@ export async function relancerT3() {
   state.pid = 0;
   state.lanceA = 0;
   state.muetDepuis = 0;
+  state.echecsSonde = 0;
   await runTick();
   clearTimeout(timer);
   schedule();

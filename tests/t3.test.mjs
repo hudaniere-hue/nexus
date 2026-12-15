@@ -338,3 +338,83 @@ describe('Outil nexus.mjs : commande « ici » et contrôle de confidentialité'
     assert.match(stJournal.body.journal[0].title, /Antigravity/);
   });
 });
+
+describe('Résilience sous forte charge (SQLite direct & détection des outils)', () => {
+  it('lit les fils directement dans statev2.sqlite sans lancer t3.exe, en ignorant les sous-tâches déléguées', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const dbPath = path.join(t3HomeDir, 'userdata', 'statev2.sqlite');
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_root TEXT, deleted_at TEXT);
+      CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT);
+      CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, run_id TEXT, status TEXT, ordinal INTEGER);
+      CREATE TABLE orchestration_v2_projection_runtime_requests (thread_id TEXT, status TEXT, resolved_at TEXT);
+    `);
+    db.prepare('INSERT INTO projection_projects VALUES (?, ?, ?, NULL)').run('p-local', 'Projet Local', projDir);
+    db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)').run(
+      'thr-sql-1',
+      'p-local',
+      JSON.stringify({
+        id: 'thr-sql-1',
+        projectId: 'p-local',
+        title: 'Fil lu par SQLite',
+        providerInstanceId: 'antigravity',
+        modelSelection: { instanceId: 'antigravity', model: 'gemini-4-carbon' },
+        createdAt: '2026-12-14T22:00:00.000Z',
+        updatedAt: '2026-12-14T23:00:00.000Z',
+      }),
+    );
+    db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)').run(
+      'thr-child-ignored',
+      'p-local',
+      JSON.stringify({
+        id: 'thr-child-ignored',
+        projectId: 'p-local',
+        title: 'Sous-tâche déléguée',
+        lineage: { parentThreadId: 'thr-sql-1' },
+        updatedAt: '2026-12-14T23:01:00.000Z',
+      }),
+    );
+    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)').run('thr-sql-1', 'run-1', 'completed', 1);
+    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?)').run('thr-sql-1', 'run-2', 'running', 2);
+    db.prepare('INSERT INTO orchestration_v2_projection_runtime_requests VALUES (?, ?, NULL)').run('thr-sql-1', 'pending');
+    db.close();
+
+    // En désactivant le runner de test, t3.mjs lit statev2.sqlite sans aucun appel CLI.
+    t3Mod.setT3TestHooks({ runner: null, ping: async () => true });
+    const r = await apiJson('/api/t3/fils?force=1');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.disponible, true);
+    assert.deepEqual(r.body.fils.map((f) => f.id), ['thr-sql-1']);
+    assert.equal(r.body.fils[0].runId, 'run-2');
+    assert.equal(r.body.fils[0].attend, true, 'une demande d’accord en attente remonte waitingForInput');
+    assert.equal(r.body.fils[0].enCours, false, 'attend prend le pas sur enCours');
+
+    const aff = await apiJson('/api/t3/affiche?fil=thr-sql-1');
+    assert.equal(aff.status, 200);
+    assert.equal(aff.body.projetId, PROJ_LOCAL);
+  });
+
+  it('detectEnvironment garde un outil déjà vu « Prêt » lors d’un timeout ponctuel (swap)', async () => {
+    const { detectEnvironment, setProbeToolForTests } = await import('../server/config.mjs');
+    try {
+      setProbeToolForTests(async (bin) => ({ available: true, version: `${bin}-1.0` }));
+      const first = await detectEnvironment({ force: true });
+      assert.equal(first.tools.agy.available, true);
+      assert.equal(first.tools.claude.available, true);
+
+      // Simulation d'un pic de swap : agy et claude dépassent le délai (transient: true).
+      setProbeToolForTests(async (bin) => (
+        bin === 'agy' || bin === 'claude'
+          ? { available: false, version: 'Délai dépassé', transient: true }
+          : { available: true, version: `${bin}-1.0` }
+      ));
+      const second = await detectEnvironment({ force: true });
+      assert.equal(second.tools.agy.available, true, 'agy reste Prêt malgré le timeout passager');
+      assert.equal(second.tools.claude.available, true, 'claude reste Prêt malgré le timeout passager');
+      assert.equal(second.tools.agy.version, 'agy-1.0');
+    } finally {
+      setProbeToolForTests(null);
+    }
+  });
+});

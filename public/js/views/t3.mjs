@@ -425,6 +425,13 @@ function appliquerEtat(state) {
     if (!cadre.chemin.startsWith('/pair')) { setStatus('ok', 'T3 prêt'); showOffline(false); }
     return true;
   }
+  // T3 ralentit un instant (swap, gros dépôt Git) mais le cadre est déjà ouvert et le relais tourne :
+  // on prévient dans la pastille du haut sans plaquer le voile bloquant par-dessus ta conversation.
+  if (state.configure && g.etat === 'muet' && state.relaisOk && (cadre.vivant || Boolean($('t3-cadre')?.getAttribute('src')))) {
+    setStatus('wait', 'T3 occupé…');
+    showOffline(false);
+    return true;
+  }
   const texts = {
     demarrage: ['wait', 'T3 démarre…', 'T3 Code démarre…', 'Encore quelques secondes : la page s’ouvrira toute seule.'],
     muet: ['wait', 'T3 ne répond pas', 'T3 Code ne répond pas', 'NEXUS attend une minute, puis le relance tout seul.'],
