@@ -43,6 +43,6 @@ Les données sont dans `data/`. Le bouton de mise à jour ne suit que la branche
 
 ## Dépannage
 
-Si la page ne s’ouvre pas, consulte le journal du menu NEXUS et vérifie si un autre programme utilise le port 4242. Pour accéder à un dossier protégé, autorise uniquement les fichiers nécessaires. Si un assistant manque dans l’application, vérifie son chemin et rouvre NEXUS. Les réglages de confidentialité des dossiers se font dans Réglages Système. N’accorde pas un accès complet au disque pour contourner une erreur.
+Si la page ne s’ouvre pas, consulte le journal du menu NEXUS et vérifie si un autre programme utilise le port 4242. Si ce port est pris, quitte NEXUS puis lance `open /Applications/NEXUS.app --args --port 4250` depuis Terminal. Ne lance jamais deux serveurs sur le même dossier de données. Pour accéder à un dossier protégé, autorise uniquement les fichiers nécessaires. Si un assistant manque dans l’application, vérifie son chemin et rouvre NEXUS. Les réglages de confidentialité des dossiers se font dans Réglages Système. N’accorde pas un accès complet au disque pour contourner une erreur.
 
 Pour désinstaller, désactive l’ouverture à la connexion, termine les tâches puis quitte NEXUS. Retire l’application ou la copie des sources après sauvegarde. Conserve tes données et celles de T3 sauf demande explicite de suppression.

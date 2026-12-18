@@ -61,6 +61,17 @@ async function apiJson(route, options = {}) {
 }
 
 describe('NEXUS API & Sécurité', () => {
+  it('Mac · la fenêtre de choix exige du JSON puis une origine locale explicite', async () => {
+    const route = '/api/mac/choisir-dossier';
+    const raw = await fetch(baseUrl + route, {method: 'POST'});
+    assert.equal(raw.status, 415);
+    const unknown = await apiJson(route, {method: 'POST'});
+    assert.equal(unknown.status, 403);
+    assert.match(unknown.body.error, /page locale/);
+    const remote = await apiJson(route, {method: 'POST', headers: {Origin: 'https://example.invalid', 'Content-Type':'application/json'}});
+    assert.equal(remote.status, 403);
+  });
+
   it('GET /api/health et /api/state renvoient les données initiales attendues', async () => {
     const health = await apiJson('/api/health');
     assert.equal(health.status, 200);

@@ -33,7 +33,7 @@ jobs:
       - name: Application autonome et image disque
         run: bash installation/mac/construire.sh
       - name: Essai depuis l’image montée en lecture seule
-        timeout-minutes: 3
+        timeout-minutes: 4
         run: bash installation/mac/verifier-dmg.sh
       - name: Presse-papiers du Mac éphémère
         if: ${{ !cancelled() }}

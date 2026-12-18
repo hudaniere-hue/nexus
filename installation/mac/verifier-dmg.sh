@@ -44,3 +44,4 @@ test -f "$NEXUS_DATA_DIR/projects.json"
 echo "Démarrage et stockage externe vérifiés depuis le DMG."
 cd ..
 bash installation/mac/essai-web.sh
+bash installation/mac/essai-application.sh "$app"

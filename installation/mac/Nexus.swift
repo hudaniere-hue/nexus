@@ -13,7 +13,15 @@ final class Nexus: NSObject, NSApplicationDelegate {
     private var server: Process?
     private var install: Process?
     private var isClosing = false
-    private let port = 4242
+    private let port: Int = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--port") else { return 4242 }
+        guard i + 1 < args.count, let n = Int(args[i + 1]), (1024...65535).contains(n) else {
+            fputs("Port invalide. Utilise --port 4250.\n", stderr)
+            exit(2)
+        }
+        return n
+    }()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         item.button?.title = "NEXUS"
@@ -52,14 +60,16 @@ final class Nexus: NSObject, NSApplicationDelegate {
     }
 
     private func start() throws {
-        let task = try process(["installation/lancer-mac.mjs"])
+        var args = ["installation/lancer-mac.mjs"]
+        if CommandLine.arguments.contains("--sans-navigateur") { args.append("--sans-navigateur") }
+        let task = try process(args)
         server = task
         task.terminationHandler = { [weak self] task in
             DispatchQueue.main.async {
                 guard let self, !self.isClosing, self.server === task else { return }
                 self.server = nil
                 if task.terminationStatus == 0 { NSApp.terminate(nil) }
-                else { self.failure("Le serveur n’a pas pu démarrer ou s’est arrêté. Vérifie le port 4242 et le journal de lancement.") }
+                else { self.failure("Le serveur n’a pas pu démarrer ou s’est arrêté. Vérifie le port \(self.port) et le journal de lancement.") }
             }
         }
         try task.run()
