@@ -9,7 +9,7 @@ Elle doit annoncer la provenance et le volume de chaque téléchargement, demand
 ## Avec l’application
 
 1. Vérifie l’empreinte de l’image disque et sa provenance. Depuis le dossier qui contient le DMG et SHA256SUMS, lance `shasum -a 256 -c SHA256SUMS`. En cas de différence, arrête-toi.
-2. Ouvre l’image disque et glisse **NEXUS** dans **Applications**. Éjecte l’image puis ouvre l’application. La signature de développement est locale, sans certificat Developer ID ni notarisation. Si macOS bloque le lancement, ne désactive pas ses protections. Utilise les sources si nécessaire.
+2. Ouvre l’image disque et glisse **NEXUS** dans **Applications**. Éjecte l’image puis ouvre l’application. La signature de développement est locale, sans certificat Developer ID ni notarisation. Si macOS bloque le lancement, ne désactive pas ses protections. Consulte les [conseils de sécurité Apple](https://support.apple.com/fr-fr/102445). Utilise les sources si nécessaire.
 3. Le menu **NEXUS** apparaît en haut de l’écran. La page s’ouvre dans le navigateur. Le menu permet de rouvrir la page, d’afficher les journaux ou les données et de demander l’ouverture à la connexion. Cette dernière option dépend de l’autorisation du système.
 4. Vérifie que le menu Projets s’ouvre et que tu peux enregistrer et relire une note. Pour arrêter le serveur, termine les demandes en cours puis choisis **Quitter NEXUS**. T3 reste indépendant.
 

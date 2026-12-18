@@ -12,6 +12,11 @@ const exec = promisify(execFile);
 const digest = 'a9cb55a39c98e7d135e966edccc222a08c7ddba23c950e6730a3e045efd714b1';
 export const archive = 'https://github.com/pingdotgg/t3code/releases/download/v0.1.16/t3-0.1.16-darwin-arm64.tar.gz';
 
+export function matchesMacT3Version(message) {
+  const plain = String(message).replace(/\x1b\[[0-9;]*m/g, '');
+  return /(?:^|\s)v?0\.1\.16(?=$|[\s,)])/m.test(plain);
+}
+
 export async function verifyArchive(file) {
   const hash = createHash('sha256');
   for await (const block of createReadStream(file)) hash.update(block);
@@ -43,11 +48,15 @@ export async function installMacT3() {
     if (bins.length !== 1) throw Error('Structure de l’archive T3 inattendue.');
     const bin = path.join(bins[0].parentPath, bins[0].name);
     await fs.chmod(bin, 0o755);
-    const { stdout } = await exec(bin, ['--version'], {
+    const { stdout, stderr } = await exec(bin, ['--version'], {
       env: { ...process.env, T3CODE_HOME: home, T3CODE_TELEMETRY_ENABLED: 'false', DO_NOT_TRACK: '1' },
       timeout: 30000,
     });
-    if (!/\b0\.1\.16\b/.test(stdout)) throw Error('Version T3 inattendue.');
+    const version = (stdout + '\n' + stderr).trim();
+    if (!matchesMacT3Version(version)) {
+      if (process.env.GITHUB_ACTIONS === 'true') console.error('Réponse à --version :', JSON.stringify(version.slice(0, 120)));
+      throw Error('Version T3 inattendue.');
+    }
     await fs.rename(bin, target);
     const { getSettings, saveSettings } = await import('../server/store.mjs');
     const before = (await getSettings()).t3 || {};

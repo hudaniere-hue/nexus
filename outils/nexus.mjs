@@ -172,7 +172,7 @@ async function main() {
 
   /** Normalise un chemin pour comparer dossier courant et chemin projet (insensible à la casse sous Windows). */
   const normPath = (p) => {
-    let resolved = path.resolve(String(p || '')).replace(/[\\/]+$/, '');
+    const resolved = path.resolve(String(p || '')).replace(/[\\/]+$/, '');
     if (process.platform === 'darwin' && resolved) {
       // /var et /private/var, accents composés et décomposés des volumes Mac.
       try { return fs.realpathSync.native(resolved); } catch { /* dossier indisponible */ }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { parseLaunch, inspectPort, macPath } from '../installation/lancer-mac.mjs';
-import { verifyArchive } from '../installation/t3-mac.mjs';
+import { matchesMacT3Version, verifyArchive } from '../installation/t3-mac.mjs';
 import { macOllama, copyMacFiles, openFolder } from '../server/bureau.mjs';
 import { findComfyPython } from '../server/images.mjs';
 
@@ -97,4 +97,9 @@ test('Mac · coffre Obsidian, notes visibles et réglages exclus de la lecture e
   for (const name of names.slice(1)) await assert.rejects(readProjectDoc(project, name));
   const snapshot = await createSnapshot(project);
   assert.equal(snapshot.fileCount, 1);
+});
+
+test('Mac · T3 doit annoncer la version stable attendue, avec ou sans préfixe v', () => {
+  for (const version of ['0.1.16', 't3 v0.1.16\n', 'T3 Code 0.1.16 (arm64)']) assert.ok(matchesMacT3Version(version));
+  for (const other of ['0.1.160', '0.1.16-nightly', 'v0.1.17', '10.1.16', '']) assert.equal(matchesMacT3Version(other), false);
 });

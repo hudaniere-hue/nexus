@@ -21,9 +21,10 @@ LLAMA_CPU = ('https://github.com/abetlen/llama-cpp-python/releases/download/v0.3
              '#sha256=1843b30d90e35296dbd9bd0b2b753b42f0fafa6aec6d2b1c0fff352f801bc89b')
 MAC_ARM = sys.platform == 'darwin' and platform.machine() == 'arm64'
 if MAC_ARM:
-    LLAMA_CPU = ('https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.19/'
-                 'llama_cpp_python-0.3.19-cp312-cp312-macosx_11_0_arm64.whl'
-                 '#sha256=c997d898bee28999c0f885f9a8eae31c3a2e28cd98c94873cf47e92468463c2a')
+    # La roue macOS officielle utilise Metal. Le secours de Dot doit rester sur CPU.
+    LLAMA_CPU = ('https://files.pythonhosted.org/packages/d7/0f/b26ceec20294f5d592ac137ccc2f10e91fa1f35bb8555906b5718a625ac1/'
+                 'llama_cpp_python-0.3.19.tar.gz'
+                 '#sha256=6816e4a0a74ae9a356e7a0546e13147543f01f695c86a28d940e4b86519acf13')
 HASHES = {
     'LICENSE': '5de36594c10839788a8c589443a8ef9d8b8d17c65a1b5807206ae037fc36c6bd',
     'README.md': '60706b0c6aa38e0d1e73a7b21f98e50cad82ee1eaea636fd1f3a49617bccdb0d',
@@ -51,8 +52,14 @@ def environment(root, cpu, create):
     python = [str(exe), '-I', '-B', '-X', 'utf8']
     if create:
         requirements = [LLAMA_CPU] if cpu else ['faster-whisper==1.2.1', 'piper-tts==1.9.2']
+        flags = ['--only-binary=:all:']
+        env = os.environ.copy()
+        if cpu and MAC_ARM:
+            flags += ['--no-binary=llama-cpp-python', '--no-cache-dir']
+            env.update(CMAKE_ARGS='-DGGML_METAL=OFF -DGGML_METAL_EMBED_LIBRARY=OFF -DGGML_BLAS=ON',
+                       CMAKE_BUILD_PARALLEL_LEVEL='3')
         subprocess.run(python + ['-m', 'pip', '--disable-pip-version-check', 'install',
-                                  '--only-binary=:all:', *requirements], check=True)
+                                  *flags, *requirements], check=True, env=env)
     subprocess.run(python + ['-m', 'pip', '--disable-pip-version-check', 'check'], check=True)
     check = ('import llama_cpp as ll; assert not ll.llama_supports_gpu_offload()' if cpu else
              'from faster_whisper import WhisperModel; from piper_tts import PiperVoice, SynthesisConfig')

@@ -42,3 +42,5 @@ done
 test -f "$NEXUS_DATA_DIR/projects.json"
 "$node" -e 'const p=require(process.env.NEXUS_DATA_DIR+"/projects.json"); if(p.length) throw Error("Projet préinstallé inattendu")'
 echo "Démarrage et stockage externe vérifiés depuis le DMG."
+cd ..
+bash installation/mac/essai-web.sh

@@ -253,12 +253,12 @@ Installe seulement la fonction voulue après avoir vérifié l’espace disponib
 python3.12 -I -B -X utf8 outils/dot-modeles.py --installer
 python3.12 -I -B -X utf8 outils/dot-modeles.py --verifier
 
-# Modèle de texte CPU facultatif, indépendant de la voix
+# Modèle CPU facultatif, nécessite les outils de compilation Xcode
 python3.12 -I -B -X utf8 outils/dot-modeles.py --cpu --installer
 python3.12 -I -B -X utf8 outils/dot-modeles.py --cpu --verifier
 ```
 
-Si le moteur CPU annonce une accélération GPU, le contrôle refuse le paquet. Les essais réels du microphone et des voix restent à effectuer sur le Mac du volontaire. Autorise le micro uniquement pour la page locale. Les mentions d’Outlook classique et du compagnon Windows ci-dessous concernent Windows.
+Le moteur CPU est compilé depuis les sources vérifiées de llama-cpp-python, avec Metal désactivé. Prévois aussi les outils de compilation Apple et de la place pour les fichiers temporaires. Si le moteur CPU annonce une accélération GPU, le contrôle refuse le paquet. Les essais réels du microphone et des voix restent à effectuer sur le Mac du volontaire. Autorise le micro uniquement pour la page locale. Les mentions d’Outlook classique et du compagnon Windows ci-dessous concernent Windows.
 
 ### Windows et références communes
 

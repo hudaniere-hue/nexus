@@ -127,7 +127,7 @@ export function parseTailscaleStatus(raw, existingNodes = []) {
   };
 }
 
-async function runTailscaleStatusCli() {
+export async function runTailscaleStatusCli() {
   const candidates = ['tailscale'];
   if (process.platform === 'darwin') candidates.push('/Applications/Tailscale.app/Contents/MacOS/Tailscale');
   for (const winPath of WINDOWS_TAILSCALE_PATHS) {

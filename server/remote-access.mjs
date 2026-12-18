@@ -1,10 +1,7 @@
-import { execFile } from 'node:child_process';
+import { runTailscaleStatusCli } from './tailscale.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { getDataPaths } from './config.mjs';
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Accès à NEXUS depuis tes autres appareils, par Tailscale (une seule interface pour tous).
@@ -45,8 +42,7 @@ export async function loadRemoteAccess() {
   }
   if (!cfg || cfg.tailscale !== true) return null;
   try {
-    const { stdout } = await execFileAsync('tailscale', ['status', '--json'], { timeout: 8000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
-    return parseTailscaleStatus(JSON.parse(stdout));
+    return parseTailscaleStatus(await runTailscaleStatusCli());
   } catch {
     return null;
   }

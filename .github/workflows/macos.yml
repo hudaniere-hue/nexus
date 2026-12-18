@@ -10,7 +10,7 @@ concurrency:
 jobs:
   mac:
     runs-on: macos-26
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -43,15 +43,23 @@ jobs:
       - name: Suite complète sur données fictives
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 --test-reporter=spec tests/
-      - name: Dépendances facultatives de Dot sans les poids des modèles
+      - name: Bibliothèques vocales de Dot sans les poids des modèles
         if: ${{ !cancelled() }}
         run: |
           python -I -B - <<'PY'
           from pathlib import Path
           import os, runpy
           deps = runpy.run_path('outils/dot-modeles.py')
-          for cpu in (True, False):
-              deps['environment'](Path(os.environ['RUNNER_TEMP']) / ('cpu' if cpu else 'voix'), cpu, True)
+          deps['environment'](Path(os.environ['RUNNER_TEMP']) / 'voix', False, True)
+          PY
+      - name: Secours CPU de Dot sans accélération graphique
+        if: ${{ !cancelled() }}
+        run: |
+          python -I -B - <<'PY'
+          from pathlib import Path
+          import os, runpy
+          deps = runpy.run_path('outils/dot-modeles.py')
+          deps['environment'](Path(os.environ['RUNNER_TEMP']) / 'cpu', True, True)
           PY
       - name: Conserver le DMG validé
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
