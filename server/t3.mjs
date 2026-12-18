@@ -622,3 +622,24 @@ export async function discuter(projet, inputOrText, legacyModel) {
   const id = assertSafeT3Id(r.threadId || r.id);
   return { id, page: lien(id), provider, modele: modelArg };
 }
+
+// Une seule demande Dot validée sur le PC. Pas de génération de titre, ni réponse
+// à une permission T3. Les paramètres du moteur ne proviennent jamais du texte d'une IA.
+export async function transmettreDot(projet, {provider, model, threadId, prompt, guard}) {
+  assertLocalT3Project(projet);
+  assertEditable(projet);
+  if (!['claudeAgent', 'antigravity', 'codex'].includes(provider) || !assertSafeModel(model)
+    || !prompt?.trim() || prompt.length > 20000 || typeof guard !== 'function') {
+    throw badRequest('Demande de coordination invalide.');
+  }
+  const args = threadId
+    ? ['thread', 'send', assertSafeT3Id(threadId), '-', '--json']
+    : ['thread', 'start', projet.path, '-', '--title', 'Dot · ' + projet.name.slice(0, 60), '--provider', provider, '--model', model, '--json'];
+  guard();
+  try {
+    const result = JSON.parse(await runT3(args, { input: prompt, timeoutMs: 30000 }));
+    const id = assertSafeT3Id(result.threadId || result.thread?.id || result.id || threadId);
+    if (threadId && id !== threadId) throw badRequest('Réponse T3 inattendue.');
+    return { id, page: lien(id) };
+  } finally { invalidateT3Cache(); }
+}

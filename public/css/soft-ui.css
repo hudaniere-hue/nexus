@@ -231,7 +231,16 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 .home-quiet-bar .dot { flex-shrink: 0; }
 .home-now > .home-quiet-bar, .home-now > .home-t3-strip { padding: 1.1rem 1.25rem; }
 .home-quota { display: flex; flex-direction: column; justify-content: space-between; }
-.home-quota[hidden] { display: none; }
+.home-quotas { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.home-quotas[hidden] { display: none; }
+.home-quota .card-header, .q-card .card-header { flex-wrap: wrap; }
+.q-quotas { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); }
+@media (min-width: 1081px) {
+  .home-bento.deux-quotas { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 1360px) {
+  .home-bento.deux-quotas { grid-template-columns: minmax(0, 1fr) minmax(510px, 48%); }
+}
 .icon-well { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--surface); box-shadow: var(--down); color: var(--cyan); }
 .icon-well.amber { color: var(--amber); }
 .icon-well.violet { color: var(--violet); }

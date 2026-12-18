@@ -9,3 +9,13 @@ __pycache__/
 *.tmp
 *.orig
 .env*
+/compagnons/windows/bin/
+/compagnons/windows/obj/
+/compagnons/iphone/Build/
+/compagnons/iphone/DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.p12
+*.mobileprovision
+.DS_Store

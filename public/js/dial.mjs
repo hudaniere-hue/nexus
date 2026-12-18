@@ -1,6 +1,29 @@
-/** Jauge à graduations du quota de Gemini (accueil). Rien n'est inventé : sans quota lu, elle n'est pas affichée. */
+/** Jauges partagées entre le bandeau, l'Atelier T3 et l'accueil. */
 import { escapeHtml } from './markdown.mjs';
 import { formatClock } from './format.mjs';
+
+export const QUOTA_LOW_PCT = 15;
+
+export function gaugeHtml(label, limit, provider = 'Gemini') {
+  if (!limit) return '';
+  const pct = Math.max(0, Math.min(100, Number(limit.remainingPct) || 0));
+  const cls = pct < QUOTA_LOW_PCT ? 'low' : pct < 40 ? 'mid' : 'ok';
+  const reset = limit.resetAt ? ` — remise à zéro vers ${formatClock(limit.resetAt)}` : '';
+  return `<span class="gauge ${cls}" title="Quota ${provider}, ${label} : il reste ${pct} %${reset}"><span class="gauge-label">${label}</span><span class="gauge-bar"><span style="width:${pct}%"></span></span><span class="gauge-pct">${pct} %</span></span>`;
+}
+
+export function t3QuotasHtml(agy, codex) {
+  function group(name, quota) {
+    const gauges = quota?.known
+      ? gaugeHtml('5 h', quota.fiveHour, name) + gaugeHtml('7 j', quota.weekly, name)
+      : '';
+    const status = quota?.exhaustedUntil
+      ? `<span class="strip-danger" title="Remise à zéro vers ${formatClock(quota.exhaustedUntil)}">Épuisé</span>`
+      : gauges || '<span title="Quota indisponible" aria-label="Quota indisponible">—</span>';
+    return `<span class="t3-quota"><strong>${name}</strong>${status}</span>`;
+  }
+  return group('Gemini', agy) + group('Codex', codex);
+}
 
 const TRAITS = 44;
 const point = (deg, r) => [110 + r * Math.cos((deg * Math.PI) / 180), 104 + r * Math.sin((deg * Math.PI) / 180)].map((n) => n.toFixed(1));
@@ -12,8 +35,7 @@ function trait(i, r1, r2, cls, largeur) {
   return `<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${largeur}" stroke-linecap="round"/>`;
 }
 
-/** Contenu de la carte « Quota Gemini », ou '' si le quota n'est pas connu. */
-export function dialHtml(quota, periode = '5h') {
+export function dialHtml(quota, periode = '5h', provider = 'Gemini') {
   if (!quota?.known) return '';
   const p = (periode === '7j' && quota.weekly) || !quota.fiveHour ? '7j' : '5h';
   const limite = p === '7j' ? quota.weekly : quota.fiveHour;
@@ -26,13 +48,13 @@ export function dialHtml(quota, periode = '5h') {
   const [cx, cy] = point(185 + (actif / TRAITS) * 170, 94);
   const bouton = (v, texte, l) => (l ? `<button type="button" data-dial="${v}" aria-pressed="${v === p}">${texte}</button>` : '');
   const reset = epuise || limite.resetAt;
-  let quand = '';
-  if (reset) quand = p === '7j' ? new Date(reset).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : formatClock(reset);
+  const quand = reset ? formatClock(reset) : '';
+  const name = escapeHtml(provider);
   return `
-    <div class="card-header" style="margin-bottom:0.4rem"><h2 class="card-title">Quota Gemini</h2>
-      <div class="theme-switch" role="group" aria-label="Période du quota">${bouton('5h', '5 h', quota.fiveHour)}${bouton('7j', '7 j', quota.weekly)}</div></div>
-    <div class="dial ${pct < 15 ? 'low' : ''}">
-      <svg viewBox="0 0 220 132" role="img" aria-label="Il reste ${pct} % du quota Gemini">
+    <div class="card-header" style="margin-bottom:0.4rem"><h2 class="card-title">Quota ${name}</h2>
+      <div class="theme-switch" role="group" aria-label="Période du quota ${name}">${bouton('5h', '5 h', quota.fiveHour)}${bouton('7j', '7 j', quota.weekly)}</div></div>
+    <div class="dial ${pct < QUOTA_LOW_PCT ? 'low' : ''}">
+      <svg viewBox="0 0 220 132" role="img" aria-label="Il reste ${pct} % du quota ${name}">
         ${traits}${trait(actif, 62, 92, 'dial-needle', 2.4)}<circle class="dial-needle" cx="${cx}" cy="${cy}" r="4" stroke-width="2"/>
         <text x="20" y="124">0 %</text><text x="178" y="124">100 %</text>
       </svg>

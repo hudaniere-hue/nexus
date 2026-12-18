@@ -1,5 +1,16 @@
 # Changements
 
+## 1.23.0 (18/12/2026) — Dot et quotas GPT dans NEXUS
+
+- **Mon assistant** ouvre Dot pour discuter, préparer un bilan et retrouver des échanges. Pour commencer sans interroger un modèle, écris « Fais le point » dans la discussion générale.
+- **GPT via Codex** utilise la connexion ChatGPT et refuse les clés d’API. En hybride, Dot privilégie le PC quand le quota descend à 25 % ou moins. À 20 % ou moins, ou si le quota est inconnu, il ne lance plus de nouvelle question GPT. Les modèles disponibles dépendent du compte et de ce qui est installé sur le PC.
+- **Jauges Codex et Gemini** dans l’accueil, la file, l’Atelier T3 et la commande `nexus quota`. Chaque compte affiche les périodes qu’il fournit. Les lectures sont regroupées pendant 90 secondes.
+- **Voix et modèles locaux facultatifs** avec Ollama, un moteur de secours sur processeur, Whisper et Piper. Les sources des compagnons Windows et iPhone sont incluses. Le guide `DOT.md` décrit les installations séparées et la signature iOS.
+- **Autorisations**. Dot démarre en Observation sur une installation neuve. L’accès distant, les notifications, l’agenda, le courrier et l’apprentissage restent désactivés au départ. Les tâches automatiques, les avis et les actions demandent les droits correspondants. Une coordination dans T3 nécessite une confirmation sur le PC.
+- **Corrections**. La file affiche un rang cohérent même lorsqu’elle avance pendant la lecture de T3. Dot ouvre la réponse d’une mission immédiate même si l’interface reçoit une actualisation en même temps. Le diagnostic reconnaît Codex seul pour Dot.
+
+**Après la mise à jour**, conserve tes réglages et tes données. Aucune réinstallation de T3 n’est nécessaire. Les fonctions facultatives ne téléchargent aucun modèle au démarrage. Pour garder une discussion sur la machine, choisis Confidentiel avant le premier message avec un moteur local disponible.
+
 ## 1.22.3 (15/12/2026) : plus de jeu qui passe en arrière-plan (alt-tab) à cause d’Antigravity
 
 - **Fin des « alt-tab » fantômes en plein écran** : environ toutes les 16 minutes, une fenêtre Windows Terminal s’ouvrait une demi-seconde et faisait passer le jeu (ou toute application plein écran) en arrière-plan. Cause : la jauge de quota Gemini appelle `agy usage`, et `agy` lançait alors en douce sa vérification de mise à jour, qui ouvrait une vraie console. NEXUS lance désormais ses appels automatiques à `agy` (jauge de quota, détection de la version) avec `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Les demandes que tu fais à Gemini gardent la mise à jour automatique d’`agy`.

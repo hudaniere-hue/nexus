@@ -61,12 +61,14 @@ import { discoverTailscalePeers } from './tailscale.mjs';
 import { cleanupOldAttachments, deleteAttachments, referencedAttachmentIds, saveAttachments } from './attachments.mjs';
 import { getAgyQuota } from './quota.mjs';
 import { setFavorite, setHidden, setWarm, startUpscaleBatch } from './images.mjs';
+import { getCodexQuota } from './codex-quota.mjs';
 import { cancelImageJob, copyImageToProject, deleteImage, gpuStatus, imageFilePath, imageJobRunning, imagesState, deleteLora, importImage, MAX_IMPORT_BYTES, openImagesFolder, startTraining, shareImage, startImageJob, startRetouche, validateImageSettings } from './images.mjs';
 import { knownLocalModels, localModels, ollamaLaunchInfo, rewriteImagePrompt, startOllama, stopOllama } from './local-ai.mjs';
 import { fondCarteRunning, localTextRunning, markLocalText } from './gpu-lock.mjs';
 import { fondDetail, fondFullLog, listFonds, recoverFonds, setFondGpuGuard, stopFond } from './fonds.mjs';
 import { gpuBlockersForText } from './images.mjs';
 import { checkTailscaleRequest, loadRemoteAccess } from './remote-access.mjs';
+import { dotHost } from './dot/http.mjs';
 import { configureT3 } from './t3-config.mjs';
 import { relancerT3, startT3Guard, t3GardienEtat } from './t3-gardien.mjs';
 import { createPermissionRequest, decidePermission, listPendingPermissions, setPermissionEndpoint, waitPermissionDecision } from './permissions.mjs';
@@ -339,9 +341,10 @@ function lightRun(r) {
   return out;
 }
 
-async function handleApi(req, res, urlObj) {
+async function handleApi(req, res, urlObj, dot) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
+  if (pathname.startsWith('/api/dot/')) return dot.handle(req, res, urlObj);
 
   // 1. Santé & état global
   // Santé : réponse légère (le gardien l'appelle toutes les 30 s). Aucun programme lancé, aucun fichier
@@ -372,6 +375,7 @@ async function handleApi(req, res, urlObj) {
       const body = await readBodyJson(req);
       const occupe = async () => {
         const raisons = [];
+        if (dot.busy) raisons.push('Dot est en train de travailler.');
         const q = queueState();
         const tourne = Object.values(q.lanes).reduce((n, l) => n + l.running.length, 0);
         const attend = Object.values(q.lanes).reduce((n, l) => n + l.waiting.length, 0);
@@ -525,9 +529,11 @@ async function handleApi(req, res, urlObj) {
     return sendError(res, 404, 'Route Aperçu inconnue.');
   }
 
-  // Quota de Gemini (agy) : jauge lue par `agy usage`, gardée 90 s (voir quota.mjs).
+  // Les deux lecteurs ont chacun leur cache et ne lancent aucune génération.
   if (method === 'GET' && pathname === '/api/quota') {
-    return sendJson(res, 200, { agy: await getAgyQuota({ force: urlObj.searchParams.get('force') === '1' }) });
+    const force = urlObj.searchParams.get('force') === '1';
+    const [agy, codex] = await Promise.all([getAgyQuota({ force }), getCodexQuota({ force })]);
+    return sendJson(res, 200, { agy, codex });
   }
 
   // Archives (lecture seule) : ce qui a quitté runs.json et threads.json, rangé par mois.
@@ -1719,7 +1725,7 @@ export function checkRequestOrigin(req, server) {
 /**
  * Crée une instance du serveur HTTP NEXUS prête à écouter.
  */
-export async function createNexusServer() {
+export async function createNexusServer({ dotOptions } = {}) {
   await ensureStoreInitialized();
   // Mise à jour par le dépôt Git : une mise à jour qui vient de redémarrer ce serveur est notée réussie.
   configurerMiseAJour({ root: ROOT_DIR, dataDir: getDataPaths().dataDir, port: getConfiguredPort() });
@@ -1745,6 +1751,7 @@ export async function createNexusServer() {
   await recoverFonds().catch((err) => console.error('[NEXUS] Travaux de fond au démarrage :', err?.message || err));
   if (!process.env.NEXUS_NO_DRIVE_WATCH) startDriveWatcher();
   const remoteAccess = await loadRemoteAccess();
+  const dot = dotHost({ readBodyJson, sendJson }, dotOptions);
   let lastRemoteTry = Date.now();
   const server = http.createServer(async (req, res) => {
     try {
@@ -1760,7 +1767,7 @@ export async function createNexusServer() {
       const urlObj = new URL(req.url || '/', `http://${HOST}`);
       if (urlObj.pathname.startsWith('/api/')) {
         // Qui appelle (page, ou outil de Claude Code) : noté dans l'historique des demandes lancées.
-        await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () => handleApi(req, res, urlObj));
+        await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () => handleApi(req, res, urlObj, dot));
       } else {
         await handleStatic(res, urlObj);
       }
@@ -1781,6 +1788,8 @@ export async function createNexusServer() {
     }
   });
   server.nexusRemote = remoteAccess;
+  server.once('listening', () => dot.start());
+  server.once('close', () => dot.close().catch(() => {}));
   // Adresse où le pont d'autorisation de Claude joint ce serveur (port réel, aussi en test).
   server.on('listening', () => {
     const addr = server.address();

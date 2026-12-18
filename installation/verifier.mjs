@@ -14,8 +14,12 @@ dire(Boolean(sante?.ok), sante ? `NEXUS répond (version ${sante.version || '?'}
 if (sante) {
   const etat = await lireJson(`${base}/api/state`, 30000);
   const o = etat?.env?.tools || {};
-  dire(Boolean(o.claude?.available || o.agy?.available), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'} (une seule suffit)`);
-  for (const f of ['/', '/js/app.mjs', '/css/nexus.css']) {
+  const dot = await lireJson(`${base}/api/dot/status`, 5000);
+  const codexDot = Boolean(o.codex?.available && dot?.enabled && dot.allowed);
+  dire(Boolean(o.claude?.available || o.agy?.available || codexDot), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'}, Codex ${o.codex?.available ? 'présent' : 'absent'}`);
+  dire(dot?.enabled ? Boolean(dot.allowed) : dot ? null : false,
+    `Dot · ${dot?.enabled ? (dot.allowed ? 'service disponible' : 'accès refusé') : dot ? 'désactivé' : 'sans réponse'} (compte et voix non testés)`);
+  for (const f of ['/', '/js/app.mjs', '/css/nexus.css', '/js/dot/ui.mjs', '/css/dot.css']) {
     const r = await fetch(base + f).catch(() => null);
     dire(Boolean(r?.ok), `Page ${f}`);
   }
@@ -29,5 +33,5 @@ if (sante) {
   const im = await lireJson(`${base}/api/images?limit=1`, 15000);
   dire(im?.config?.ready ? true : null, `Images : ${im?.config?.ready ? `${im.moteurs.length} recette(s) de création` : im?.config?.reason || 'pas de réponse'}`);
 }
-console.log(fautes ? `\n${fautes} point(s) à corriger.` : '\nTout ce qui est installé marche.');
+console.log(fautes ? `\n${fautes} point(s) à corriger.` : '\nLes contrôles locaux ont réussi.');
 process.exitCode = fautes ? 1 : 0;

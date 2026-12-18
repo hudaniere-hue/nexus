@@ -284,11 +284,21 @@ function drawDial(ctx) {
   quotaCtx = ctx;
   const box = document.getElementById('home-quota');
   if (!box) return;
-  const html = dialHtml(ctx.quota, ctx.ui.quotaPeriode);
-  box.hidden = !html;
-  box.parentElement.classList.toggle('sans-quota', !html);
-  box.innerHTML = html;
-  box.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => { ctx.ui.quotaPeriode = b.dataset.dial; drawDial(ctx); }));
+  const cards = [
+    ['Gemini', ctx.quota, 'quotaPeriode'],
+    ['Codex', ctx.codexQuota, 'codexPeriode'],
+  ].filter(([, q]) => q?.known);
+  box.hidden = !cards.length;
+  box.parentElement.classList.toggle('sans-quota', !cards.length);
+  box.parentElement.classList.toggle('deux-quotas', cards.length === 2);
+  box.innerHTML = cards.map(([name, q, key]) =>
+    `<section class="card home-quota">${dialHtml(q, ctx.ui[key], name)}</section>`).join('');
+  cards.forEach(([, , key], i) => {
+    box.children[i].querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => {
+      ctx.ui[key] = b.dataset.dial;
+      drawDial(ctx);
+    }));
+  });
 }
 if (typeof document !== 'undefined') document.addEventListener('nexus:quota', () => { if (quotaCtx) drawDial(quotaCtx); });
 
@@ -337,7 +347,7 @@ function draw(container, ctx, home) {
         ` : ''}
       `}
       ${reportesHtml(home.t3?.reportes, names, { open: reportesOpen })}
-      </div><section class="card home-quota" id="home-quota" aria-label="Quota Gemini" hidden></section></div>
+      </div><div class="home-quotas" id="home-quota" hidden></div></div>
 
       <div class="card-header" style="margin:0.15rem 0 0"><h2 class="card-title">Tes projets</h2><button class="btn btn-ghost btn-sm" type="button" id="home-projects">Tous les projets</button></div>
       <div class="grid-2" id="home-projets">${home.projets.map((p) => projectCardHtml(p, state)).join('')}</div>

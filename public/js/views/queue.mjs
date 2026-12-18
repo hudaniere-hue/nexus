@@ -21,7 +21,12 @@ const agentName = (agent) => (agent === 'claude' ? 'Claude' : agent === 'agy' ? 
 const who = (it) => `${agentName(it.agent)}${it.effort ? ` · ${EFFORT_SHORT[it.effort].toLowerCase()}` : ''}`;
 const ordinal = (n) => (n === 1 ? '1re' : `${n}e`);
 
-function quotaCardHtml(q) {
+export function quotaCardHtml(q, provider = 'agy') {
+  const codex = provider === 'codex';
+  const title = codex ? 'Codex (GPT)' : 'Gemini (Antigravity)';
+  const note = codex
+    ? 'Quota restant du compte connecté à Codex sur ce PC. Seules les périodes communiquées par Codex sont affichées.'
+    : 'Quota restant indiqué par « agy usage », partagé avec l’appli Antigravity et le portable.';
   const line = (label, part) => {
     if (!part) return '';
     const pct = Math.max(0, Math.min(100, Math.round(Number(part.remainingPct) || 0)));
@@ -34,9 +39,11 @@ function quotaCardHtml(q) {
   if (!q) body = '<p class="muted q-small">Lecture du quota…</p>';
   else if (q.exhaustedUntil) body = `<p style="color:var(--danger);margin:0"><strong>Quota épuisé.</strong> Remise à zéro vers ${escapeHtml(formatClock(q.exhaustedUntil))}.</p>`;
   else if (q.known) body = line('Sur 5 heures', q.fiveHour) + line('Sur la semaine', q.weekly);
-  else body = '<p class="muted q-small">Antigravity n’a pas donné le quota (« agy usage » n’a pas répondu ou son format a changé).</p>';
-  return `<article class="card q-card"><div class="card-header"><h3 class="card-title">Gemini (Antigravity)</h3><button class="btn btn-ghost btn-sm" type="button" id="q-quota-refresh">Relire</button></div>
-    ${body}<p class="muted q-small">Lu par « agy usage ». Le quota est partagé avec l’appli Antigravity et le portable : il peut avoir une minute de retard.</p></article>`;
+  else body = codex
+    ? '<p class="muted q-small">Quota indisponible. Vérifie que Codex est installé et connecté sur ce PC.</p>'
+    : '<p class="muted q-small">Antigravity n’a pas donné le quota (« agy usage » n’a pas répondu ou son format a changé).</p>';
+  return `<article class="card q-card"><div class="card-header"><h3 class="card-title">${title}</h3><button class="btn btn-ghost btn-sm" type="button" data-refresh-quotas aria-label="Relire les quotas">Relire</button></div>
+    ${body}<p class="muted q-small">${note}</p></article>`;
 }
 
 function claudeCardHtml(view) {
@@ -145,7 +152,7 @@ async function load(container, ctx) {
   if (view.error) {
     if (!container.querySelector('#q-page')) container.innerHTML = `<div class="card">${escapeHtml(view.error)}</div>`;
   } else {
-    const key = (v) => JSON.stringify({ ...v, at: '' }) + JSON.stringify(ctx.quota || null) + (ctx.health?.guardianSeenAt ? '1' : '0');
+    const key = (v) => JSON.stringify({ ...v, at: '' }) + JSON.stringify([ctx.quota, ctx.codexQuota]) + (ctx.health?.guardianSeenAt ? '1' : '0');
     const same = ui.queueView && ui.queueKey === key(view);
     ui.queueView = view;
     ui.queueKey = key(view);
@@ -169,7 +176,7 @@ function draw(container, ctx, view) {
 
   container.innerHTML = `
     <div id="q-page" class="home-page">
-      <section class="grid-3">${quotaCardHtml(ctx.quota)}${claudeCardHtml(view)}${nexusCardHtml(ctx.health)}</section>
+      <section class="q-quotas">${quotaCardHtml(ctx.quota)}${quotaCardHtml(ctx.codexQuota, 'codex')}${claudeCardHtml(view)}${nexusCardHtml(ctx.health)}</section>
 
       ${agy.pausedUntil ? `
       <section class="card q-pause" id="q-pause">
@@ -221,7 +228,14 @@ function draw(container, ctx, view) {
     }
     await reload();
   };
-  container.querySelector('#q-quota-refresh')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; await ctx.refreshQuota?.(true); ui.queueKey = ''; reload(); });
+  const refreshButtons = container.querySelectorAll('[data-refresh-quotas]');
+  refreshButtons.forEach((b) => b.addEventListener('click', async () => {
+    refreshButtons.forEach((btn) => { btn.disabled = true; });
+    await ctx.refreshQuota?.(true);
+    refreshButtons.forEach((btn) => { btn.disabled = false; });
+    ui.queueKey = '';
+    reload();
+  }));
   container.querySelector('#q-resume')?.addEventListener('click', (e) => act(e.currentTarget, () => api.resumeQueue(), 'File relancée.'));
   container.querySelector('#q-history').addEventListener('click', () => ctx.navigate('library'));
   container.querySelectorAll('[data-q-fond-project]').forEach((b) => b.addEventListener('click', () => {

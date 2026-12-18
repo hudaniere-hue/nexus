@@ -1,6 +1,6 @@
 # Installer NEXUS : guide pour l'IA qui s'en charge
 
-Tu es l'IA (Claude Code ou Antigravity) d'une personne qui veut NEXUS sur son PC. Elle n'est peut-être pas technicienne : parle simplement, en français sauf si elle écrit dans une autre langue, une étape à la fois. Lance toutes les commandes depuis le dossier de NEXUS.
+Tu es l'IA (Codex, Claude Code ou Antigravity) d'une personne qui veut NEXUS sur son PC. Elle n'est peut-être pas technicienne : parle simplement, en français sauf si elle écrit dans une autre langue, une étape à la fois. Lance toutes les commandes depuis le dossier de NEXUS.
 
 ## Règles
 
@@ -24,8 +24,8 @@ Le script ne change rien. S'il manque quelque chose :
 
 - **Node.js** absent ou trop ancien : `winget install OpenJS.NodeJS.LTS` (environ 30 Mo). Il faut ensuite rouvrir le terminal.
 - **Git** absent : `winget install Git.Git`.
-- **Claude Code** ou **Antigravity** : une seule des deux suffit. NEXUS lance `claude.exe` et `agy.exe` directement. Un Claude Code installé par npm (`claude.cmd`) n'est pas reconnu : proposer l'installation native décrite sur la page officielle de Claude Code.
-- La connexion au compte se fait par la personne, dans son terminal (`claude`, ou `agy login`).
+- **Claude Code** ou **Antigravity** pour les demandes classiques. Avec **Codex seul**, la personne peut utiliser GPT dans Dot. NEXUS lance `claude.exe` et `agy.exe` directement. Un Claude Code installé par npm (`claude.cmd`) n'est pas reconnu : proposer l'installation native décrite sur la page officielle de Claude Code.
+- La personne se connecte elle-même dans son terminal (`claude`, `agy login` ou `codex login`). Pour Dot, choisir la connexion ChatGPT. Le diagnostic détecte le programme Codex et ne vérifie ni le compte ni son quota. Aucun besoin de clé API.
 
 ## Étape 2 : l'Atelier T3 Code (facultatif, conseillé)
 
@@ -52,6 +52,10 @@ node installation/verifier.mjs
 ## Étape 4 : selon ses envies
 
 Demande-lui ce qui l'intéresse. Rien n'est obligatoire.
+
+**Dot et GPT.** Dans **Mon assistant → Discussion générale**, « Fais le point » permet de vérifier le fonctionnement sans modèle. Les jauges indiquent les fenêtres de quota disponibles. Vérifier le mode avant toute question. En hybride, GPT utilise le compte ChatGPT connecté à Codex lorsque les droits et le quota le permettent. La personne peut choisir Confidentiel avec un moteur local configuré. Garder Observation et les droits initiaux, sauf demande explicite.
+
+La voix, le moteur CPU, les extensions et les compagnons sont facultatifs. Lire [DOT.md](DOT.md) pour les prérequis, les licences et les commandes de contrôle. Vérifier le volume et obtenir l’accord de la personne avant chaque installation. Les sources iPhone n’incluent aucune signature. Le compagnon Windows se construit avec .NET 8 et nécessite le runtime Desktop correspondant.
 
 **Ses projets.** Dans la page « Projets », elle ajoute un dossier. Elle peut choisir si les IA ont le droit de le modifier.
 

@@ -45,6 +45,7 @@ export function pontScript(origins) {
     } catch {}
   };
   let dernier = '';
+  let appelDot = false;
   const dire = () => {
     const m = location.pathname.match(/^\\/draft\\/([^/]+)/);
     const b = m ? projetDuBrouillon(decodeURIComponent(m[1])) : null;
@@ -60,15 +61,23 @@ export function pontScript(origins) {
     if (e.source !== window.parent || e.origin !== origine || !e.data) return;
     const d = e.data;
     if (d.type === 'nexus-recharger') location.reload();
+    if (d.type === 'nexus-dot-appel') appelDot = d.actif === true;
     if (d.type === 'nexus-theme' && (d.mode === 'light' || d.mode === 'dark')) suivreTheme(d.mode);
     if (d.type === 'nexus-redire') { dernier = ''; dire(); }
     if (d.type === 'nexus-aller' && typeof d.chemin === 'string' && /^\\/(?![\\/\\\\])/.test(d.chemin)) location.assign(d.chemin);
   });
   // F9 : mode Focus de NEXUS, F10 : panneau Aperçu, même quand le curseur est dans T3 (Ctrl+B et Ctrl+K restent ceux de T3).
   window.addEventListener('keydown', (e) => {
+    if (appelDot && e.key === 'F8' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      e.preventDefault();
+      if (!e.repeat) window.parent.postMessage({ type: 'nexus-dot-f8', appui: true }, origine);
+    }
     if (e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-focus' }, origine); }
     if (e.key === 'F10' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-apercu' }, origine); }
   }, true);
+  const relacher = () => { if (appelDot) window.parent.postMessage({ type: 'nexus-dot-f8', appui: false }, origine); };
+  window.addEventListener('keyup', e => { if(e.key==='F8') relacher(); }, true);
+  window.addEventListener('blur', relacher);
 })();
 `;
 }

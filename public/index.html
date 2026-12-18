@@ -5,12 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NEXUS — Poste de Pilotage Claude × Antigravity × SSH</title>
   <link rel="icon" type="image/svg+xml" href="/nexus-logo.svg">
+  <script>
+    // L’ajout de la page Dot à l’écran d’accueil ne change pas les autres raccourcis NEXUS.
+    (() => {
+      const manifest = document.createElement('link');
+      manifest.rel = 'manifest';
+      manifest.href = '/dot-manifest.json';
+      function updateDotManifest() {
+        if (location.hash.split('?')[0] === '#/dot') {
+          if (!manifest.isConnected) document.head.append(manifest);
+        } else manifest.remove();
+      }
+      addEventListener('hashchange', updateDotManifest);
+      updateDotManifest();
+    })();
+  </script>
+  <link rel="apple-touch-icon" href="/nexus-icon.png">
   <link rel="icon" type="image/png" sizes="256x256" href="/nexus-icon.png">
   <link rel="shortcut icon" href="/nexus.ico">
   <link rel="stylesheet" href="/css/nexus.css">
   <link rel="stylesheet" href="/css/soft-ui.css">
   <link rel="stylesheet" href="/css/mise-a-jour.css">
   <link rel="stylesheet" href="/css/apercu.css">
+  <link rel="stylesheet" href="/css/dot.css">
   <script>
     // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
     (() => {
@@ -59,6 +76,10 @@
           <span class="icon-slot" data-icon="terminal"></span>
           <span>Atelier (T3)</span>
           <span class="nav-pill" id="nav-t3-pill" hidden></span>
+        </button>
+        <button class="nav-item" data-view="dot" type="button" title="Dot · Mon assistant">
+          <span class="icon-slot" data-icon="sparkles"></span><span>Mon assistant</span>
+          <span class="nav-pill ok" id="dot-badge" hidden></span>
         </button>
         <button class="nav-item" data-view="projects" type="button" title="Projets">
           <span class="icon-slot" data-icon="folder"></span>
@@ -121,6 +142,11 @@
             <span>Claude Code</span>
             <span class="health-tag" id="status-claude">…</span>
           </div>
+          <div class="health-row" title="Détection du programme Codex pour Dot. La connexion ChatGPT est vérifiée séparément.">
+            <span class="dot dot-muted" id="dot-codex"></span>
+            <span>Codex (GPT)</span>
+            <span class="health-tag" id="status-codex">…</span>
+          </div>
           <div class="health-row" title="Autres PC (SSH)">
             <span class="dot dot-muted" id="dot-ssh"></span>
             <span>Autres PC</span>
@@ -143,6 +169,7 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button type="button" data-dot-toggle class="dn-toggle" title="Ouvrir Dot" aria-label="Ouvrir Dot"><i class="dn-orb"></i></button>
           <div class="theme-switch" role="group" aria-label="Thème">
             <button type="button" data-theme-set="clair" aria-pressed="false" title="Thème clair" aria-label="Thème clair"><span class="icon-slot" data-icon="sun"></span><span class="theme-label">Clair</span></button>
             <button type="button" data-theme-set="sombre" aria-pressed="false" title="Thème sombre" aria-label="Thème sombre"><span class="icon-slot" data-icon="moon"></span><span class="theme-label">Sombre</span></button>
@@ -170,6 +197,7 @@
       <main class="view-container" id="view-container">
         <div class="loading-state">Initialisation du poste de pilotage NEXUS…</div>
       </main>
+      <section id="dot-workspace" hidden aria-label="Mon assistant"></section>
       <section id="t3-zone" hidden>
         <header class="t3-bar">
           <div class="t3-bar-left">
@@ -194,7 +222,9 @@
               <span>Snapshot</span>
             </button>
           </div>
+          <button type="button" class="t3-quotas" id="t3-quotas" title="Quotas restants · Cliquer pour actualiser">Lecture des quotas…</button>
           <div class="t3-bar-right">
+            <button type="button" data-dot-toggle class="dn-toggle" title="Ouvrir Dot dans un panneau" aria-label="Ouvrir Dot"><i class="dn-orb"></i></button>
             <button class="t3-bar-btn" id="t3-apercu-btn" type="button" title="Panneau Aperçu (rapports et visuels IA) — F10">
               <span class="icon-slot" data-icon="eye"></span>
               <span class="t3-apercu-label">Aperçu</span>

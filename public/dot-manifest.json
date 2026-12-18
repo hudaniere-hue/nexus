@@ -1,0 +1,25 @@
+{
+  "name": "Dot dans NEXUS",
+  "short_name": "Dot",
+  "description": "Appels et discussion sur ton PC NEXUS",
+  "id": "/dot",
+  "start_url": "/#/dot",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#edf0f5",
+  "theme_color": "#5640ac",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/nexus-icon.png",
+      "type": "image/png",
+      "sizes": "256x256",
+      "purpose": "any"
+    },
+    {
+      "src": "/nexus-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

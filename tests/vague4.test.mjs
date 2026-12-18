@@ -280,9 +280,62 @@ describe('A6b : la file dans l’historique et par l’API', () => {
   const start = (id, title, spec, extra = {}) => runner.startFakeRunForTests({ id, title, ...extra }, spec);
   const runById = async (id) => (await readJson('runs.json')).find((r) => r.id === id);
 
-  it('une demande qui attend est « en attente » dans l’historique, puis « en cours », puis finie', async () => {
-    const a = await start('mission-951-aaaaaa', 'La longue', fake('agy', 'xhigh', 500));
-    const b = await start('mission-952-aaaaaa', 'Celle qui attend', fake('agy', 'high', 100));
+  it('accueil : si la file avance pendant la lecture de T3, le statut et la position restent cohérents', async () => {
+    const { setT3TestHooks } = await import('../server/t3.mjs');
+    const ticket = await queue.acquire({ runId: 'bloqueur', agent: 'agy', effort: 'high' });
+    const id = 'mission-953-aaaaaa';
+    const id2 = 'mission-954-aaaaaa';
+    const b = await start(id, 'Première', fake('agy', 'high', 10));
+    const c = await start(id2, 'Deuxième', fake('agy', 'high', 10));
+    let transition = false;
+    try {
+      assert.ok(await waitUntil(async () => (await runById(id2))?.status === 'queued'));
+      assert.equal(queue.waitingPosition(id2), 1);
+      setT3TestHooks({
+        runner: async () => '[]',
+        ping: async () => {
+          ticket.release();
+          await Promise.all([b.finished, c.finished]);
+          transition = true;
+          return false;
+        },
+      });
+      const home = (await api('/api/home')).body;
+      assert.ok(transition, 'la lecture de T3 a laissé la file avancer');
+      assert.equal(queue.waitingPosition(id2), -1);
+      const second = home.enCours.find((x) => x.runId === id2);
+      assert.equal(second.status, 'queued');
+      assert.equal(second.queued, true);
+      assert.equal(second.ahead, 1);
+      const next = (await api('/api/home')).body;
+      assert.ok(!next.enCours.some((x) => x.runId === id || x.runId === id2));
+    } finally {
+      ticket.release();
+      setT3TestHooks();
+      await Promise.all([b.finished, c.finished]);
+      const { deleteRunById } = await import('../server/store.mjs');
+      await deleteRunById(id);
+      await deleteRunById(id2);
+    }
+  });
+
+  it('une demande qui attend est « en attente » dans l’historique, puis « en cours », puis finie', async (t) => {
+    // Chaque programme factice attend le signal du test, même si le disque ou T3 est lent.
+    let now = Date.now();
+    queue.resetQueueForTests({ now: () => now });
+    const held = (effort, marker) => ({
+      ...fake('agy', effort),
+      args: ['-e', `const fs = require('node:fs'); const poll = setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(file(marker))})) clearInterval(poll);
+      }, 20);`],
+    });
+    const release = (marker) => fs.writeFile(file(marker), 'ok');
+    const a = await start('mission-951-aaaaaa', 'La longue', held('xhigh', 'fin-951'));
+    const b = await start('mission-952-aaaaaa', 'Celle qui attend', held('high', 'fin-952'));
+    t.after(async () => {
+      await Promise.all([release('fin-951'), release('fin-952')]);
+      await Promise.all([a.finished, b.finished]);
+    });
     assert.ok(await waitUntil(async () => (await runById('mission-952-aaaaaa'))?.status === 'queued'));
     let rec = await runById('mission-952-aaaaaa');
     assert.equal(rec.entries[0].status, 'queued');
@@ -301,11 +354,14 @@ describe('A6b : la file dans l’historique et par l’API', () => {
     assert.equal(live.ahead, 0);
     assert.equal(home.enCours.find((x) => x.runId === 'mission-951-aaaaaa').queued, false);
 
-    await a.finished;
+    now += 500;
+    await release('fin-951');
+    assert.equal((await a.finished).status, 'success');
     assert.ok(await waitUntil(async () => (await runById('mission-952-aaaaaa'))?.status === 'running'));
+    await release('fin-952');
     rec = await b.finished;
     assert.equal(rec.status, 'success');
-    assert.ok(rec.entries[0].waitedMs >= 300);
+    assert.equal(rec.entries[0].waitedMs, 500);
     assert.equal((await runById('mission-952-aaaaaa')).status, 'success');
     const after = (await api('/api/queue')).body;
     assert.equal(after.lanes.agy.running.length + after.lanes.agy.waiting.length, 0);
@@ -527,7 +583,10 @@ describe('D6 : l’outil durable outils/nexus.mjs', () => {
 
   it('aide, quota, file, projets, accueil : lisibles sans lancer d’IA', async () => {
     assert.match((await tool('aide')).stdout, /fil creer --question/);
-    assert.match((await tool('quota')).stdout, /Quota Gemini/);
+    assert.match((await tool('quota')).stdout, /Quota Gemini[\s\S]*Quota Codex indisponible/);
+    const quotas = JSON.parse((await tool('quota', '--json')).stdout);
+    assert.equal(quotas.known, false);
+    assert.equal(quotas.codex.known, false);
     const f = await tool('file');
     assert.match(f.stdout, /Limites : Gemini 2 à la fois dont 1 long\(s\) ; Claude 2\./);
     assert.match(f.stdout, /Rien ne tourne et rien n’attend\./);
@@ -548,7 +607,8 @@ describe('D6 : l’outil durable outils/nexus.mjs', () => {
     const log = await tool('projet', 'consigner', PROJECT, '--texte', 'Fait : essai de l’outil.');
     assert.equal(log.code, 0, log.stderr);
     const state = (await api(`/api/projects/${PROJECT}/state`)).body;
-    assert.match(state.journal[0].title, /Claude Code/);
+    // Sans --auteur, l'outil ne signe Claude Code que dans son environnement.
+    assert.match(state.journal[0].title, process.env.CLAUDECODE ? /Claude Code/ : /IA sans nom/);
     assert.match(state.journal[0].text, /Fait : essai de l’outil\./);
     assert.match((await tool('projets')).stdout, /Vague 4 à l’essai\./);
   });

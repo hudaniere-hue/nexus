@@ -1,6 +1,6 @@
 # NEXUS : mode d'emploi pour l'IA
 
-Tu es Claude Code (ou Gemini par Antigravity) sur le PC d'une personne qui a installé NEXUS. Ce guide dit comment t'en servir : mémoire des projets, délégation à Gemini (y compris pour créer des fichiers), file d'attente, pièges connus. Pour installer ou mettre à jour NEXUS, c'est `INSTALLER.md`.
+Tu es Codex, Claude Code ou Gemini par Antigravity sur le PC d'une personne qui a installé NEXUS. Ce guide dit comment t'en servir : mémoire des projets, délégation à Gemini (y compris pour créer des fichiers), file d'attente, pièges connus. Pour installer ou mettre à jour NEXUS, c'est `INSTALLER.md`.
 
 Dans ce guide, `NEXUS` est le dossier de NEXUS et `nexus` veut dire `node "NEXUS\outils\nexus.mjs"`. NEXUS doit tourner (page http://127.0.0.1:4242). S'il ne répond pas, dis-le en une ligne et continue sans lui.
 
@@ -29,13 +29,13 @@ Un dossier qui n'est pas encore un projet : propose à la personne de l'ajouter 
 À la **fin d'une tâche importante** (pas à chaque échange) :
 
 1. `nexus projet etat <id>` : relis l'état. La sortie donne sa **version**.
-2. Réécris-le sans effacer les autres chantiers, sous la forme `## Où on en est` puis `## Prochaines étapes` (25 lignes, 2 000 caractères au plus) :
+2. Réécris-le sans effacer les autres chantiers, sous la forme `## Où on en est` puis `## Prochaines étapes` (40 lignes, 4 000 caractères au plus) :
    `nexus projet etat <id> --ecrire - --version <version lue>` (le texte sur l'entrée standard).
    Refusé parce que l'état a changé entre-temps (une autre IA l'a écrit) : relis, fusionne, recommence. Ne force jamais.
 3. Ajoute une entrée au journal : ce qui est fait, ce qui a été trouvé, ce qui reste, les pièges.
    `nexus projet consigner <id> --auteur "Claude" --texte "Fait : … | Trouvé : … | Reste : …"`
 
-- Les IA lancées par NEXUS reçoivent l'**état** et les **consignes**, jamais le journal : l'état doit se suffire à lui-même.
+- Les IA lancées par NEXUS reçoivent l'**état**, les **consignes** et un aperçu du journal récent : l'état doit se suffire à lui-même.
 - Passage effacé par erreur : `nexus projet versions <id>` (les 20 dernières versions).
 - **Alerte de confidentialité** (un projet peut avoir un contrôle qui cherche, par exemple, des noms de personnes vivantes) : n'utilise **jamais** `--forcer` sans avoir montré le texte à la personne et reçu son accord.
 
@@ -144,6 +144,12 @@ nexus fil tour <id> --modifier --texte "…" --attendre
 - **Claude par NEXUS** : `nexus fil creer --agent claude …`. `--accord` : chaque commande, téléchargement ou modification qu'il voudrait faire est demandé à la personne dans un panneau de la page (seul Claude sait faire ça).
 - **IA locale** (si Ollama est branché) : `nexus local demander --question "…"`. Sans quota, rien ne sort du PC, mais **ses réponses sont à vérifier** (elle invente parfois noms, dates, citations). Une seule à la fois sur la carte graphique, refusée si une image se crée. Pas d'écriture de fichiers.
 - **Deux IA dans une conversation** : `nexus fil avis <id> --agent claude|agy|local` ajoute une deuxième IA qui reçoit toute la conversation.
+
+### Dot et Codex
+
+`nexus quota` affiche les périodes connues de Gemini et de Codex, avec une lecture en cache pendant 90 secondes. En JSON les champs Gemini restent à la racine et `codex` porte les jauges GPT. Une valeur indisponible ne donne aucune autorisation de dépense.
+
+Pour le dialogue GPT, utiliser **Mon assistant** avec Codex connecté au compte ChatGPT. Les commandes de mission classiques gardent leurs propres agents. Vérifier les règles du projet avant de partager un contexte. Voir [DOT.md](DOT.md) pour les modes, l’autonomie et les droits. Le contrôle `GET /api/dot/status` ne lance aucune question. Une mise à jour attend la fin des réponses et des travaux de Dot.
 
 ## 6. L'Atelier T3 Code
 

@@ -1,4 +1,5 @@
 /** Petites fonctions partagées par les scripts d'installation. Aucune dépendance. */
+import { agyQuietEnv } from '../server/quota.mjs';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
@@ -16,7 +17,7 @@ export const drapeau = (nom) => process.argv.includes(`--${nom}`);
 
 /** Lance un programme et rend sa première ligne utile, ou '' s'il est absent. */
 export function versionDe(programme, args = ['--version']) {
-  const r = spawnSync(programme, args, { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  const r = spawnSync(programme, args, { encoding: 'utf8', windowsHide: true, timeout: 15000, ...(programme === 'agy' ? { env: agyQuietEnv() } : {}) });
   if (r.error || r.status !== 0) return '';
   return String(r.stdout || r.stderr || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || 'présent';
 }

@@ -628,10 +628,15 @@ function wireOnce() {
 
   $('t3-retry-btn')?.addEventListener('click', (e) => relancer(e.currentTarget));
   surTheme(direThemeT3);
+  const direAppel = () => {
+    if (cadre.origine && cadre.vivant) envoyer({ type: 'nexus-dot-appel', actif: document.body.classList.contains('dn-oncall') });
+  };
+  window.addEventListener('nexus-dot-appel', direAppel);
 
   window.addEventListener('message', (e) => {
     if (!cadre.origine || e.origin !== cadre.origine || e.source !== $('t3-cadre')?.contentWindow) return;
-    if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); }
+    if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); direAppel(); }
+    if (e.data?.type === 'nexus-dot-f8' && typeof e.data.appui === 'boolean') window.dispatchEvent(new CustomEvent('nexus-dot-f8', { detail:e.data.appui }));
     if (e.data?.type === 'nexus-t3-focus') lastCtx?.toggleFocusMode?.();
     if (e.data?.type === 'nexus-t3-apercu') toggleApercuPanel();
   });

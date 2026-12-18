@@ -422,10 +422,11 @@ describe('Résilience sous forte charge (SQLite direct & détection des outils)'
       const first = await detectEnvironment({ force: true });
       assert.equal(first.tools.agy.available, true);
       assert.equal(first.tools.claude.available, true);
+      assert.equal(first.tools.codex.version, 'codex-1.0');
 
       // Simulation d'un pic de swap : agy et claude dépassent le délai (transient: true).
       setProbeToolForTests(async (bin) => (
-        bin === 'agy' || bin === 'claude'
+        bin === 'agy' || bin === 'claude' || bin === 'codex'
           ? { available: false, version: 'Délai dépassé', transient: true }
           : { available: true, version: `${bin}-1.0` }
       ));
@@ -433,6 +434,7 @@ describe('Résilience sous forte charge (SQLite direct & détection des outils)'
       assert.equal(second.tools.agy.available, true, 'agy reste Prêt malgré le timeout passager');
       assert.equal(second.tools.claude.available, true, 'claude reste Prêt malgré le timeout passager');
       assert.equal(second.tools.agy.version, 'agy-1.0');
+      assert.deepEqual(second.tools.codex, first.tools.codex);
     } finally {
       setProbeToolForTests(null);
     }

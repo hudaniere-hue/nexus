@@ -1,0 +1,11 @@
+{
+  "name": "nexus-dot-extensions",
+  "private": true,
+  "version": "4.0.0",
+  "description": "Bibliothèques optionnelles de Dot pour iCalendar, le courrier et Web Push",
+  "dependencies": {
+    "ical.js": "2.2.1",
+    "postal-mime": "4.2.1",
+    "web-push": "4.0.0"
+  }
+}

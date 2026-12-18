@@ -19,7 +19,7 @@ const AIDE = `NEXUS en ligne de commande (pour Claude Code). Le serveur NEXUS do
 Où en est-on
   ici [--dossier <chemin>]        détecte le projet NEXUS du dossier courant et affiche son contexte + commandes
   accueil                         ce qui attend l'utilisateur, ce qui tourne, l'état des projets
-  quota                           quota de Gemini (Antigravity), sans lancer d'IA
+  quota                           quotas de Gemini (Antigravity) et Codex (GPT), sans lancer d'IA
   file                            file d'attente : ce qui tourne, ce qui attend, pause éventuelle
   projets                         liste des projets (id, nom, état en une ligne)
 
@@ -296,11 +296,20 @@ async function main() {
     return;
   }
   if (cmd === 'quota') {
-    const q = (await call('/api/quota')).agy;
-    if (show(q) === undefined) return;
-    if (q.exhaustedUntil) return out(`Quota Gemini épuisé jusqu'à ${day(q.exhaustedUntil)}.`);
-    if (!q.known) return out('Quota Gemini inconnu (« agy usage » n’a pas répondu).');
-    return out(`Quota Gemini : ${q.fiveHour ? `${Math.round(q.fiveHour.remainingPct)} % sur 5 h` : '?'}${q.weekly ? `, ${Math.round(q.weekly.remainingPct)} % sur la semaine` : ''}.`);
+    const { agy, codex } = await call('/api/quota');
+    // Garder les champs Gemini à la racine pour les scripts utilisant --json.
+    if (show({ ...agy, codex }) === undefined) return;
+    for (const [name, q] of [['Gemini', agy], ['Codex', codex]]) {
+      if (!q) continue;
+      if (q.exhaustedUntil) out(`Quota ${name} épuisé jusqu'à ${day(q.exhaustedUntil)}.`);
+      else if (!q.known) out(`Quota ${name} indisponible.`);
+      else {
+        const parts = [[q.fiveHour, '5 h'], [q.weekly, 'la semaine']].filter(([w]) => w);
+        out(`Quota ${name} restant : ${parts.map(([w, label]) =>
+          `${w.remainingPct} % sur ${label}${w.resetAt ? ` (remise à zéro le ${day(w.resetAt)})` : ''}`).join(', ')}.`);
+      }
+    }
+    return;
   }
   if (cmd === 'file') {
     const v = await call('/api/queue');

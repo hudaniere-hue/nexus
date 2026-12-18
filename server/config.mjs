@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { validateSafePort } from './security.mjs';
+import { codexCommand } from './codex-quota.mjs';
 import { agyQuietEnv } from './quota.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -79,7 +80,8 @@ export function setProbeToolForTests(fn = null, { reset = !fn } = {}) {
 export async function probeTool(bin, args = ['--version'], timeoutMs = PROBE_TIMEOUT_MS) {
   if (customProbeForTests) return customProbeForTests(bin, args, timeoutMs);
   try {
-    const { stdout, stderr } = await execFileAsync(bin, args, {
+    const [file, ...prefix] = bin === 'codex' ? codexCommand() : [bin];
+    const { stdout, stderr } = await execFileAsync(file, [...prefix, ...args], {
       timeout: timeoutMs,
       windowsHide: true,
       maxBuffer: 128 * 1024,
@@ -116,8 +118,8 @@ export async function probeTool(bin, args = ['--version'], timeoutMs = PROBE_TIM
  * Détecte les caractéristiques matérielles de la machine et la disponibilité des CLI locales.
  */
 export async function detectEnvironment({ force = false } = {}) {
-  // Cinq programmes lancés à chaque détection : le résultat est gardé 10 minutes quand tout va bien,
-  // mais seulement 30 s si un outil installé (agy/claude) a dépassé le délai sous forte charge disque/mémoire.
+  // Six programmes lancés à chaque détection : le résultat est gardé 10 minutes quand tout va bien,
+  // mais seulement 30 s si un outil installé (agy/claude/codex) a dépassé le délai sous forte charge disque/mémoire.
   const ttl = envCache?.transient ? ENV_RETRY_CACHE_MS : ENV_CACHE_MS;
   if (!force && envCache && Date.now() - envCache.at < ttl) {
     return { ...envCache.value, freeMemGB: Number((os.freemem() / 1024 ** 3).toFixed(1)) };
@@ -142,16 +144,17 @@ function keepIfTransient(probed, prev) {
 
 async function probeEnvironment(previousTools = null) {
   const cpus = os.cpus();
-  const [agyRaw, claudeRaw, sshRaw, gitRaw, nodeInfo, pythonRaw] = await Promise.all([
+  const [agyRaw, claudeRaw, codexRaw, sshRaw, gitRaw, nodeInfo, pythonRaw] = await Promise.all([
     probeTool('agy', ['--version']),
     probeTool('claude', ['--version']),
+    probeTool('codex'),
     probeTool('ssh', ['-V']),
     probeTool('git', ['--version']),
     Promise.resolve({ available: true, version: process.version }),
     probeTool('python', ['--version']),
   ]);
 
-  const transient = Boolean(agyRaw.transient || claudeRaw.transient || sshRaw.transient || gitRaw.transient || pythonRaw.transient);
+  const transient = Boolean(agyRaw.transient || claudeRaw.transient || codexRaw.transient || sshRaw.transient || gitRaw.transient || pythonRaw.transient);
 
   return {
     transient,
@@ -165,6 +168,7 @@ async function probeEnvironment(previousTools = null) {
       tools: {
         agy: keepIfTransient(agyRaw, previousTools?.agy),
         claude: keepIfTransient(claudeRaw, previousTools?.claude),
+        codex: keepIfTransient(codexRaw, previousTools?.codex),
         ssh: keepIfTransient(sshRaw, previousTools?.ssh),
         git: keepIfTransient(gitRaw, previousTools?.git),
         node: nodeInfo,

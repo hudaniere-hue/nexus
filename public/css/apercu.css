@@ -4,20 +4,56 @@
  */
 
 /* ---------- Barre T3 : aucun chevauchement en réduisant la fenêtre ---------- */
-.t3-bar { flex-wrap: nowrap; overflow: hidden; }
-.t3-bar-left { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.t3-bar { container: atelier / inline-size; flex-wrap: wrap; }
+.t3-bar-left { flex: 1 1 0; min-width: 0; }
 .t3-bar-right { flex: 0 0 auto; }
+.t3-status-pill { min-width: 0; }
+#t3-status-text { overflow: hidden; text-overflow: ellipsis; }
 .t3-proj-select { min-width: 96px !important; max-width: 210px; flex: 0 1 200px; }
 #t3-apercu-btn { flex-shrink: 0; }
-@media (max-width: 1280px) {
-  .t3-apercu-label { display: none; }
-  #t3-apercu-btn { padding: 0.32rem 0.52rem; }
+.t3-quotas {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.7rem;
+  padding: 0.34rem 0.75rem; border: 0; border-radius: 14px;
+  background: var(--surface); box-shadow: var(--down); color: var(--muted);
+  font: inherit; font-size: 0.74rem; line-height: 1.2; white-space: nowrap; cursor: pointer;
 }
-@media (max-width: 1080px) {
+.t3-quotas:hover { background: var(--surface-hover); }
+.t3-quotas[aria-busy="true"] { opacity: 0.65; cursor: progress; }
+.t3-quota { display: inline-flex; align-items: center; gap: 0.55rem; }
+.t3-quota + .t3-quota { padding-left: 0.7rem; border-left: 1px solid var(--line-bright); }
+.t3-quota strong { color: var(--ink); }
+.t3-quota .gauge { display: grid; grid-template-columns: auto auto; gap: 3px 0.28rem; }
+.t3-quota .gauge-bar { grid-area: 2 / 1 / 3 / -1; width: 100%; height: 3px; }
+.t3-quota .gauge-pct { font-weight: 600; }
+
+/* La largeur utile change aussi quand on replie le menu ou active le mode Focus. */
+@container atelier (max-width: 1380px) {
   #t3-notes-btn > span:last-child,
   #t3-snap-btn > span:last-child,
+  .t3-apercu-label { display: none; }
+  #t3-notes-btn, #t3-snap-btn, #t3-apercu-btn { padding-inline: 0.52rem; }
+}
+@container atelier (max-width: 1160px) {
   #t3-compose-btn > span:last-child { display: none; }
-  #t3-notes-btn, #t3-snap-btn, #t3-compose-btn { padding: 0.32rem 0.52rem; }
+  #t3-compose-btn { padding-inline: 0.52rem; }
+}
+@container atelier (max-width: 990px) {
+  .t3-quotas { padding: 0.2rem 0.55rem; font-size: 0.71rem; }
+  .t3-quota { display: grid; grid-template-columns: auto auto; gap: 1px 0.45rem; }
+  .t3-quota strong { grid-row: 1 / span 2; }
+  .t3-quota .gauge { display: flex; justify-content: space-between; }
+  .t3-quota .gauge-bar { display: none; }
+  .t3-quota .gauge.mid .gauge-pct { color: var(--amber); }
+}
+@container atelier (max-width: 845px) {
+  .t3-quotas { order: 1; flex-basis: 100%; min-height: 34px; }
+}
+@container atelier (max-width: 400px) {
+  .t3-bar-left, .t3-bar-right { gap: 0.25rem; }
+  .t3-status-pill.ok { display: none; }
+  .t3-proj-select { min-width: 0 !important; }
+  .t3-quotas { padding-inline: 0; gap: 0.35rem; }
+  .t3-quota + .t3-quota { padding-left: 0.35rem; }
 }
 
 /* ---------- Scène T3 en deux colonnes redimensionnables ---------- */

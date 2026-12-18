@@ -1,14 +1,17 @@
 # NEXUS
 
-Un poste de pilotage pour tes IA, sur ton PC Windows. NEXUS réunit dans une page web locale :
+NEXUS réunit tes IA et tes projets dans une page web locale sur ton PC Windows.
 
-- **Claude Code** et **Antigravity (Gemini)** : demandes, conversations, duel de réponses, relecture de l'une par l'autre. Une seule des deux suffit ;
+- **[Dot, ton assistant](DOT.md)** pour discuter par écrit ou à la voix, consulter un projet et préparer des missions. Dot peut utiliser GPT avec ton compte ChatGPT connecté à Codex, ou un modèle sur ton PC.
+- **Les quotas Gemini et Codex** dans l’accueil, la file et l’Atelier T3, avec les périodes réellement fournies par chaque compte.
+
+- **Claude Code** et **Antigravity (Gemini)** : demandes, conversations, duel de réponses, relecture de l'une par l'autre. Ces fonctions demandent au moins une des deux IA.
 - **tes projets**, avec une mémoire que les IA lisent et tiennent à jour (état, journal, consignes) ;
 - **l'Atelier T3 Code** (facultatif) : une discussion plus fluide, avec terminal et demandes d'accord ;
 - **une IA locale** par Ollama (facultatif), avec les modèles que *tu* as installés ;
 - **tes images** par ComfyUI (facultatif), avec *tes* recettes et *tes* modèles.
 
-Aucun modèle n'est fourni, aucune carte graphique n'est obligatoire. Les parties facultatives restent éteintes tant que tu ne les branches pas.
+Aucun modèle n'est fourni, aucune carte graphique n'est obligatoire. La mise à jour ne télécharge aucun modèle et n’ajoute aucun compte. NEXUS interroge les outils installés pour lire tes quotas, sans envoyer de question.
 
 > **À lire avant.** NEXUS lance des IA capables de lire et de modifier des fichiers de ton PC, avec tes propres abonnements. L'Atelier contient un terminal. Ne l'ouvre jamais sur Internet, garde les demandes d'accord actives, et sauvegarde tes projets importants. C'est un projet personnel partagé tel quel, sans garantie.
 
@@ -17,11 +20,11 @@ Aucun modèle n'est fourni, aucune carte graphique n'est obligatoire. Les partie
 - Windows 10 ou 11 ;
 - [Node.js](https://nodejs.org) 22.16 ou plus récent (la version LTS convient) ;
 - [Git](https://git-scm.com) ;
-- Claude Code **ou** Antigravity (`agy`), installé et connecté à ton compte.
+- Claude Code, Antigravity (`agy`) ou Codex connecté à ChatGPT pour utiliser GPT dans Dot.
 
 ## Installer : ton IA s'en charge
 
-Ouvre Claude Code ou `agy` dans le dossier où tu veux ranger NEXUS, puis colle :
+Ouvre ton assistant de programmation dans le dossier où tu veux ranger NEXUS, puis colle :
 
 ```
 Installe NEXUS depuis https://github.com/hudaniere-hue/nexus.git : clone le dépôt, puis lis INSTALLER.md en entier et suis-le.
@@ -29,6 +32,14 @@ Demande-moi avant chaque téléchargement.
 ```
 
 À la main : clone le dépôt, puis double-clique sur `Lancer-NEXUS.bat`. La page s'ouvre sur http://127.0.0.1:4242.
+
+## Essayer Dot
+
+Ouvre **Mon assistant → Discussion générale** et écris « Fais le point » pour lire les compteurs sans interroger un modèle. Pour discuter avec GPT, vérifie que Codex est connecté à ChatGPT. Dot refuse les clés d’API pour cette connexion. Les messages consomment le quota de ton compte. Les fonctions Claude et Gemini restent disponibles séparément.
+
+Une nouvelle installation démarre en **Observation**. Les missions qui interrogent une IA, les actions de projet et la coordination T3 nécessitent des autorisations supplémentaires. Pour garder une discussion sur le PC, choisis **Confidentiel** avant le premier message et configure un moteur local.
+
+[Guide de Dot](DOT.md) · [Sources du compagnon Windows](compagnons/windows) · [Projet iPhone et signature](compagnons/iphone/GUIDE.md). Les voix, modèles et applications compilées s’installent séparément.
 
 ## Mettre à jour
 
@@ -39,7 +50,7 @@ Tes données (`data\`) et l'Atelier (`t3\`) ne sont jamais touchés par une mise
 
 ## Où sont tes données
 
-Tout est dans `data\` : réglages, projets, conversations, recettes, images. NEXUS n'a pas de serveur à lui et n'écoute que sur ton PC. Ce que tu demandes à Claude ou à Gemini part chez Anthropic ou Google, comme d'habitude. L'IA locale et les images restent sur la machine.
+Tout est dans `data\` : réglages, projets, conversations, recettes, images. NEXUS n'a pas de serveur à lui et n'écoute que sur ton PC. Ce que tu demandes à Claude ou à Gemini part chez Anthropic ou Google, comme d'habitude. Avec GPT, Dot envoie le texte et le contexte autorisé à OpenAI. En mode hybride, certains échanges locaux peuvent être repris dans une question distante. L’audio est traité sur le PC. L’historique de Dot reste dans `data/.local/dot/`. Les extensions de courrier, d’agenda, d’accès distant et de notification sont désactivées au départ.
 
 Les images créées sont rangées dans un dossier « privé ». C'est une **consigne** donnée aux IA (`AGENTS.md`, `.claude\settings.json`), pas un coffre-fort : une IA lancée ailleurs sur ton PC, avec tous les droits, pourrait le lire.
 

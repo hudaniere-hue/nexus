@@ -1,0 +1,157 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    000000000000000000000001 /* AudioInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A; };
+    000000000000000000000002 /* DotClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B; };
+    000000000000000000000003 /* PhoneCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C; };
+    000000000000000000000004 /* DotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D; };
+    000000000000000000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010; };
+    000000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+    00000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioInput.swift; sourceTree = "<group>"; };
+    00000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotClient.swift; sourceTree = "<group>"; };
+    00000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCall.swift; sourceTree = "<group>"; };
+    00000000000000000000000D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotApp.swift; sourceTree = "<group>"; };
+    00000000000000000000000E = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+    00000000000000000000000F = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    000000000000000000000014 = {isa = PBXGroup; children = (000000000000000000000015, 000000000000000000000043, 000000000000000000000016,); sourceTree = "<group>"; };
+    000000000000000000000015 = {isa = PBXGroup; children = (00000000000000000000000A, 00000000000000000000000B, 00000000000000000000000C, 00000000000000000000000D, 00000000000000000000000E, 000000000000000000000010,); path = Dot; sourceTree = "<group>"; };
+    000000000000000000000016 = {isa = PBXGroup; children = (00000000000000000000000F, 000000000000000000000042,); name = Products; sourceTree = "<group>"; };
+    000000000000000000000018 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000001, 000000000000000000000002, 000000000000000000000003, 000000000000000000000004,); runOnlyForDeploymentPostprocessing = 0; };
+    000000000000000000000019 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    00000000000000000000001A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000005,); runOnlyForDeploymentPostprocessing = 0; };
+    00000000000000000000001E = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 000000000000000000000029;
+      buildPhases = (000000000000000000000018, 000000000000000000000019, 00000000000000000000001A,);
+      buildRules = (); dependencies = ();
+      name = Dot; productName = Dot;
+      productReference = 00000000000000000000000F;
+      productType = "com.apple.product-type.application";
+    };
+    00000000000000000000001F = {
+      isa = PBXProject; attributes = {
+        BuildIndependentTargetsInParallel = YES;
+        LastUpgradeCheck = 1600;
+        TargetAttributes = { 00000000000000000000001E = { CreatedOnToolsVersion = 16.0; }; };
+      };
+      buildConfigurationList = 000000000000000000000028;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = fr;
+      hasScannedForEncodings = 0;
+      knownRegions = (fr, en, Base,);
+      mainGroup = 000000000000000000000014;
+      productRefGroup = 000000000000000000000016;
+      projectDirPath = ""; projectRoot = "";
+      targets = (00000000000000000000001E, 000000000000000000000049,);
+    };
+    000000000000000000000028 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000032, 000000000000000000000033,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    000000000000000000000029 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000034, 000000000000000000000035,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    000000000000000000000032 = {
+      isa = XCBuildConfiguration; name = Debug;
+      buildSettings = {
+        ALWAYS_SEARCH_USER_PATHS = NO;
+        CLANG_ENABLE_MODULES = YES;
+        SDKROOT = iphoneos;
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+        ENABLE_TESTABILITY = YES;
+        DEBUG_INFORMATION_FORMAT = "dwarf";
+      };
+    };
+    000000000000000000000033 = {
+      isa = XCBuildConfiguration; name = Release;
+      buildSettings = {
+        ALWAYS_SEARCH_USER_PATHS = NO;
+        CLANG_ENABLE_MODULES = YES;
+        SDKROOT = iphoneos;
+        IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+        SWIFT_OPTIMIZATION_LEVEL = "-O";
+        DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+      };
+    };
+    000000000000000000000034 = {
+      isa = XCBuildConfiguration; name = Debug;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 2;
+        DEVELOPMENT_TEAM = "";
+        GENERATE_INFOPLIST_FILE = NO;
+        INFOPLIST_FILE = Dot/Info.plist;
+        LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+        MARKETING_VERSION = 4.0;
+        PRODUCT_BUNDLE_IDENTIFIER = org.nexuslocal.Dot;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = 1;
+      };
+    };
+    000000000000000000000035 = {
+      isa = XCBuildConfiguration; name = Release;
+      buildSettings = {
+        ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        CODE_SIGN_STYLE = Automatic;
+        CURRENT_PROJECT_VERSION = 2;
+        DEVELOPMENT_TEAM = "";
+        GENERATE_INFOPLIST_FILE = NO;
+        INFOPLIST_FILE = Dot/Info.plist;
+        LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
+        MARKETING_VERSION = 4.0;
+        PRODUCT_BUNDLE_IDENTIFIER = org.nexuslocal.Dot;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+        SUPPORTS_MACCATALYST = NO;
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = 1;
+      };
+    };
+    000000000000000000000040 /* DotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000041; };
+    000000000000000000000041 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotTests.swift; sourceTree = "<group>"; };
+    000000000000000000000042 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    000000000000000000000043 = {isa = PBXGroup; children = (000000000000000000000041,); path = DotTests; sourceTree = "<group>"; };
+    000000000000000000000044 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000040,); runOnlyForDeploymentPostprocessing = 0; };
+    000000000000000000000045 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    000000000000000000000046 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000001F; proxyType = 1; remoteGlobalIDString = 00000000000000000000001E; remoteInfo = Dot; };
+    000000000000000000000047 = {isa = PBXTargetDependency; target = 00000000000000000000001E; targetProxy = 000000000000000000000046; };
+    000000000000000000000048 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000004A, 00000000000000000000004B,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    000000000000000000000049 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 000000000000000000000048;
+      buildPhases = (000000000000000000000044, 000000000000000000000045,);
+      buildRules = (); dependencies = (000000000000000000000047,);
+      name = DotTests; productName = DotTests;
+      productReference = 000000000000000000000042;
+      productType = "com.apple.product-type.bundle.unit-test";
+    };
+    00000000000000000000004A = {
+      isa = XCBuildConfiguration; name = Debug;
+      buildSettings = {
+        BUNDLE_LOADER = "$(TEST_HOST)";
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = org.nexuslocal.DotTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = 1;
+        TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dot.app/Dot";
+      };
+    };
+    00000000000000000000004B = {
+      isa = XCBuildConfiguration; name = Release;
+      buildSettings = {
+        BUNDLE_LOADER = "$(TEST_HOST)";
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = org.nexuslocal.DotTests;
+        PRODUCT_NAME = "$(TARGET_NAME)";
+        SWIFT_VERSION = 5.0;
+        TARGETED_DEVICE_FAMILY = 1;
+        TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dot.app/Dot";
+      };
+    };
+  };
+  rootObject = 00000000000000000000001F;
+}

@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { codexCommand } from '../server/codex-quota.mjs';
 import { NODE_MIN, RACINE, drapeau, lireJson, nodeSuffisant, portPris, versionDe } from './outils-communs.mjs';
 
 function cartes() {
@@ -24,6 +25,7 @@ function cartes() {
 const parNpm = (nom) => process.platform === 'win32' && spawnSync('where', [`${nom}.cmd`], { windowsHide: true }).status === 0;
 const disque = (() => { try { const s = fs.statfsSync(RACINE); return Math.round((s.bavail * s.bsize) / 1024 ** 3); } catch { return null; } })();
 const ollama = await lireJson('http://127.0.0.1:11434/api/tags');
+const [codex, ...args] = codexCommand();
 const r = {
   systeme: `${os.version()} (${os.release()})`,
   windows: process.platform === 'win32',
@@ -34,11 +36,13 @@ const r = {
   git: versionDe('git'),
   claude: versionDe('claude'),
   agy: versionDe('agy'),
+  codex: versionDe(codex, [...args, '--version']),
   ollama: { installe: Boolean(versionDe('ollama')), ouvert: Boolean(ollama), modeles: (ollama?.models || []).map((m) => m.name) },
   comfyui: { port8188: Boolean(await lireJson('http://127.0.0.1:8188/system_stats')), port8000: Boolean(await lireJson('http://127.0.0.1:8000/system_stats')) },
   ports: { 4242: await portPris(4242), 4770: await portPris(4770), 4771: await portPris(4771) },
 };
-r.pret = r.windows && r.node.ok && Boolean(r.claude || r.agy);
+const assistant = Boolean(r.claude || r.agy || (r.codex && !process.env.NEXUS_NO_DOT));
+r.pret = r.windows && r.node.ok && assistant;
 
 if (drapeau('json')) console.log(JSON.stringify(r, null, 2));
 else {
@@ -49,7 +53,8 @@ else {
   l(r.git ? true : null, `Git : ${r.git || 'absent (nécessaire pour les mises à jour)'}`);
   l(r.claude ? true : null, `Claude Code : ${r.claude || (parNpm('claude') ? 'installé par npm (claude.cmd) : il faut la version native' : 'absent')}`);
   l(r.agy ? true : null, `Antigravity (agy) : ${r.agy || 'absent'}`);
-  if (!r.claude && !r.agy) l(false, 'Au moins une des deux IA ci-dessus');
+  l(r.codex ? true : null, `Codex pour Dot · ${r.codex || 'absent'}${process.env.NEXUS_NO_DOT ? ' (Dot désactivé)' : ''}`);
+  if (!assistant) l(false, 'Claude Code, Antigravity ou Codex avec Dot');
   console.log('\nFacultatif :');
   l(r.ollama.installe || r.ollama.ouvert ? true : null, `Ollama : ${r.ollama.ouvert ? `${r.ollama.modeles.length} modèle(s)` : r.ollama.installe ? 'installé, pas ouvert' : 'absent'}`);
   l(r.comfyui.port8188 || r.comfyui.port8000 ? true : null, `ComfyUI : ${r.comfyui.port8188 ? 'ouvert sur le port 8188' : r.comfyui.port8000 ? 'ouvert sur le port 8000' : 'pas ouvert'}`);

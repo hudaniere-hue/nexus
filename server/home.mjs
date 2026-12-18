@@ -6,7 +6,7 @@ import { getAgyQuota } from './quota.mjs';
 import { durationStats, entryEffort, typicalFor } from './stats.mjs';
 import { agentMissingMessage, nodeHasAgent } from '../public/js/node-agents.mjs';
 import { MAX_COMMAND_LINE_CHARS, liveRunInfo } from './runner.mjs';
-import { isWaiting, queueState, waitingPosition, wouldWait } from './queue.mjs';
+import { queueState, waitingPosition, wouldWait } from './queue.mjs';
 import { formatLocalTime } from './quota.mjs';
 import { registeredLots } from './lots.mjs';
 import { localModels, ollamaLaunchInfo } from './local-ai.mjs';
@@ -53,8 +53,20 @@ function agentName(agent) {
   return agent === 'claude' ? 'Claude' : 'Gemini';
 }
 
+// Figer le rang avec l’historique avant que les lectures de T3 et des lots laissent
+// la file avancer. Une demande à plusieurs participants peut n’attendre que pour un seul.
+async function homeRuns() {
+  const runs = await getRuns();
+  return runs.map((r) => {
+    if (r.status !== 'running' && r.status !== 'queued') return r;
+    const position = waitingPosition(r.id);
+    const queued = r.status === 'queued' || position >= 0 || r.entries?.some((e) => e.status === 'queued') === true;
+    return { ...r, queued, ahead: Math.max(0, position) };
+  });
+}
+
 export async function buildHome(now = Date.now()) {
-  const [threads, runs, projects, stats] = await Promise.all([listThreads(), getRuns(), getProjects(), durationStats()]);
+  const [threads, runs, projects, stats] = await Promise.all([listThreads(), homeRuns(), getProjects(), durationStats()]);
   const t3Info = await listT3Threads(projects).catch(() => ({ disponible: false, fils: [], enAttente: 0, enCours: 0 }));
   const threadById = new Map(threads.map((t) => [t.id, t]));
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
@@ -160,8 +172,8 @@ export async function buildHome(now = Date.now()) {
       effort,
       status: r.status,
       // File d'attente (vague 4) : la demande attend-elle son tour, et combien sont devant elle ?
-      queued: isWaiting(r.id),
-      ahead: Math.max(0, waitingPosition(r.id)),
+      queued: r.queued,
+      ahead: r.ahead,
       by: r.by || '',
       startedAt: r.createdAt,
       typicalSec: typical && !typical.few ? [typical.medianSec, typical.p90Sec] : null,

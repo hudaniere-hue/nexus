@@ -17,13 +17,16 @@ import { renderProjects } from './views/projects.mjs';
 import { renderThreads } from './views/threads.mjs';
 import { startPermissionDock } from './permission-dock.mjs';
 import { formatClock } from './format.mjs';
+import { gaugeHtml, QUOTA_LOW_PCT, t3QuotasHtml } from './dial.mjs';
 import { playTone } from './sound.mjs';
 import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs';
 
 import { afficherPillsNav, montrerT3, ouvrirDansT3 } from './views/t3.mjs';
 import { initApercu, toggleApercuPanel } from './views/t3-apercu.mjs';
+import { initDot, showDotView } from './dot/ui.mjs';
 
 const VIEW_META = {
+  dot: { title: 'Mon assistant', subtitle: 'Conversation, mémoire et missions' },
   dashboard: { title: 'Accueil', subtitle: 'Ce qui t’attend, tes fils T3 et l’état de chaque projet' },
   t3: { title: 'Atelier (T3)', subtitle: 'Ton poste de travail quotidien dans T3 Code, relié à NEXUS' },
   projects: { title: 'Projets', subtitle: 'État, journal et contexte donné aux IA ; activité récente, Git et snapshots' },
@@ -39,11 +42,12 @@ const VIEW_META = {
 };
 
 /** Adresse de chaque écran (après le #) : recharger la page ou revenir en arrière garde l'écran. */
-const ROUTES = { dashboard: 'cockpit', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
+const ROUTES = { dashboard: 'cockpit', dot: 'dot', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
 
 const appState = {
   data: null,
   quota: null,
+  codexQuota: null,
   health: null,
   activeView: 'dashboard',
   ui: {
@@ -143,6 +147,7 @@ function updateSidebarHealth() {
   const { env, nodes, settings } = data;
   const dotAgy = document.getElementById('dot-agy');
   const dotClaude = document.getElementById('dot-claude');
+  const dotCodex = document.getElementById('dot-codex');
   const dotSsh = document.getElementById('dot-ssh');
 
   dotAgy.className = `dot ${env.tools.agy.available ? 'dot-ok' : 'dot-err'}`;
@@ -150,6 +155,9 @@ function updateSidebarHealth() {
 
   dotClaude.className = `dot ${env.tools.claude.available ? 'dot-ok' : 'dot-err'}`;
   document.getElementById('status-claude').textContent = env.tools.claude.available ? 'Prêt' : 'Absent';
+
+  dotCodex.className = env.tools.codex?.available ? 'dot dot-ok' : 'dot dot-muted';
+  document.getElementById('status-codex').textContent = env.tools.codex?.available ? 'Installé' : 'Absent';
 
   const sshCount = nodes.filter((n) => n.type === 'ssh').length;
   dotSsh.className = `dot ${sshCount > 0 ? 'dot-ok' : 'dot-warn'}`;
@@ -455,17 +463,7 @@ function applyHash() {
   return true;
 }
 
-/* ---------- Bandeau : gardien et quota de Gemini ---------- */
-
-const QUOTA_LOW_PCT = 15;
-
-function gaugeHtml(label, limit) {
-  if (!limit) return '';
-  const pct = Math.max(0, Math.min(100, Number(limit.remainingPct) || 0));
-  const cls = pct < QUOTA_LOW_PCT ? 'low' : pct < 40 ? 'mid' : 'ok';
-  const reset = limit.resetAt ? ` — remise à zéro vers ${formatClock(limit.resetAt)}` : '';
-  return `<span class="gauge ${cls}" title="Quota Gemini, ${label} : il reste ${pct} %${reset}"><span class="gauge-label">${label}</span><span class="gauge-bar"><span style="width:${pct}%"></span></span><span class="gauge-pct">${pct} %</span></span>`;
-}
+/* ---------- Bandeau : gardien et quotas ---------- */
 
 function renderStatusStrip() {
   const strip = document.getElementById('status-strip');
@@ -489,22 +487,44 @@ function renderStatusStrip() {
       parts.push('<button class="strip-item muted" type="button" id="strip-quota" title="« agy usage » n’a pas répondu ou son format a changé. Cliquer pour réessayer.">Quota Gemini : inconnu</button>');
     }
   }
+  const c = appState.codexQuota;
+  if (c) {
+    const gauges = c.known
+      ? `<span class="strip-title">Codex (GPT)</span>${gaugeHtml('5 h', c.fiveHour, 'Codex')}${gaugeHtml('semaine', c.weekly, 'Codex')}`
+      : 'Quota Codex indisponible';
+    parts.push(`<button class="strip-item" type="button" title="Cliquer pour relire le quota">${gauges}</button>`);
+  }
   strip.innerHTML = parts.join('');
   strip.hidden = parts.length === 0;
-  strip.querySelector('#strip-quota')?.addEventListener('click', () => loadStatus({ force: true }));
+  strip.querySelectorAll('button.strip-item').forEach((btn) => btn.addEventListener('click', () => loadQuotas(true)));
+}
+
+let quotaTimer = null;
+async function loadQuotas(force = false) {
+  const quota = await api.getQuota(force).catch(() => null);
+  const t3Quotas = document.getElementById('t3-quotas');
+  if (t3Quotas) t3Quotas.innerHTML = t3QuotasHtml(quota?.agy, quota?.codex);
+  if (quota?.agy) {
+    appState.quota = quota.agy;
+    appState.codexQuota = quota.codex;
+    renderStatusStrip();
+    document.dispatchEvent(new CustomEvent('nexus:quota'));
+  }
+  clearTimeout(quotaTimer);
+  quotaTimer = setTimeout(() => loadQuotas(), 90_000);
 }
 
 let statusTimer = null;
-async function loadStatus({ force = false } = {}) {
+async function loadStatus({ readQuota = true } = {}) {
   // Chaque partie s'affiche dès qu'elle arrive : la lecture du quota (« agy usage ») prend environ 2 s.
   await Promise.all([
     api.getHealth().then((health) => { if (health) { appState.health = health; renderStatusStrip(); } }).catch(() => null),
-    api.getQuota(force).then((quota) => { if (quota?.agy) { appState.quota = quota.agy; renderStatusStrip(); document.dispatchEvent(new CustomEvent('nexus:quota')); } }).catch(() => null),
+    readQuota && loadQuotas(),
     api.t3Etat().then((st) => { if (st) updateT3Health(st); }).catch(() => null),
     api.getHome().then((home) => { if (home) afficherPillsNav(home); }).catch(() => null),
   ]);
   clearTimeout(statusTimer);
-  statusTimer = setTimeout(() => loadStatus(), 60 * 1000);
+  statusTimer = setTimeout(() => loadStatus({ readQuota: false }), 60 * 1000);
 }
 
 /**
@@ -536,6 +556,7 @@ function buildContext() {
     ui: appState.ui,
     // Jauge de quota de Gemini lue par le bandeau (null tant qu'elle n'est pas arrivée).
     get quota() { return appState.quota; },
+    get codexQuota() { return appState.codexQuota; },
     get health() { return appState.health; },
     activeView: () => appState.activeView,
     notify,
@@ -549,7 +570,7 @@ function buildContext() {
       if (projectId !== undefined) presetDemande(buildContext(), projectId, extra);
       navigate('demande');
     },
-    refreshQuota: (force = false) => loadStatus({ force }),
+    refreshQuota: loadQuotas,
     openModal: openGenericModal,
     openNewMissionModal,
     openNewProjectModal,
@@ -621,10 +642,12 @@ function renderCurrentView() {
   document.body.classList.toggle('in-t3', inT3);
   if (!inT3 && appState.ui.focusMode) appState.ui.focusMode = false;
   syncSidebarMode();
-  container.hidden = inT3;
-  container.style.display = inT3 ? 'none' : '';
+  const inDot = appState.activeView === 'dot';
+  container.hidden = inT3 || inDot;
+  container.style.display = inT3 || inDot ? 'none' : '';
   montrerT3(inT3, appState.data, ctx);
-  if (inT3) return;
+  showDotView(inDot);
+  if (inT3 || inDot) return;
   if (appState.activeView === 'dashboard') renderDashboard(container, ctx);
   else if (appState.activeView === 'demande') renderDemande(container, ctx);
   else if (appState.activeView === 'missions') renderMissions(container, ctx);
@@ -836,6 +859,7 @@ async function boot() {
   });
 
   startPermissionDock();
+  initDot({ navigate, notify });
   initApercu({
     ctx: buildContext(),
     getProjects: () => (appState.data?.projects || []).filter((p) => !p.nodeId || p.nodeId === 'local'),
@@ -845,6 +869,13 @@ async function boot() {
   document.getElementById('sidebar-health').addEventListener('click', async () => {
     await refreshState({ silent: true, force: true }).catch((err) => notify(err.message, 'err'));
     notify('Outils revérifiés.', 'ok');
+  });
+
+  document.getElementById('t3-quotas')?.addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    btn.setAttribute('aria-busy', 'true');
+    try { await loadQuotas(true); } finally { btn.removeAttribute('aria-busy'); }
   });
 
   // Adresse par écran : lue au chargement, puis à chaque retour en arrière ou lien.

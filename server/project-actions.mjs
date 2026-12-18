@@ -290,13 +290,15 @@ export function setActionSpawnerForTests(fn) {
  * Lance une action. Rien du corps de la requête n'atteint la commande : seulement l'identifiant (contrôlé)
  * et la confirmation. Rend tout de suite ; le résultat se lit par `actionResult`.
  */
-export async function launchAction(project, actionId, { confirme = false, remote = false } = {}) {
+export async function launchAction(project, actionId, { confirme = false, remote = false, verifyAction } = {}) {
   assertSafeId(actionId);
   const loaded = await loadActions(project);
   if (loaded.erreur) throw bad(loaded.erreur);
   if (loaded.absent) throw bad('Ce projet n’a pas de fichier d’actions.', 404);
   const action = loaded.actions.find((a) => a.id === actionId);
   if (!action) throw bad('Action introuvable dans le fichier d’actions du projet.', 404);
+  // Dot vérifie la commande réellement chargée, juste avant le lancement.
+  if (verifyAction) verifyAction(action);
   if (remote && !(action.distant && action.effet === 'lecture')) {
     throw bad('Depuis un autre appareil (Tailscale), seules les actions en lecture seule marquées « distant » se lancent. Lance celle-ci depuis ce PC.', 403);
   }
