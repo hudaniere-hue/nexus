@@ -55,9 +55,12 @@ def environment(root, cpu, create):
         flags = ['--only-binary=:all:']
         env = os.environ.copy()
         if cpu and MAC_ARM:
-            flags += ['--no-binary=llama-cpp-python', '--no-cache-dir']
-            env.update(CMAKE_ARGS='-DGGML_METAL=OFF -DGGML_METAL_EMBED_LIBRARY=OFF -DGGML_BLAS=ON',
-                       CMAKE_BUILD_PARALLEL_LEVEL='3')
+            config = pathlib.Path(__file__).resolve().with_name('dot-cpu-mac.cmake')
+            if not config.is_file():
+                sys.exit('Configuration CPU Mac absente.')
+            flags += ['--no-binary=llama-cpp-python', '--no-cache-dir',
+                      '-Ccmake.define.CMAKE_PROJECT_INCLUDE=' + str(config)]
+            env.update(CMAKE_ARGS='-DGGML_BLAS=ON', CMAKE_BUILD_PARALLEL_LEVEL='3')
         subprocess.run(python + ['-m', 'pip', '--disable-pip-version-check', 'install',
                                   *flags, *requirements], check=True, env=env)
     subprocess.run(python + ['-m', 'pip', '--disable-pip-version-check', 'check'], check=True)
