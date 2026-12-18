@@ -30,7 +30,8 @@ export async function copyMacFiles(files, execute = run) {
   }
   try {
     await execute('/usr/bin/osascript', ['-l', 'JavaScript', clipboard, ...files], { timeout: 15000 });
-  } catch {
+  } catch (cause) {
+    if (process.env.GITHUB_ACTIONS === 'true') console.error(cause.stderr || cause.message);
     throw problem('Copie impossible. Ouvre le paquet dans le Finder et fais glisser ses images dans la conversation.');
   }
 }

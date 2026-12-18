@@ -29,7 +29,7 @@ export async function inspectPort(port) {
     const res = await fetch('http://127.0.0.1:' + port + '/api/health',
       { redirect: 'error', signal: AbortSignal.timeout(2000) });
     const data = await res.json();
-    if (res.ok && data?.ok && data.app === 'NEXUS' && data.edition === 'macos') return 'nexus';
+    if (res.ok && data?.ok && data.app === 'NEXUS' && String(data.version || '').includes('-mac.')) return 'nexus';
   } catch { /* un autre service ou une réponse invalide */ }
   return 'busy';
 }

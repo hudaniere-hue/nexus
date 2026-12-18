@@ -355,7 +355,6 @@ async function handleApi(req, res, urlObj, dot) {
     return sendJson(res, 200, {
       ok: true,
       app: 'NEXUS',
-      ...(process.platform === 'darwin' ? { edition: 'macos' } : {}),
       version: NEXUS_VERSION,
       pid: process.pid,
       uptime: Math.round(process.uptime()),
@@ -1814,20 +1813,18 @@ export async function startNexus() {
     server.once('error', reject);
     server.listen(port, HOST, () => { server.off('error', reject); resolve(); });
   });
-  {
-    const addr = server.address();
-    const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-    if (!fsSync.existsSync(PUBLIC_DIR)) {
-      console.warn(`[NEXUS] Attention : dossier public absent (${PUBLIC_DIR})`);
-    }
-    console.log(`[NEXUS] Poste de pilotage prêt sur http://${HOST}:${actualPort}`);
-    // T3 Code : relais, lancement et veille. Une panne de T3 ne doit jamais empêcher NEXUS de tourner.
-    configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: actualPort });
-    demarrerVerificationAuto();
-    startT3Guard({ port: actualPort }).catch((err) => console.error('[NEXUS] T3 Code :', err?.message || err));
-    if (server.nexusRemote) {
-      console.log(`[NEXUS] Accès depuis tes autres appareils (Tailscale) : https://${server.nexusRemote.host}/ (ton compte seulement)`);
-    }
+  const addr = server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  if (!fsSync.existsSync(PUBLIC_DIR)) {
+    console.warn(`[NEXUS] Attention : dossier public absent (${PUBLIC_DIR})`);
+  }
+  console.log(`[NEXUS] Poste de pilotage prêt sur http://${HOST}:${actualPort}`);
+  // T3 Code : relais, lancement et veille. Une panne de T3 ne doit jamais empêcher NEXUS de tourner.
+  configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: actualPort });
+  demarrerVerificationAuto();
+  startT3Guard({ port: actualPort }).catch((err) => console.error('[NEXUS] T3 Code :', err?.message || err));
+  if (server.nexusRemote) {
+    console.log(`[NEXUS] Accès depuis tes autres appareils (Tailscale) : https://${server.nexusRemote.host}/ (ton compte seulement)`);
   }
   return server;
 }

@@ -28,7 +28,7 @@ test('Mac · ne pas ouvrir un port occupé par une autre application', async t =
   t.after(() => server.close());
   const port = server.address().port;
   assert.equal(await inspectPort(port), 'busy');
-  response.edition = 'macos';
+  response.version = '1.23.1-mac.alpha.1';
   assert.equal(await inspectPort(port), 'nexus');
   response.app = 'autre';
   assert.equal(await inspectPort(port), 'busy');
@@ -71,4 +71,30 @@ test('Mac · Python ComfyUI et refus d’une archive T3 altérée', async t => {
   assert.equal(findComfyPython(dir, 'darwin'), python);
   assert.equal(findComfyPython(dir, 'win32'), '');
   await assert.rejects(verifyArchive(python), /Empreinte/);
+});
+
+test('Mac · coffre Obsidian, notes visibles et réglages exclus de la lecture et des sauvegardes', async t => {
+  const { readProjectDoc, listProjectDir } = await import('../server/apercus.mjs');
+  const { createSnapshot } = await import('../server/snapshots.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'mac-notes-'));
+  const previous = process.env.NEXUS_DATA_DIR;
+  process.env.NEXUS_DATA_DIR = path.join(root, 'data');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.NEXUS_DATA_DIR;
+    else process.env.NEXUS_DATA_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const project = { id: 'notes', name: 'Essai', nodeId: 'local', path: path.join(root, "Coffre d'été"), editPolicy: 'none' };
+  const names = ['Été.md', '.obsidian/plugins/essai/data.json', '.trash/Ancienne.md', '.DS_Store', '._Été.md'];
+  for (const name of names) {
+    const file = path.join(project.path, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, '# Une note de test');
+  }
+  const folder = await listProjectDir(project);
+  assert.deepEqual(folder.entrees.map(e => e.nom.normalize('NFC')), ['Été.md']);
+  assert.equal((await readProjectDoc(project, 'Été.md')).contenu, '# Une note de test');
+  for (const name of names.slice(1)) await assert.rejects(readProjectDoc(project, name));
+  const snapshot = await createSnapshot(project);
+  assert.equal(snapshot.fileCount, 1);
 });

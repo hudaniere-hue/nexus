@@ -517,7 +517,7 @@ describe('Images : moteur du Studio piloté par NEXUS (faux moteur, aucune carte
     assert.equal((await put('/api/settings', { images: { python: 'C:\\Windows\\System32\\cmd.exe', script: 'C:\\x\\generer.py' } })).status, 400);
     assert.equal((await put('/api/settings', { images: { python: 'C:\\x\\python.exe', script: 'C:\\x\\generer.ps1' } })).status, 400);
     assert.equal((await put('/api/settings', { images: { python: 'python.exe', script: 'generer.py' } })).status, 400);
-    const ok = await put('/api/settings', { images: { python: 'C:\\absent\\python.exe', script: 'C:\\absent\\generer.py' } });
+    const ok = await put('/api/settings', { images: { python: path.join(tempRoot, 'absent', process.platform === 'win32' ? 'python.exe' : 'python3'), script: path.join(tempRoot, 'absent', 'generer.py') } });
     assert.equal(ok.status, 200);
     assert.match((await apiJson('/api/images')).body.config.reason, /Python introuvable/);
     const fakePython = path.join(tempRoot, 'python.exe');

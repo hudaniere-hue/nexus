@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import os
 import pathlib
+import platform
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,11 @@ MINILM = ('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/'
 LLAMA_CPU = ('https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.19/'
              'llama_cpp_python-0.3.19-cp312-cp312-win_amd64.whl'
              '#sha256=1843b30d90e35296dbd9bd0b2b753b42f0fafa6aec6d2b1c0fff352f801bc89b')
+MAC_ARM = sys.platform == 'darwin' and platform.machine() == 'arm64'
+if MAC_ARM:
+    LLAMA_CPU = ('https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.19/'
+                 'llama_cpp_python-0.3.19-cp312-cp312-macosx_11_0_arm64.whl'
+                 '#sha256=c997d898bee28999c0f885f9a8eae31c3a2e28cd98c94873cf47e92468463c2a')
 HASHES = {
     'LICENSE': '5de36594c10839788a8c589443a8ef9d8b8d17c65a1b5807206ae037fc36c6bd',
     'README.md': '60706b0c6aa38e0d1e73a7b21f98e50cad82ee1eaea636fd1f3a49617bccdb0d',
@@ -36,8 +42,8 @@ def environment(root, cpu, create):
     venv = root / 'venv'
     exe = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     if create:
-        if cpu and (os.name != 'nt' or sys.version_info[:2] != (3, 12) or sys.maxsize < 2**32):
-            sys.exit('Le paquet CPU fourni demande Python 3.12 pour Windows x64.')
+        if cpu and ((not MAC_ARM and os.name != 'nt') or sys.version_info[:2] != (3, 12) or sys.maxsize < 2**32):
+            sys.exit('Le paquet CPU fourni demande Python 3.12 pour Windows x64 ou macOS arm64.')
         if not exe.is_file():
             subprocess.run([sys.executable, '-I', '-m', 'venv', str(venv)], check=True)
     if not exe.is_file() or not (venv / 'pyvenv.cfg').is_file():

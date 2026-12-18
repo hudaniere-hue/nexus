@@ -1,5 +1,11 @@
 # Changements
 
+## 1.23.1-mac.alpha.1 · Canal Mac
+
+- Application autonome Apple Silicon, lanceur Terminal, Finder et presse-papiers.
+- Données séparées de l’application, outils facultatifs, T3 0.1.16 et mise à jour Git limitée au canal macos.
+- Les versions antérieures ci-dessous décrivent la base commune Windows.
+
 ## 1.23.1 (18/12/2026) — Un guide court pour reprendre NEXUS
 
 - **Moins de lecture au démarrage.** Pour le projet NEXUS sans configuration personnalisée, seul le guide court est systématique. Le README, cet historique et la référence technique restent accessibles à la demande.

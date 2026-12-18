@@ -35,7 +35,7 @@ function journalListHtml(state, limit) {
   const remaining = Math.max(0, matched - journal.length);
   const more = remaining > 0
     ? `<div class="flex-gap" style="justify-content:space-between;align-items:center;padding-top:0.2rem">
-         <span class="muted" style="font-size:0.76rem">… et ${remaining} entrée${remaining > 1 ? 's' : ''} plus ancienne${remaining > 1 ? 's' : ''} (${q ? `correspondantes dans ` : ''}<span class="mono">${escapeHtml(state.dossier)}\\journal.md</span>)</span>
+         <span class="muted" style="font-size:0.76rem">… et ${remaining} entrée${remaining > 1 ? 's' : ''} plus ancienne${remaining > 1 ? 's' : ''} (${q ? `correspondantes dans ` : ''}<span class="mono">${escapeHtml(state.dossier)}/journal.md</span>)</span>
          <button class="btn btn-ghost btn-sm" type="button" id="pf-journal-more" data-next-limit="${(Number(limit) || 20) + 20}">Afficher plus</button>
        </div>`
     : '';
@@ -219,7 +219,7 @@ export function ficheHtml(project, fiche) {
             ${draft.files.length === 0 ? '<div class="empty-state" style="padding:0.7rem">Aucun fichier pour l’instant : l’IA ne reçoit que l’état et les consignes.</div>' : draft.files.map((f, i) => fileRowHtml(f, i, local ? infoByPath.get(f.path) : { exists: null })).join('')}
           </div>
           <div><button class="btn btn-ghost btn-sm" type="button" id="pf-add-file" ${draft.files.length >= 12 ? 'disabled' : ''}><span class="icon-slot" data-icon="plus"></span> Ajouter un fichier</button></div>
-          <span class="muted" style="font-size:0.74rem">${local ? 'Chemin à partir du dossier du projet (ex. <span class="mono">docs\\REGLES.md</span>). Les secrets (<span class="mono">.env</span>, clés, comptes) sont toujours refusés.' : 'Projet d’un autre PC : chemins à partir du dossier du projet ; NEXUS ne peut pas vérifier d’ici qu’ils existent.'}</span>
+          <span class="muted" style="font-size:0.74rem">${local ? 'Chemin à partir du dossier du projet (ex. <span class="mono">docs/REGLES.md</span>). Les secrets (<span class="mono">.env</span>, clés, comptes) sont toujours refusés.' : 'Projet d’un autre PC : chemins à partir du dossier du projet ; NEXUS ne peut pas vérifier d’ici qu’ils existent.'}</span>
         </div>
 
         <div class="field">

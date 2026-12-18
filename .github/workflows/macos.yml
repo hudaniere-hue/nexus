@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  group: validation-mac-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   mac:
     runs-on: macos-26
@@ -17,8 +17,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: '26'
+          node-version: '26.13.1'
           package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
       - name: Préparer les essais sur Apple Silicon
         run: |
           test "$(uname -m)" = arm64
@@ -27,8 +30,36 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary=:all: Pillow
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-      - name: Lancement, isolation, reprise, presse-papiers et T3
+      - name: Application autonome et image disque
+        run: bash installation/mac/construire.sh
+      - name: Essai depuis l’image montée en lecture seule
+        run: bash installation/mac/verifier-dmg.sh
+      - name: Presse-papiers du Mac éphémère
+        if: ${{ !cancelled() }}
+        run: bash installation/essai-presse-papiers.sh
+      - name: Lancement, isolation, reprise et T3
+        if: ${{ !cancelled() }}
         run: bash installation/essai-mac.sh
       - name: Suite complète sur données fictives
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 --test-reporter=spec tests/
+      - name: Dépendances facultatives de Dot sans les poids des modèles
+        if: ${{ !cancelled() }}
+        run: |
+          python -I -B - <<'PY'
+          from pathlib import Path
+          import os, runpy
+          deps = runpy.run_path('outils/dot-modeles.py')
+          for cpu in (True, False):
+              deps['environment'](Path(os.environ['RUNNER_TEMP']) / ('cpu' if cpu else 'voix'), cpu, True)
+          PY
+      - name: Conserver le DMG validé
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NEXUS-Mac-arm64
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

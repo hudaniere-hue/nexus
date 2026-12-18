@@ -11,6 +11,7 @@
 import { execFile, spawn as spawnChild } from 'node:child_process';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import { macOllama } from './bureau.mjs';
 import { killTree } from './proc.mjs';
 import { getSettings } from './store.mjs';
 import { setLocalModels, suggestLocalModel } from '../public/js/models.mjs';
@@ -126,7 +127,6 @@ let launched = null;
 let launching = null;
 
 /** Chemin de ollama.exe : réglage `ollamaExe`, sinon les emplacements connus sur ce PC. */
-import { macOllama } from './bureau.mjs';
 export async function ollamaExe() {
   const settings = await getSettings().catch(() => ({}));
   if (process.platform === 'darwin') return macOllama(settings.ollamaExe);

@@ -5,6 +5,11 @@ import path from 'node:path';
  */
 export const SENSITIVE_DIR_NAMES = new Set([
   '.git',
+  '.obsidian', // préférences, comptes et extensions du coffre
+  '.trash',
+  '.trashes',
+  '.spotlight-v100',
+  '.fseventsd',
   '.ssh',
   'node_modules',
   '__pycache__',
@@ -18,6 +23,8 @@ export const SENSITIVE_DIR_NAMES = new Set([
  * Motifs de fichiers sensibles à ne jamais lire, exposer ni copier.
  */
 export const SENSITIVE_FILE_PATTERNS = [
+  /^\.DS_Store$/i,
+  /^\._/,
   /^\.env(\.|$)/i,
   /\.(pem|key|p12|pfx|kdbx)$/i,
   /^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/i,
@@ -38,7 +45,7 @@ export function isSensitivePath(filePath) {
   const segments = normalized.split('/').filter(Boolean);
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
-    if (SENSITIVE_DIR_NAMES.has(seg)) {
+    if (SENSITIVE_DIR_NAMES.has(seg.toLowerCase())) {
       return true;
     }
     const isLast = i === segments.length - 1;

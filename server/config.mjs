@@ -45,6 +45,7 @@ export function getConfiguredPort() {
  * Projets connus détectés sur la machine pour pré-peupler le premier démarrage.
  */
 export function getSuggestedProjects() {
+  if (process.env.NEXUS_MAC_BUNDLE === '1') return []; // Le paquet signé reste hors des projets modifiables.
   const candidates = [
     {
       id: 'nexus-ia',
@@ -79,6 +80,13 @@ export function setProbeToolForTests(fn = null, { reset = !fn } = {}) {
 
 export async function probeTool(bin, args = ['--version'], timeoutMs = PROBE_TIMEOUT_MS) {
   if (customProbeForTests) return customProbeForTests(bin, args, timeoutMs);
+  // Sur un Mac neuf, les relais /usr/bin/git et python3 peuvent demander les outils Xcode.
+  if (process.platform === 'darwin' && ['git', 'python3'].includes(bin) &&
+      !fs.existsSync('/Library/Developer/CommandLineTools/usr/bin/git') &&
+      !fs.existsSync('/Applications/Xcode.app/Contents/Developer/usr/bin/git') &&
+      !(process.env.PATH || '').split(':').some(d => d && d !== '/usr/bin' && fs.existsSync(path.join(d, bin)))) {
+    return { available: false, version: 'Non installé' };
+  }
   try {
     const [file, ...prefix] = bin === 'codex' ? codexCommand() : [bin];
     const { stdout, stderr } = await execFileAsync(file, [...prefix, ...args], {

@@ -20,6 +20,7 @@ const DEFAULTS = { veilleMs: 10000, attenteMs: 1000, sondeTimeoutMs: 8000, echec
 let opts = { ...DEFAULTS };
 let timer = null;
 let running = false;
+let macChild = null;
 let relay = null;
 let nexusPort = 0;
 let ticking = null;
@@ -86,6 +87,18 @@ function knownPid() {
  */
 function isOurT3(pid) {
   const bin = t3Program()?.bin || '';
+  if (process.platform === 'darwin' && bin) {
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid !== state.pid) return Promise.resolve(false);
+    if (macChild?.pid === pid && macChild.exitCode === null && !macChild.signalCode) return Promise.resolve(true);
+    // Refuser tout signal si le PID a changé de programme depuis le dernier contrôle.
+    return new Promise(resolve => {
+      execFile('/bin/ps', ['-ww', '-p', String(pid), '-o', 'command='], { timeout: 5000 }, (err, out) => {
+        const program = t3Program();
+        const expected = program && [program.bin, ...program.prefix, 'serve', '--host', HOST, '--port', String(t3Config().port)].join(' ');
+        resolve(Boolean(!err && expected && String(out).trim().startsWith(expected + ' ')));
+      });
+    });
+  }
   if (!bin || process.platform !== 'win32') return Promise.resolve(pid === state.pid);
   const expectedExe = path.basename(bin).toLowerCase();
   return new Promise((resolve) => {
@@ -109,7 +122,7 @@ async function closeT3(pid) {
   if (!pid || !await isOurT3(pid)) return false;
   await new Promise((resolve) => {
     if (process.platform === 'win32') execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
-    else { try { process.kill(pid, 'SIGKILL'); } catch { /* déjà parti */ } resolve(); }
+    else { try { process.kill(pid, process.platform === 'darwin' ? 'SIGTERM' : 'SIGKILL'); } catch { /* déjà parti */ } resolve(); }
   });
   for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
   return !alive(pid);
@@ -208,6 +221,10 @@ async function launch() {
       cwd: home, env: t3Env(), detached: true, windowsHide: true, stdio: ['ignore', 'ignore', err],
     });
     child.on('error', (e) => { state.pid = 0; state.launcherPid = 0; state.lanceA = 0; setEtat('arret', `lancement impossible : ${e.message}`); });
+    if (process.platform === 'darwin') {
+      macChild = child;
+      child.once('close', () => { if (macChild === child) macChild = null; });
+    }
     child.unref();
     state.pid = child.pid || 0;
     state.launcherPid = 0;

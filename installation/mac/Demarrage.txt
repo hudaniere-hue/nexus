@@ -1,0 +1,15 @@
+NEXUS · Première utilisation sur Mac Apple Silicon
+
+1. Glisse NEXUS dans Applications. Éjecte le disque, puis ouvre NEXUS depuis Applications.
+2. La page s’ouvre dans ton navigateur. Le menu NEXUS reste disponible en haut de l’écran. Fermer l’onglet laisse le serveur en marche. Utilise « Quitter NEXUS » pour l’arrêter.
+3. Dans Projets, ajoute un dossier. Pour copier son chemin dans le Finder, sélectionne-le puis presse ⌥⌘C. Tu peux commencer avec une copie d’un coffre Obsidian, en lecture seule. La mémoire des projets fonctionne sans compte.
+4. Pour utiliser les IA, connecte les outils de ton choix sur ce Mac. Lance le diagnostic avant de confier des documents à un assistant. Ne colle aucun mot de passe dans le chat.
+5. Pour l’Atelier, choisis « Installer l’Atelier T3 » dans le menu. Le téléchargement est facultatif. Une fois terminé, ferme les tâches en cours puis quitte et rouvre NEXUS.
+6. Si le navigateur demande le microphone ou les notifications, accepte uniquement les fonctions que tu souhaites utiliser.
+
+Tes données se trouvent dans le menu « Données de ce Mac », sous ~/Library/Application Support/NEXUS Mac/data. Sauvegarde ce dossier quand les services sont fermés. Une mise à jour consiste à remplacer uniquement l’application. Garde l’application précédente pour revenir en arrière si nécessaire.
+
+Version d’essai, signature locale sans certificat Developer ID. Si macOS bloque l’ouverture, n’abaisse pas les protections du Mac. Vérifie la provenance et l’empreinte de l’image disque, puis consulte le guide Mac du dépôt.
+
+Guide et limites de la préversion
+https://github.com/hudaniere-hue/nexus/blob/macos/INSTALLER.md

@@ -2,6 +2,7 @@
 /data/
 /t3/
 /sauvegardes/
+/dist/
 node_modules/
 __pycache__/
 .claude/settings.local.json

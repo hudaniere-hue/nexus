@@ -169,7 +169,7 @@ function gpuHtml(st) {
   const free = st.gpu.libreBytes;
   const mem = free !== null && free !== undefined ? ` · ${goTxt(free)} Go libres` : st.gpu.dedicatedBytes ? ` · ${goTxt(st.gpu.dedicatedBytes)} Go de mémoire pris` : '';
   const cls = st.gpu.reasons.length ? 'badge-amber' : 'badge-ok';
-  const label = st.gpu.jeu ? 'Un jeu occupe la carte' : st.gpu.reasons.length ? 'Carte graphique prise' : 'Carte graphique libre';
+  const label = st.gpu.jeu ? 'Un jeu occupe la carte' : st.gpu.reasons.length ? 'Carte graphique prise' : st.gpu.unknown ? 'Occupation non mesurée' : 'Carte graphique libre';
   return `<button type="button" class="badge ${cls} img-gpu-badge" id="img-gpu-open" aria-expanded="${Boolean(st.gpuOpen)}" title="${escapeHtml(st.gpu.reasons.join(' ') || 'Voir ce qui occupe la carte')}">${escapeHtml(label + mem)} <span aria-hidden="true">${st.gpuOpen ? '▴' : '▾'}</span></button>`;
 }
 

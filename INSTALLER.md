@@ -1,107 +1,48 @@
-# Installer NEXUS : guide pour l'IA qui s'en charge
+# Installer NEXUS sur Mac
 
-Tu es l'IA (Codex, Claude Code ou Antigravity) d'une personne qui veut NEXUS sur son PC. Elle n'est peut-être pas technicienne : parle simplement, en français sauf si elle écrit dans une autre langue, une étape à la fois. Lance toutes les commandes depuis le dossier de NEXUS.
+Cette préversion cible macOS 14 ou plus récent sur Apple Silicon. Les deux modes d’installation ont chacun leurs données. Choisis-en un seul pour éviter de les confondre.
 
-## Règles
+## Si une IA t’aide
 
-1. **Demande avant** d'installer un programme ou de télécharger quoi que ce soit. Annonce la taille et attends un oui clair. Un oui vaut pour cette étape seulement.
-2. **Jamais de mot de passe, de clé ni de jeton dans la conversation.** Pour une connexion, la personne lance elle-même la commande et se connecte dans son navigateur.
-3. **Rien n'est ouvert vers l'extérieur** : pas de redirection de port, pas de règle de pare-feu, pas d'option `--lan` ou `--tailscale-serve` de T3. NEXUS et T3 n'écoutent que sur 127.0.0.1.
-4. **Les demandes d'accord restent actives** dans T3 et dans Claude. Ne propose jamais le mode « accès complet » ni `--dangerously-skip-permissions`.
-5. **T3 Code en version 0.1.16 exactement**, par le script fourni. Jamais `t3 update`, `t3 up` ni `t3 service install` : l'Atelier dépend de cette version.
-6. **Ne modifie pas ses consignes personnelles** (`~/.claude/CLAUDE.md`, règles d'Antigravity) sans lui montrer le texte exact et recevoir son accord.
-7. **Ne lis pas ses images** (`data/images`), même pour vérifier.
-8. Une étape échoue : dis-le avec le message d'erreur. N'arrête aucun programme que tu n'as pas lancé (pas de `taskkill /IM node.exe`).
-9. Ne dis « c'est installé » qu'après l'étape 3, et dis ce qui n'a pas pu être vérifié.
+Elle doit annoncer la provenance et le volume de chaque téléchargement, demander ton accord et attendre ta réponse. Ne donne jamais de mot de passe, clé ou jeton dans le chat. Connecte-toi toi-même dans les applications. Conserve les demandes d’accord de Claude et de T3, sans accès complet. Ne modifie aucune consigne personnelle sans accord sur le texte exact. Ne consulte jamais les images privées ni le dossier privé de T3. N’arrête aucun processus que tu n’as pas lancé. N’ouvre aucun port à l’extérieur. Signale les erreurs et les essais omis.
 
-## Étape 1 : regarder ce qu'il y a
+## Avec l’application
 
-```
+1. Vérifie l’empreinte de l’image disque et sa provenance. Depuis le dossier qui contient le DMG et SHA256SUMS, lance `shasum -a 256 -c SHA256SUMS`. En cas de différence, arrête-toi.
+2. Ouvre l’image disque et glisse **NEXUS** dans **Applications**. Éjecte l’image puis ouvre l’application. La signature de développement est locale, sans certificat Developer ID ni notarisation. Si macOS bloque le lancement, ne désactive pas ses protections. Utilise les sources si nécessaire.
+3. Le menu **NEXUS** apparaît en haut de l’écran. La page s’ouvre dans le navigateur. Le menu permet de rouvrir la page, d’afficher les journaux ou les données et de demander l’ouverture à la connexion. Cette dernière option dépend de l’autorisation du système.
+4. Vérifie que le menu Projets s’ouvre et que tu peux enregistrer et relire une note. Pour arrêter le serveur, termine les demandes en cours puis choisis **Quitter NEXUS**. T3 reste indépendant.
+
+Node.js est fourni dans l’application. Les données se trouvent dans `~/Library/Application Support/NEXUS Mac/data`. Pour mettre à jour, sauvegarde tes données à l’arrêt et remplace uniquement l’application. Conserve la précédente pour un retour arrière. Ne déplace pas de fichiers dans le paquet signé.
+
+## Avec Git et Node.js
+
+Utilise un dossier neuf. Git et Node.js 22.16 ou plus récent sont requis. Avec un Mac Apple Silicon, vérifie que `node -p process.arch` renvoie `arm64`.
+
+```bash
+git clone --branch macos --single-branch https://github.com/hudaniere-hue/nexus.git nexus-mac
+cd nexus-mac
 node installation/diagnostic.mjs
+./Lancer-NEXUS.command
 ```
 
-Le script ne change rien. S'il manque quelque chose :
+Tu peux ensuite double-cliquer sur le lanceur dans le Finder. Il garde le serveur au premier plan dans Terminal. Pour le fermer, termine les travaux puis presse Ctrl+C dans cette fenêtre. Si le port est occupé, utilise `./Lancer-NEXUS.command --port 4250`. Laisse la première fenêtre ouverte et vérifie depuis un second terminal dans le même dossier avec `node installation/verifier.mjs`, en ajoutant `--port 4250` si nécessaire.
 
-- **Node.js** absent ou trop ancien : `winget install OpenJS.NodeJS.LTS` (environ 30 Mo). Il faut ensuite rouvrir le terminal.
-- **Git** absent : `winget install Git.Git`.
-- **Claude Code** ou **Antigravity** pour les demandes classiques. Avec **Codex seul**, la personne peut utiliser GPT dans Dot. NEXUS lance `claude.exe` et `agy.exe` directement. Un Claude Code installé par npm (`claude.cmd`) n'est pas reconnu : proposer l'installation native décrite sur la page officielle de Claude Code.
-- La personne se connecte elle-même dans son terminal (`claude`, `agy login` ou `codex login`). Pour Dot, choisir la connexion ChatGPT. Le diagnostic détecte le programme Codex et ne vérifie ni le compte ni son quota. Aucun besoin de clé API.
+Les données sont dans `data/`. Le bouton de mise à jour ne suit que la branche locale `macos` reliée à `origin/macos`. Il vérifie les travaux en cours et les fichiers modifiés et permet de revenir à la version précédente. N’utilise jamais un changement de branche sur une installation Windows pour installer l’édition Mac.
 
-## Étape 2 : l'Atelier T3 Code (facultatif, conseillé)
+## Activer ses outils
 
-Explique : une discussion plus fluide, avec terminal et accords, environ 500 Mo, logiciel séparé sous licence MIT. Si elle dit oui :
-
-```
-node installation/installer-t3.mjs --oui
-```
-
-Tout va dans le dossier `t3\`. Le script vérifie que le lanceur reçu est bien celui attendu.
-À sa première ouverture, T3 montre un écran en anglais (« You're set ») : il suffit de cliquer sur « Start ». « Find my projects » est inutile (NEXUS fournit les projets), et la case des statistiques d'usage peut être décochée.
-Pour Gemini dans l'Atelier, une connexion Google est demandée dans T3 : c'est à la personne de la faire.
-
-## Étape 3 : lancer et vérifier
-
-La personne double-clique sur `Lancer-NEXUS.bat` et garde la fenêtre ouverte. La page s'ouvre sur http://127.0.0.1:4242. Si le port 4242 est pris par un autre programme : `powershell -File Lancer-NEXUS.ps1 -Port 4250`.
-
-```
-node installation/verifier.mjs
-```
-
-(ajouter `--port 4250` si le port a changé). Le premier démarrage de T3 peut prendre une minute.
-
-## Étape 4 : selon ses envies
-
-Demande-lui ce qui l'intéresse. Rien n'est obligatoire.
-
-**Dot et GPT.** Dans **Mon assistant → Discussion générale**, « Fais le point » permet de vérifier le fonctionnement sans modèle. Les jauges indiquent les fenêtres de quota disponibles. Vérifier le mode avant toute question. En hybride, GPT utilise le compte ChatGPT connecté à Codex lorsque les droits et le quota le permettent. La personne peut choisir Confidentiel avec un moteur local configuré. Garder Observation et les droits initiaux, sauf demande explicite.
-
-La voix, le moteur CPU, les extensions et les compagnons sont facultatifs. Lire [DOT.md](DOT.md) pour les prérequis, les licences et les commandes de contrôle. Vérifier le volume et obtenir l’accord de la personne avant chaque installation. Les sources iPhone n’incluent aucune signature. Le compagnon Windows se construit avec .NET 8 et nécessite le runtime Desktop correspondant.
-
-**Ses projets.** Dans la page « Projets », elle ajoute un dossier. Elle peut choisir si les IA ont le droit de le modifier.
-
-**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Le projet NEXUS utilise par défaut le [guide court](GUIDE-IA.md). Les exemples de délégation et d’API restent dans la [référence technique](REFERENCE-IA.md). Pour les autres dossiers, propose la [règle facultative](installation/REGLE-MEMOIRE.md) à la personne. Vérifie les doublons et les consignes anciennes avant tout ajout. La règle 6 s’applique aussi à Codex.
-
-**L'IA locale.** Il faut [Ollama](https://ollama.com). NEXUS propose tout seul les modèles installés. Pour en choisir un, pars de la mémoire de sa carte : le modèle doit être plus petit qu'elle d'au moins 2 Go. Regarde les tailles actuelles sur ollama.com/library au lieu de te fier à ta mémoire. Sans carte graphique, un petit modèle marche, lentement.
-
-**Les images.** Il faut un ComfyUI déjà installé et qui marche seul (dépôt, version portable ou ComfyUI Desktop). S'il n'est pas là, renvoie vers comfy.org : l'installation dépend de la carte (NVIDIA, AMD, Intel). Ensuite :
-
-```
-node installation/brancher-images.mjs --comfy "C:\chemin\ComfyUI"
-```
-
-- Version portable : le sous-dossier `ComfyUI`, à côté de `python_embeded`.
-- ComfyUI Desktop : le dossier choisi à l'installation (il contient `models`), avec `--port 8000`. NEXUS ne sait pas l'ouvrir lui-même : elle le garde ouvert.
-- Peu de mémoire de carte : `--options "--lowvram"`.
-- Le script liste les modèles complets trouvés. Pour une première recette : relancer avec `--recette-exemple <fichier>`.
-- Ses propres recettes : `recettes/LISEZ-MOI.md`. Tu peux transformer pour elle un « Export (API) » de ComfyUI en y posant les trous, et le déposer dans `data\recettes`.
-- Les modèles ont chacun leur licence : signale-la avant de les télécharger.
-
-Recharge la page Images, puis fais-lui créer une image elle-même.
-
-**Ouverture avec Windows**, sans fenêtre :
-
-```
-powershell -ExecutionPolicy Bypass -File installation\demarrage-auto.ps1
-```
-
-`-Retirer` l'enlève.
-
-**Depuis son téléphone** : possible avec Tailscale (`tailscale serve`), réservé à son compte. L'Atelier T3 reste volontairement inaccessible de l'extérieur. Ne le mets en place que si elle le demande.
-
-## Mettre à jour
-
-La page a un bouton « Mettre à jour » (bandeau en haut quand une version sort) : c'est le plus simple, propose-le d'abord. Il fait `git merge --ff-only` puis redémarre NEXUS, et revient seul à la version d'avant si la nouvelle ne démarre pas (journal : `data\logs\mise-a-jour.log`, suivi : `data\mise-a-jour.json`). Il refuse si une IA répond, si une image se crée ou si des fichiers suivis ont été modifiés. Dans ces cas-là, ou à sa demande, fais-le à la main :
-
-1. Regarde `git status`. Des fichiers modifiés par la personne : montre-les et demande quoi en faire. Ne les écrase pas.
-2. Elle ferme NEXUS (fenêtre de `Lancer-NEXUS.bat`).
-3. `git pull --ff-only`, puis lis `CHANGEMENTS.md` et résume-lui ce qui change pour elle.
-4. Si `CHANGEMENTS.md` annonce une nouvelle version de T3 : relancer l'étape 2, avec son accord.
-5. Elle rouvre NEXUS, puis `node installation/verifier.mjs`.
+- **IA** · Ouvre ton terminal et vérifie les programmes installés avec `claude --version`, `agy --version` ou `codex --version`. Le diagnostic vérifie leur présence. Seule une demande volontaire vérifie le compte et ses droits. Les outils installés dans un chemin propre à ton terminal peuvent demander de lancer NEXUS depuis ce terminal.
+- **T3 Code 0.1.16** · Facultatif, environ 168 Mo à télécharger, 500 Mo à prévoir sur le disque. Choisis « Installer l’Atelier T3 » dans le menu Mac ou, depuis les sources, `node installation/installer-t3.mjs --oui` après accord. L’archive officielle est vérifiée avant extraction. Rouvre NEXUS. Accepte le démarrage de T3 et connecte tes propres comptes. N’utilise ni mise à jour indépendante de T3 ni mode réseau. Les services restent sur 127.0.0.1.
+- **Obsidian** · Sélectionne une copie de ton coffre dans le Finder et presse ⌥⌘C pour copier son chemin. Dans Projets, colle-le et choisis la lecture seule. Les fichiers Markdown sont lisibles. Les dossiers de configuration et la corbeille du coffre sont exclus des aperçus et sauvegardes de NEXUS. Les extensions Obsidian, les liens internes et la synchronisation restent gérés par Obsidian. Les sauvegardes NEXUS sont partielles. Garde une sauvegarde indépendante du coffre.
+- **Ollama** · Lance ton installation locale et choisis un de tes modèles. La mémoire unifiée est partagée avec macOS. Vérifie la pression mémoire dans Moniteur d’activité avant un calcul lourd.
+- **ComfyUI** · Commence avec un ComfyUI qui fonctionne déjà. Depuis les sources, lance `node installation/brancher-images.mjs --comfy "/chemin/ComfyUI"`, éventuellement avec `--python "/chemin/venv/bin/python"` et `--port 8000`. Vérifie ensuite tes recettes. Les performances GPU et l’entraînement de modèles restent à valider sur matériel réel.
+- **Drive** · Dans le menu, choisis explicitement le dossier NEXUS du bon compte Google Drive. Avec les sources, définis `NEXUS_GDRIVE_ROOT` avec son chemin absolu avant le lancement. NEXUS ne choisit pas entre tes comptes.
+- **Dot** · Commence par le texte. Les voix, la reconnaissance locale et le micro sont facultatifs. Voir [le guide de Dot](DOT.md). Le paquet CPU Windows n’est pas compatible avec macOS.
+- **Notifications** · Autorise-les depuis NEXUS dans ton navigateur, puis vérifie aussi les réglages de notifications de macOS. L’accès depuis un autre appareil reste un choix séparé. Ne partage jamais le terminal de l’Atelier.
 
 ## Dépannage
 
-- **La page ne s'ouvre pas** : lire la fenêtre de `Lancer-NEXUS.bat`. Démarrage automatique : `data\logs`.
-- **Une IA est « absente »** : vérifier que `claude --version` ou `agy --version` répond dans un terminal neuf, redémarrer NEXUS.
-- **L'Atelier ne s'ouvre pas** : attendre une minute, puis « Relancer » dans la page ; journal dans `data\logs`.
-- **Images, « mémoire insuffisante »** : réduire le format, ajouter `--lowvram`, fermer les jeux.
-- **Désinstaller** : `demarrage-auto.ps1 -Retirer`, fermer NEXUS, supprimer le dossier. Ses données sont dans `data\` : préviens-la avant.
+Si la page ne s’ouvre pas, consulte le journal du menu NEXUS et vérifie si un autre programme utilise le port 4242. Pour accéder à un dossier protégé, autorise uniquement les fichiers nécessaires. Si un assistant manque dans l’application, vérifie son chemin et rouvre NEXUS. Les réglages de confidentialité des dossiers se font dans Réglages Système. N’accorde pas un accès complet au disque pour contourner une erreur.
+
+Pour désinstaller, désactive l’ouverture à la connexion, termine les tâches puis quitte NEXUS. Retire l’application ou la copie des sources après sauvegarde. Conserve tes données et celles de T3 sauf demande explicite de suppression.

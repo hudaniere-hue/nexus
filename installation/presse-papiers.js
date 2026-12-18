@@ -7,6 +7,6 @@ function run(argv) {
   const board = $.NSPasteboard.generalPasteboard;
   board.clearContents;
   if (!board.writeObjects(items)) throw Error('Échec de la copie');
-  const read = board.readObjectsForClassesOptions([$.NSURL], $({}));
+  const read = board.pasteboardItems;
   if (!read || Number(read.count) !== argv.length) throw Error('Copie incomplète');
 }

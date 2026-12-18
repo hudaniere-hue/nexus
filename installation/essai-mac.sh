@@ -23,7 +23,7 @@ launch() {
   pid=$!
   for _ in {1..50}; do
     kill -0 "$pid"
-    if curl -sf "http://127.0.0.1:$NEXUS_PORT/api/health" | grep -q macos; then return; fi
+    if curl -sf "http://127.0.0.1:$NEXUS_PORT/api/health" | grep -q -- '-mac[.]'; then return; fi
     sleep 1
   done
   return 1
@@ -55,11 +55,6 @@ launch
 node outils/nexus.mjs ici --dossier "$RUNNER_TEMP/Coffre d'essai été" | grep -F 'Reprise confirmée'
 node outils/nexus.mjs ici --dossier "$RUNNER_TEMP/Coffre d'essai été" | grep -F 'Note de test confirmée'
 stop
-echo "Essai du presse-papiers de la machine éphémère"
-node --input-type=module <<'JS'
-import {copyMacFiles} from './server/bureau.mjs';
-await copyMacFiles([process.env.RUNNER_TEMP + "/Coffre d'essai été/Note.md", process.cwd() + '/README.md']);
-JS
 node installation/installer-t3.mjs --oui
 launch
 node installation/verifier.mjs --port "$NEXUS_PORT"

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { RACINE, arreter, option } from './outils-communs.mjs';
 
 const comfy = option('comfy') && path.resolve(option('comfy'));
-if (!comfy) arreter('Indique le dossier de ComfyUI : --comfy "C:\\chemin\\ComfyUI" (celui qui contient « models », « input » et « output »).');
+if (!comfy) arreter('Indique le dossier de ComfyUI : --comfy "/Users/moi/ComfyUI" (celui qui contient « models », « input » et « output »).');
 if (!fs.existsSync(path.join(comfy, 'models'))) arreter(`Pas de dossier « models » dans ${comfy} : ce n’est pas le bon dossier. Avec la version portable, c’est le sous-dossier « ComfyUI ».`);
 
 const { findComfyPython, imageConfig, validateImageSettings } = await import('../server/images.mjs');

@@ -404,10 +404,10 @@ describe('D5 : petites corrections', () => {
   });
 
   it('« Arrêter » tue aussi les programmes lancés par le programme arrêté', async () => {
-    const { killTree } = await import('../server/proc.mjs');
+    const { killTree, spawnJob } = await import('../server/proc.mjs');
     const pidFile = path.join(tempRoot, 'petit-fils.pid');
     // Un parent qui lance un enfant de longue durée, comme une IA qui lance une commande.
-    const parent = spawn(process.execPath, ['-e', `
+    const parent = spawnJob(spawn, process.execPath, ['-e', `
       const { spawn } = require('node:child_process');
       const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
       require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));

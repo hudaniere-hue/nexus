@@ -16,7 +16,7 @@ if (sante) {
   const o = etat?.env?.tools || {};
   const dot = await lireJson(`${base}/api/dot/status`, 5000);
   const codexDot = Boolean(o.codex?.available && dot?.enabled && dot.allowed);
-  dire(o.claude?.available || o.agy?.available || codexDot ? true : (sante.edition === 'macos' ? null : false), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'}, Codex ${o.codex?.available ? 'présent' : 'absent'}`);
+  dire(o.claude?.available || o.agy?.available || codexDot ? true : (sante.version?.includes('-mac.') ? null : false), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'}, Codex ${o.codex?.available ? 'présent' : 'absent'}`);
   dire(dot?.enabled ? Boolean(dot.allowed) : dot ? null : false,
     `Dot · ${dot?.enabled ? (dot.allowed ? 'service disponible' : 'accès refusé') : dot ? 'désactivé' : 'sans réponse'} (compte et voix non testés)`);
   for (const f of ['/', '/js/app.mjs', '/css/nexus.css', '/js/dot/ui.mjs', '/css/dot.css']) {

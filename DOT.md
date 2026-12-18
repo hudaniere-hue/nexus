@@ -237,6 +237,31 @@ Les dossiers ne sont pas synchronisés automatiquement. Les exports complexes, e
 
 ## Installation et vérification techniques
 
+### Mac Apple Silicon
+
+La discussion écrite est utilisable sans installer la voix. Pour les options Python, utilise Python 3.12 arm64 et un environnement personnel. Avec l’application, ouvre Terminal et exécute d’abord les deux lignes suivantes. Avec les sources, place-toi à la racine du dépôt et utilise le dossier de données de cette installation.
+
+```bash
+cd /Applications/NEXUS.app/Contents/Resources/nexus
+export NEXUS_DATA_DIR="$HOME/Library/Application Support/NEXUS Mac/data"
+```
+
+Installe seulement la fonction voulue après avoir vérifié l’espace disponible et les licences. Compte environ 1 à 2 Go de téléchargement pour la voix, environ 2 Go pour le modèle CPU, selon les paquets déjà installés. Aucun modèle n’est inclus dans le DMG.
+
+```bash
+# Voix françaises et transcription locale
+python3.12 -I -B -X utf8 outils/dot-modeles.py --installer
+python3.12 -I -B -X utf8 outils/dot-modeles.py --verifier
+
+# Modèle de texte CPU facultatif, indépendant de la voix
+python3.12 -I -B -X utf8 outils/dot-modeles.py --cpu --installer
+python3.12 -I -B -X utf8 outils/dot-modeles.py --cpu --verifier
+```
+
+Si le moteur CPU annonce une accélération GPU, le contrôle refuse le paquet. Les essais réels du microphone et des voix restent à effectuer sur le Mac du volontaire. Autorise le micro uniquement pour la page locale. Les mentions d’Outlook classique et du compagnon Windows ci-dessous concernent Windows.
+
+### Windows et références communes
+
 Dot utilise `node:sqlite` à la demande. Prévoir Node.js avec ce module disponible sans option, par exemple Node.js 26 utilisé pour les essais. Sur un environnement incompatible, le reste de NEXUS peut démarrer. La variable `NEXUS_NO_DOT=1` désactive le service Dot au lancement.
 
 Le texte sur GPU utilise Ollama déjà installé. Le texte en ligne utilise Codex connecté à ChatGPT. Les deux environnements Python sont facultatifs et indépendants. Les commandes suivantes s’exécutent à la racine de l’installation avec Python 3.12 x64 sous Windows. Elles ne sont à lancer que pour une nouvelle installation ou une réparation.

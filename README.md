@@ -1,80 +1,32 @@
-# NEXUS
+# NEXUS pour Mac · Alpha
 
-NEXUS réunit tes IA et tes projets dans une page web locale sur ton PC Windows.
+NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette édition indépendante part de la version publique 1.23.1. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
 
-- **[Dot, ton assistant](DOT.md)** pour discuter par écrit ou à la voix, consulter un projet et préparer des missions. Dot peut utiliser GPT avec ton compte ChatGPT connecté à Codex, ou un modèle sur ton PC.
-- **Les quotas Gemini et Codex** dans l’accueil, la file et l’Atelier T3, avec les périodes réellement fournies par chaque compte.
+## Premier essai
 
-- **Claude Code** et **Antigravity (Gemini)** : demandes, conversations, duel de réponses, relecture de l'une par l'autre. Ces fonctions demandent au moins une des deux IA.
-- **tes projets**, avec une mémoire que les IA lisent et tiennent à jour (état, journal, consignes) ;
-- **l'Atelier T3 Code** (facultatif) : une discussion plus fluide, avec terminal et demandes d'accord ;
-- **une IA locale** par Ollama (facultatif), avec les modèles que *tu* as installés ;
-- **tes images** par ComfyUI (facultatif), avec *tes* recettes et *tes* modèles.
+Consulte le [guide Mac](INSTALLER.md) pour l’application ou les sources. La page s’ouvre sur [cet ordinateur](http://127.0.0.1:4242/). Commence par un dossier de démonstration et garde les demandes d’accord actives.
 
-Aucun modèle n'est fourni, aucune carte graphique n'est obligatoire. La mise à jour ne télécharge aucun modèle et n’ajoute aucun compte. NEXUS interroge les outils installés pour lire tes quotas, sans envoyer de question.
+1. Ajoute un dossier dans **Projets**. Choisis la lecture seule pour commencer.
+2. Enregistre une phrase dans **État**, ajoute une note au **Journal** et rouvre le projet.
+3. Dans **Mon assistant**, demande « Fais le point » pour consulter les compteurs sans modèle.
+4. Si tu as déjà des comptes IA, connecte les outils de ton choix sur ce Mac. Les demandes classiques utilisent Claude Code ou Antigravity. Codex permet notamment d’utiliser GPT dans Dot. L’Atelier T3 intègre un terminal et ses propres demandes d’accord.
 
-> **À lire avant.** NEXUS lance des IA capables de lire et de modifier des fichiers de ton PC, avec tes propres abonnements. L'Atelier contient un terminal. Ne l'ouvre jamais sur Internet, garde les demandes d'accord actives, et sauvegarde tes projets importants. C'est un projet personnel partagé tel quel, sans garantie.
+**Raccourcis** · ⌘K ouvre la palette. ⌘Entrée envoie la demande dans les champs compatibles. F9 et F10 contrôlent les panneaux de l’Atelier. Selon le clavier, maintiens aussi la touche fn.
 
-## Il te faut
+## Ce qui reste sur le Mac
 
-- Windows 10 ou 11 ;
-- [Node.js](https://nodejs.org) 22.16 ou plus récent (la version LTS convient) ;
-- [Git](https://git-scm.com) ;
-- Claude Code, Antigravity (`agy`) ou Codex connecté à ChatGPT pour utiliser GPT dans Dot.
+Tes comptes, tes réglages et tes dossiers restent propres à cette installation. Une demande à une IA distante transmet les éléments choisis au fournisseur correspondant. Vérifie le contexte, les droits et les pièces jointes avant l’envoi. N’expose jamais le terminal T3 sur le réseau.
 
-## Installer : ton IA s'en charge
+Les modèles, voix et logiciels facultatifs se téléchargent séparément avec ton accord. Les fonctions propres à Windows, notamment Outlook classique, les programmes .exe et le compagnon de bureau Windows, ne sont pas incluses dans l’application Mac. L’intégration T3 autonome demande un Mac Apple Silicon. Le fonctionnement sur Mac Intel reste expérimental.
 
-Ouvre ton assistant de programmation dans le dossier où tu veux ranger NEXUS, puis colle :
+## Pour contribuer
 
-```
-Installe NEXUS depuis https://github.com/hudaniere-hue/nexus.git : clone le dépôt, puis lis INSTALLER.md en entier et suis-le.
-Demande-moi avant chaque téléchargement.
-```
+La branche `macos` a son propre circuit de validation et de mise à jour. Aucun changement de cette branche ne doit être fusionné automatiquement dans `main`. Les améliorations Windows sont à reprendre une par une après vérification.
 
-À la main : clone le dépôt, puis double-clique sur `Lancer-NEXUS.bat`. La page s'ouvre sur http://127.0.0.1:4242.
+- [Installer et dépanner](INSTALLER.md)
+- [Essais sur Mac et construction](installation/ESSAIS-MAC.md)
+- [Guide de Dot](DOT.md)
+- [Guide pour les IA](GUIDE-IA.md) et [référence technique](REFERENCE-IA.md)
+- [Historique](CHANGEMENTS.md) et [licence MIT](LICENSE)
 
-## Essayer Dot
-
-Ouvre **Mon assistant → Discussion générale** et écris « Fais le point » pour lire les compteurs sans interroger un modèle. Pour discuter avec GPT, vérifie que Codex est connecté à ChatGPT. Dot refuse les clés d’API pour cette connexion. Les messages consomment le quota de ton compte. Les fonctions Claude et Gemini restent disponibles séparément.
-
-Une nouvelle installation démarre en **Observation**. Les missions qui interrogent une IA, les actions de projet et la coordination T3 nécessitent des autorisations supplémentaires. Pour garder une discussion sur le PC, choisis **Confidentiel** avant le premier message et configure un moteur local.
-
-[Guide de Dot](DOT.md) · [Sources du compagnon Windows](compagnons/windows) · [Projet iPhone et signature](compagnons/iphone/GUIDE.md). Les voix, modèles et applications compilées s’installent séparément.
-
-## Mettre à jour
-
-Quand une nouvelle version sort, un bandeau « Mise à jour disponible » apparaît en haut de la page (NEXUS regarde au démarrage puis toutes les 6 heures ; « Vérifier » en bas du menu pour regarder tout de suite). Clique sur **« Mettre à jour »** : NEXUS se met à jour et redémarre tout seul, la page se recharge. Si la nouvelle version ne démarrait pas, NEXUS revient seul à la version d'avant au bout de deux minutes.
-
-Le bouton refuse (et dit pourquoi) pendant qu'une IA répond ou qu'une image se crée, ou si tu as modifié des fichiers de NEXUS toi-même. Dans ce cas, ou si NEXUS n'a pas été installé avec Git : demande à ton IA « mets NEXUS à jour » dans le dossier de NEXUS, ou ferme NEXUS, lance `git pull --ff-only`, puis rouvre-le.
-Tes données (`data\`) et l'Atelier (`t3\`) ne sont jamais touchés par une mise à jour, ni envoyés avec Git.
-
-## Où sont tes données
-
-Tout est dans `data\` : réglages, projets, conversations, recettes, images. NEXUS n'a pas de serveur à lui et n'écoute que sur ton PC. Ce que tu demandes à Claude ou à Gemini part chez Anthropic ou Google, comme d'habitude. Avec GPT, Dot envoie le texte et le contexte autorisé à OpenAI. En mode hybride, certains échanges locaux peuvent être repris dans une question distante. L’audio est traité sur le PC. L’historique de Dot reste dans `data/.local/dot/`. Les extensions de courrier, d’agenda, d’accès distant et de notification sont désactivées au départ.
-
-Les images créées sont rangées dans un dossier « privé ». C'est une **consigne** donnée aux IA (`AGENTS.md`, `.claude\settings.json`), pas un coffre-fort : une IA lancée ailleurs sur ton PC, avec tous les droits, pourrait le lire.
-
-## Ce qui a été essayé
-
-NEXUS a été mis au point sur Windows 11, avec une carte AMD de 16 Go. Les limites de mémoire s'adaptent à ta carte et à ton PC, mais les cartes NVIDIA et Intel n'ont pas été essayées. Elles ne comptent que pour les images et l'IA locale.
-
-## Ce que les IA lisent au démarrage
-
-Dans **Projets**, sélectionne NEXUS pour voir les fichiers demandés à l’IA. Par défaut, seul le [guide court](GUIDE-IA.md) est systématique, en complément de l’état, des consignes et du journal récent. Le mode d’emploi, l’[historique](CHANGEMENTS.md) et la [référence technique](REFERENCE-IA.md) sont disponibles sur demande.
-
-La mise à jour conserve les réglages personnalisés et les autres projets. Si ta fiche demande déjà le README à chaque fois, tu peux le passer sur **Sur demande** et mettre le guide sur **Toujours lu**. Vérifie aussi les éventuelles consignes personnelles de ton assistant. NEXUS ne les modifie pas.
-
-La liste indique des chemins à l’IA quand elle peut accéder au dossier. Dot garde ses propres règles de partage et de sélection des références.
-
-## Pour les curieux
-
-- `server\` : le serveur (Node.js, aucune dépendance) ; `public\` : la page ; `moteurs\` : le pont vers ComfyUI ;
-- `outils\nexus.mjs` : tout faire depuis un terminal (`node outils\nexus.mjs aide`) ;
-- [Référence des IA](REFERENCE-IA.md) pour les commandes, la délégation et les exemples d’API ;
-- `npm test` : la suite de tests, sans appel à une IA.
-
-T3 Code est un logiciel séparé, sous licence MIT (github.com/pingdotgg/t3code), téléchargé chez son auteur au moment de l'installation.
-
-## Licence
-
-NEXUS est sous licence MIT (fichier `LICENSE`) : tu peux l'utiliser, le modifier et le partager librement, en gardant la mention de licence.
+T3 Code est un [logiciel distinct sous licence MIT](https://github.com/pingdotgg/t3code). L’application embarque Node.js avec ses mentions de licence.

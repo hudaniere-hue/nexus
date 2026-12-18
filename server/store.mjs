@@ -127,13 +127,13 @@ const DEFAULT_MISSIONS = [
 const DEFAULT_NODES = [
   {
     id: 'local',
-    name: 'Ce PC — Local',
+    name: process.platform === 'darwin' ? 'Ce Mac — Local' : 'Ce PC — Local',
     type: 'local',
     sshAlias: '',
     remoteOs: 'windows',
     defaultCwd: os.homedir(),
     agents: ['agy', 'claude'],
-    notes: 'Ce PC : les IA y sont lancées directement.',
+    notes: 'Les IA sont lancées directement sur cet ordinateur.',
     lastCheck: null,
   },
 ];
