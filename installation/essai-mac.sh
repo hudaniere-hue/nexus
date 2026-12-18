@@ -66,7 +66,21 @@ node outils/nexus.mjs ici --dossier "$RUNNER_TEMP/Coffre d'essai été" | grep -
 node outils/nexus.mjs ici --dossier "$RUNNER_TEMP/Coffre d'essai été" | grep -F 'Note de test confirmée'
 stop
 node installation/installer-t3.mjs --oui
+node installation/installer-t3.mjs --oui # relancer sans retélécharger ni écraser
 launch
-node installation/verifier.mjs --port "$NEXUS_PORT"
+if ! node installation/verifier.mjs --port "$NEXUS_PORT"; then
+  node --input-type=module <<'JS'
+import fs from 'node:fs/promises';
+const stats = await (await fetch('http://127.0.0.1:46271/api/t3/etat')).json();
+console.error('Atelier', stats.garde?.etat, 'relances', stats.garde?.relances, 'relais', stats.relaisOk);
+const log = process.env.NEXUS_DATA_DIR + '/logs/t3-' + new Date().toISOString().slice(0, 10) + '.err.log';
+const trace = await fs.readFile(log, 'utf8').catch(() => '');
+const codes = ['ENOENT', 'EACCES', 'EADDRINUSE', 'MODULE_NOT_FOUND', 'dlopen', 'Library not loaded',
+  'not found', 'Bun', 'SQLite', 'unknown option', 'missing', 'permission', 'failed', 'panic'];
+console.error('Codes reconnus', codes.filter(c => trace.toLowerCase().includes(c.toLowerCase())));
+// Ne jamais consigner la sortie brute, qui pourrait contenir un jeton de démarrage.
+JS
+  exit 1
+fi
 curl -sf "http://127.0.0.1:$NEXUS_PORT/api/t3/etat" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const t=JSON.parse(s);if(!t.configure||!t.serveurOk||!t.relaisOk)process.exit(1)})"
 stop

@@ -31,10 +31,30 @@ export async function installMacT3() {
   if (!drapeau('oui')) throw Error('T3 Code 0.1.16 est facultatif. Environ 168 Mo à télécharger, 500 Mo à prévoir. Après accord, ajoute --oui.');
   const base = process.env.NEXUS_DATA_DIR ? path.join(path.resolve(process.env.NEXUS_DATA_DIR), '.local') : RACINE;
   const home = path.join(base, 't3', 'home');
-  const dir = path.join(home, 'runtime', 'versions', T3_VERSION);
-  const target = path.join(dir, 't3');
-  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  const tmp = await fs.mkdtemp(path.join(dir, '.installation-'));
+  await prepareRuntime(home);
+  const { getSettings, saveSettings } = await import('../server/store.mjs');
+  const before = (await getSettings()).t3 || {};
+  await saveSettings({ t3: { ...before, home, cli: '', actif: true } });
+  console.log('T3 Code est prêt. Rouvre NEXUS pour activer l’Atelier.');
+}
+
+// Le serveur a besoin de ses ressources voisines, même si le binaire seul répond à --version.
+export async function publishRuntime(stage, dir) {
+  await fs.writeFile(path.join(stage, '.install-complete'), T3_VERSION + '\n', { flag: 'wx' });
+  await fs.rename(stage, dir);
+}
+
+async function prepareRuntime(home) {
+  const versions = path.join(home, 'runtime', 'versions');
+  const dir = path.join(versions, T3_VERSION);
+  await fs.mkdir(versions, { recursive: true, mode: 0o700 });
+  const current = await fs.lstat(dir).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (current) {
+    if (current.isDirectory() && (await fs.readFile(path.join(dir, '.install-complete'), 'utf8').catch(() => '')).trim() === T3_VERSION &&
+        (await fs.lstat(path.join(dir, 't3')).catch(() => null))?.isFile()) return;
+    throw Error('Une installation de T3 existe déjà sans marque de fin. Aucun fichier remplacé.');
+  }
+  const tmp = await fs.mkdtemp(path.join(versions, '.installation-'));
   try {
     const tar = path.join(tmp, 'archive.tar.gz');
     console.log('Téléchargement de T3 Code ' + T3_VERSION + ' pour Apple Silicon…');
@@ -42,11 +62,11 @@ export async function installMacT3() {
     if (!res.ok) throw Error('GitHub a répondu ' + res.status);
     await pipeline(res.body, createWriteStream(tar, { flags: 'wx' }));
     await verifyArchive(tar);
-    await exec('/usr/bin/tar', ['-xzf', tar, '-C', tmp], { timeout: 60000 });
-    const files = await fs.readdir(tmp, { recursive: true, withFileTypes: true });
-    const bins = files.filter(e => e.isFile() && e.name === 't3');
-    if (bins.length !== 1) throw Error('Structure de l’archive T3 inattendue.');
-    const bin = path.join(bins[0].parentPath, bins[0].name);
+    const stage = path.join(tmp, 'runtime');
+    await fs.mkdir(stage, { mode: 0o700 });
+    await exec('/usr/bin/tar', ['-xzf', tar, '-C', stage, '--strip-components=1'], { timeout: 60000 });
+    const bin = path.join(stage, 't3');
+    if (!(await fs.lstat(bin)).isFile()) throw Error('Structure de l’archive T3 inattendue.');
     await fs.chmod(bin, 0o755);
     const { stdout, stderr } = await exec(bin, ['--version'], {
       env: { ...process.env, T3CODE_HOME: home, T3CODE_TELEMETRY_ENABLED: 'false', DO_NOT_TRACK: '1' },
@@ -57,11 +77,7 @@ export async function installMacT3() {
       if (process.env.GITHUB_ACTIONS === 'true') console.error('Réponse à --version :', JSON.stringify(version.slice(0, 120)));
       throw Error('Version T3 inattendue.');
     }
-    await fs.rename(bin, target);
-    const { getSettings, saveSettings } = await import('../server/store.mjs');
-    const before = (await getSettings()).t3 || {};
-    await saveSettings({ t3: { ...before, home, cli: '', actif: true } });
-    console.log('T3 Code est prêt. Rouvre NEXUS pour activer l’Atelier.');
+    await publishRuntime(stage, dir);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

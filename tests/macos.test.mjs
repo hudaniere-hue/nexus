@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { parseLaunch, inspectPort, macPath } from '../installation/lancer-mac.mjs';
-import { matchesMacT3Version, verifyArchive } from '../installation/t3-mac.mjs';
+import { matchesMacT3Version, verifyArchive, publishRuntime } from '../installation/t3-mac.mjs';
 import { macOllama, copyMacFiles, openFolder } from '../server/bureau.mjs';
 import { findComfyPython } from '../server/images.mjs';
 
@@ -132,4 +132,21 @@ test('Mac · choix de dossier local, annulation et refus distant', async () => {
   assert.deepEqual(await chooseMacFolder({ ...options, execute: async () => ({stdout:'\n'}) }), { path: '' });
   await assert.rejects(chooseMacFolder({ ...options, local: false }), err => err.statusCode === 403);
   await assert.rejects(chooseMacFolder({ ...options, platform: 'win32' }), err => err.statusCode === 501);
+});
+
+test('Mac · T3 conserve son interface et ses bibliothèques sans écraser une installation existante', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'mac-runtime-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const dir = path.join(root, '0.1.16');
+  const stage = path.join(root, 'stage');
+  await mkdir(path.join(stage, 'lib'), { recursive: true });
+  await writeFile(path.join(stage, 't3'), 'exécutable fictif');
+  await writeFile(path.join(stage, 'lib', 'interface.html'), 'interface fictive');
+  await publishRuntime(stage, dir);
+  assert.equal(await readFile(path.join(dir, 'lib', 'interface.html'), 'utf8'), 'interface fictive');
+  assert.equal((await readFile(path.join(dir, '.install-complete'), 'utf8')).trim(), '0.1.16');
+  await mkdir(stage);
+  await writeFile(path.join(stage, 't3'), 'autre fichier');
+  await assert.rejects(publishRuntime(stage, dir));
+  assert.equal(await readFile(path.join(dir, 't3'), 'utf8'), 'exécutable fictif');
 });
