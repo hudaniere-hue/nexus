@@ -1,5 +1,4 @@
 const SERVER_DOWN_MESSAGE = 'Le serveur NEXUS ne répond pas (arrêté, ou PC éteint ou en veille). '
-  + 'S’il tourne en arrière-plan, il redémarre tout seul en moins d’une minute : réessaie ensuite. '
   + 'Sinon, relance NEXUS sur le Mac.';
 
 async function requestJson(url, options = {}) {
@@ -35,6 +34,7 @@ export const api = {
   createNode: (payload) => requestJson('/api/nodes', { method: 'POST', body: JSON.stringify(payload) }),
   deleteNode: (id) => requestJson(`/api/nodes/${id}`, { method: 'DELETE' }),
   testNode: (id) => requestJson(`/api/nodes/${id}/test`, { method: 'POST' }),
+  chooseMacFolder: () => requestJson('/api/mac/choisir-dossier', { method: 'POST' }),
   createProject: (payload) => requestJson('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
   deleteProject: (id) => requestJson(`/api/projects/${id}`, { method: 'DELETE' }),
   updateProject: (id, payload) => requestJson(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),

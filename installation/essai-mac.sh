@@ -49,6 +49,14 @@ await request('/api/projects/' + project.id + '/state', { etat: 'Reprise confirm
 await request('/api/projects/' + project.id + '/journal', { author:'Essai', text:'Note de test confirmée' });
 const foreign = await fetch(base + '/api/state', { headers: {Origin:'https://example.invalid'} });
 assert.equal(foreign.status,403);
+const dialog = await fetch(base + '/api/mac/choisir-dossier', {method:'POST'});
+assert.equal(dialog.status,403); // un outil sans origine de page ne peut ouvrir le sélecteur
+const { chooseMacFolder } = await import('./server/bureau.mjs');
+const { execFileSync } = await import('node:child_process');
+await chooseMacFolder({local:true, execute:async (_exe, args) => {
+  execFileSync('/usr/bin/osacompile', ['-o',process.env.RUNNER_TEMP + '/selecteur.scpt',...args]);
+  return {stdout:''};
+}});
 JS
 stop
 launch

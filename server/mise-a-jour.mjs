@@ -73,21 +73,29 @@ function versionDe(texteJson) {
   }
 }
 
-/** « 1.21.0 » → [1, 21, 0] ; comparaison simple, sans suffixe. */
+/** « 1.21.0 » → [1, 21, 0] ; comparaison de la base puis de la préversion Mac. */
 function compareVersions(a, b) {
   const pa = String(a).split('.').map((x) => parseInt(x, 10) || 0);
   const pb = String(b).split('.').map((x) => parseInt(x, 10) || 0);
   for (let i = 0; i < 3; i++) {
     if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
   }
-  return 0;
+  // Les canaux alpha, bêta et RC Mac peuvent partager la même base Windows.
+  const pre = text => {
+    const m = /-mac\.(alpha|beta|rc)\.(\d+)$/.exec(text);
+    return m ? [1 + ['alpha', 'beta', 'rc'].indexOf(m[1]), Number(m[2])] : [4, 0];
+  };
+  const [canalA, nA] = pre(a);
+  const [canalB, nB] = pre(b);
+  return canalA - canalB || nA - nB;
 }
 
 /** Sections de CHANGEMENTS.md plus récentes que la version locale (« ## 1.21.0 … »), 6 000 caractères au plus. */
 export function notesDepuis(changements, versionLocale) {
   const sections = String(changements || '').split(/^(?=## )/m).filter((s) => s.startsWith('## '));
   const nouvelles = sections.filter((s) => {
-    const v = (s.match(/^##\s+v?(\d+\.\d+\.\d+)/) || [])[1];
+    const v = (s.match(/^##\s+v?(\d+\.\d+\.\d+(?:-mac\.(?:alpha|beta|rc)\.\d+)?)/) || [])[1];
+    if (versionLocale?.includes('-mac.') && !v?.includes('-mac.')) return false;
     return v && (!versionLocale || compareVersions(v, versionLocale) > 0);
   });
   // Sans version locale lisible : la plus récente seulement. Aucune section plus récente : pas de notes.
@@ -173,7 +181,7 @@ export async function verifierMiseAJour({ reseau = true } = {}) {
       out.notes = notesDepuis(chg.out, vLocale);
       const fichiers = noms.out ? noms.out.split('\n') : [];
       out.fichiersChanges = fichiers.length;
-      out.t3Change = fichiers.some((f) => /^installation\/installer-t3\.mjs$/.test(f));
+      out.t3Change = fichiers.some((f) => /^installation\/(?:installer-t3|t3-mac)\.mjs$/.test(f));
       if (avance > 0) out.message = 'Ce dossier a des changements à lui (commits) que le dépôt n’a pas : la mise à jour automatique n’est pas possible. Demande à ton IA de regarder `git status` et `git log`.';
     }
     cache = out;

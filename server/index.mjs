@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { chooseMacFolder } from './bureau.mjs';
 import { clampTimeout, resolveTimeout } from './limits.mjs';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -796,6 +797,12 @@ async function handleApi(req, res, urlObj, dot) {
   }
 
   // 4. Projets, Scanner & Snapshots
+  if (method === 'POST' && pathname === '/api/mac/choisir-dossier') {
+    // Réserver la fenêtre au navigateur de ce Mac, même si Tailscale est configuré.
+    const host = String(req.headers.host || '');
+    const local = /^(127\.0\.0\.1|localhost):\d+$/.test(host) && req.headers.origin === 'http://' + host;
+    return sendJson(res, 200, await chooseMacFolder({ local }));
+  }
   if (method === 'POST' && pathname === '/api/projects') {
     const body = await readBodyJson(req);
     if (!body.name || !body.path) return sendError(res, 400, 'Nom et chemin du dossier requis.');

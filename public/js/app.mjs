@@ -234,6 +234,7 @@ function openNewMissionModal() {
 function openProjectModal(project = null) {
   const nodes = appState.data?.nodes || [];
   const nodeId = project?.nodeId || 'local';
+  const mac = appState.data?.env?.platform?.startsWith('Darwin') && ['localhost', '127.0.0.1'].includes(location.hostname);
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   openGenericModal(`
     <div class="card-header">
@@ -249,7 +250,7 @@ function openProjectModal(project = null) {
       <div class="form-row">
         <div class="field"><label>Machine où se trouve le dossier</label>
           <select id="np-node">${nodes.map((n) => `<option value="${esc(n.id)}" ${n.id === nodeId ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>Chemin complet sur cette machine</label><input type="text" id="np-path" placeholder="Ex. /Users/moi/Documents/Projet" value="${esc(project?.path)}"></div>
+        <div class="field"><label for="np-path">Chemin complet sur cette machine</label>${mac ? '<button id="np-pick" type="button" class="btn btn-ghost btn-sm">Choisir un dossier…</button>' : ''}<input type="text" id="np-path" placeholder="Ex. /Users/moi/Documents/Projet" value="${esc(project?.path)}"></div>
       </div>
       <p class="muted" style="margin:0;font-size:0.76rem">Dossier de ce PC : vérifié tout de suite. Dossier d’un autre PC : vérifié au lancement d’une mission.</p>
       <div class="field"><label>Description</label><input type="text" id="np-desc" placeholder="Optionnel" value="${esc(project?.description)}"></div>
@@ -264,6 +265,25 @@ function openProjectModal(project = null) {
       </div>
     </div>
   `, (card, close) => {
+    const pick = card.querySelector('#np-pick');
+    if (pick) {
+      const node = card.querySelector('#np-node');
+      const refresh = () => { pick.hidden = node.value !== 'local'; };
+      node.addEventListener('change', refresh);
+      refresh();
+      pick.addEventListener('click', async () => {
+        if (node.value !== 'local') return;
+        pick.disabled = true;
+        try {
+          const selected = await api.chooseMacFolder();
+          if (!selected.path || node.value !== 'local' || !pick.isConnected) return;
+          card.querySelector('#np-path').value = selected.path;
+          const name = card.querySelector('#np-name');
+          if (!name.value.trim()) name.value = selected.path.split('/').pop() || '';
+        } catch (e) { notify(e.message, 'err'); }
+        finally { pick.disabled = false; }
+      });
+    }
     card.querySelector('#np-save').addEventListener('click', async () => {
       const payload = {
         name: card.querySelector('#np-name').value.trim(),

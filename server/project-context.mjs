@@ -440,7 +440,8 @@ export function buildProjectToolsBlock(projectId, { port = 4242, outilPath = '',
   const safeId = assertSafeId(projectId);
   const resolvedOutil = outilPath || process.env.NEXUS_OUTIL || path.resolve(import.meta.dirname, '..', 'outils', 'nexus.mjs');
   const portFlag = port ? `--port ${Number(port)} ` : '';
-  const cmd = `node "${resolvedOutil}" ${portFlag}`.trim();
+  const nodeBin = process.env.NEXUS_MAC_BUNDLE === '1' ? JSON.stringify(process.execPath) : 'node';
+  const cmd = `${nodeBin} "${resolvedOutil}" ${portFlag}`.trim();
   const title = heading || `Outils NEXUS disponibles (port ${Number(port) || 4242}) :`;
   const lines = [
     title,

@@ -21,7 +21,7 @@ cp installation/mac/Demarrage.txt "$res/"
 cp installation/mac/Demarrage.txt "$disk/À lire.txt"
 ln -s /Applications "$disk/Applications"
 # Aucune inclusion du dossier de travail, des comptes, des journaux ou des installations T3.
-git archive HEAD -- LICENSE package.json server public recettes outils moteurs installation/*.mjs installation/presse-papiers.js GUIDE-IA.md INSTALLER.md README.md DOT.md REFERENCE-IA.md CHANGEMENTS.md AGENTS.md | tar -xf - -C "$root"
+git archive HEAD -- LICENSE package.json server public recettes outils moteurs installation/*.mjs installation/presse-papiers.js installation/REGLE-MEMOIRE.md GUIDE-IA.md INSTALLER.md README.md DOT.md REFERENCE-IA.md CHANGEMENTS.md AGENTS.md | tar -xf - -C "$root"
 test ! -e "$root/data" && test ! -e "$root/t3"
 nodebin="$(node -p 'process.execPath')"
 cp "$nodebin" "$mac/node"

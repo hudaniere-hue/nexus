@@ -16,6 +16,7 @@ let check = """
   if (!button) return 'attente';
   button.click();
   const field = document.querySelector('#np-path');
+  if (!document.querySelector('#np-pick')) return 'sélecteur';
   if (!field || !field.placeholder.includes('/Users/')) return 'chemin';
   const edit = document.querySelector('#np-edit');
   if (!edit || ![...edit.options].some(o => o.value === 'none')) return 'droits';

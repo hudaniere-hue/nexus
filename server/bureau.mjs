@@ -52,3 +52,29 @@ function isExecutable(file) {
     return fs.statSync(file).isFile();
   } catch { return false; }
 }
+
+let choosing = false;
+// Aucune donnée fournie par le navigateur n’entre dans le script AppleScript.
+const chooser = [
+  'try',
+  '  return POSIX path of (choose folder with prompt "Choisis le dossier de ton projet NEXUS")',
+  'on error number -128',
+  '  return ""',
+  'end try',
+].join('\n');
+
+export async function chooseMacFolder({ local, platform = process.platform, execute = run }) {
+  if (!local) throw problem('Le choix du dossier est réservé à la page locale.', 403);
+  if (platform !== 'darwin') throw problem('Ce sélecteur demande macOS.', 501);
+  if (choosing) throw problem('Une fenêtre de choix est déjà ouverte.', 409);
+  choosing = true;
+  try {
+    const { stdout } = await execute('/usr/bin/osascript', ['-e', chooser], { timeout: 120000 });
+    const file = String(stdout).replace(/\r?\n$/, '');
+    if (!file) return { path: '' };
+    if (!path.posix.isAbsolute(file) || /[\0\n\r]/.test(file)) throw Error('chemin inattendu');
+    return { path: file === '/' ? file : file.replace(/\/$/, '') };
+  } catch {
+    throw problem('Choix du dossier indisponible. Dans le Finder, copie le chemin avec ⌥⌘C et colle-le ici.');
+  } finally { choosing = false; }
+}

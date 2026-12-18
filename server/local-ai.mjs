@@ -10,6 +10,7 @@
 
 import { execFile, spawn as spawnChild } from 'node:child_process';
 import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { macOllama } from './bureau.mjs';
 import { killTree } from './proc.mjs';
@@ -50,6 +51,15 @@ export function ollamaBase() {
   return raw;
 }
 
+/** Sur Apple Silicon, éviter de proposer d'emblée le gros modèle d'un Mac plus puissant.
+ * La taille sur disque est un indicateur approximatif. Aucun choix manuel n'est interdit. */
+export function suggestForMemory(models, unifiedBytes) {
+  if (!unifiedBytes) return suggestLocalModel(models);
+  const fitting = models.filter(m => m.sizeGo > 0 && m.sizeGo * 1e9 <= unifiedBytes * 0.6);
+  if (!fitting.length) return models[0]?.name || '';
+  return suggestLocalModel(fitting);
+}
+
 let lastLocal = { models: [], suggested: '' };
 let lastLocalAt = 0;
 /** Dernière liste connue, tout de suite (pour la page) ; relue en arrière-plan au plus toutes les 30 s. */
@@ -70,7 +80,7 @@ export async function localModels() {
       .map((m) => ({ name: String(m.name), sizeGo: Math.round((Number(m.size) || 0) / 1e8) / 10, params: String(m.details?.parameter_size || ''), ...(Array.isArray(m.capabilities) ? { think: m.capabilities.includes('thinking') } : {}) }))
       .sort((x, y) => x.sizeGo - y.sizeGo);
     // Proposé d'abord : le plus petit modèle généraliste (pas un lecteur d'images ni de manuscrits, au moins 5 Go).
-    const suggested = suggestLocalModel(models);
+    const suggested = suggestForMemory(models, process.platform === 'darwin' && process.arch === 'arm64' ? os.totalmem() : 0);
     setLocalModels({ models, suggested });
     lastLocal = { models, suggested };
     const out = { available: true, models, suggested };

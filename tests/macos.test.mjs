@@ -103,3 +103,33 @@ test('Mac · T3 doit annoncer la version stable attendue, avec ou sans préfixe 
   for (const version of ['0.1.16', 't3 v0.1.16\n', 'T3 Code 0.1.16 (arm64)']) assert.ok(matchesMacT3Version(version));
   for (const other of ['0.1.160', '0.1.16-nightly', 'v0.1.17', '10.1.16', '']) assert.equal(matchesMacT3Version(other), false);
 });
+
+test('Mac · choix indicatif du modèle selon la mémoire unifiée, sans masquer le choix manuel', async () => {
+  const { suggestForMemory } = await import('../server/local-ai.mjs');
+  const choices = [{ name: 'petit', sizeGo: 2 }, { name: 'grand', sizeGo: 8 }];
+  assert.equal(suggestForMemory(choices, 8 * 1024 ** 3), 'petit');
+  assert.equal(suggestForMemory(choices, 24 * 1024 ** 3), 'grand');
+  assert.equal(suggestForMemory(choices, 0), 'grand');
+  assert.equal(choices.length, 2);
+});
+
+test('Mac · notes des seules préversions plus récentes, sans mélanger la base Windows', async () => {
+  const { notesDepuis } = await import('../server/mise-a-jour.mjs');
+  const text = ['1.23.1-mac.beta.1', '1.23.1-mac.alpha.10', '1.23.1-mac.alpha.9', '1.23.1', '1.23.0']
+    .map(v => '## ' + v + '\n- Essai de ' + v).join('\n');
+  const notes = notesDepuis(text, '1.23.1-mac.alpha.9');
+  assert.match(notes, /beta\.1/);
+  assert.match(notes, /alpha\.10/);
+  assert.doesNotMatch(notes, /alpha\.9/);
+  assert.doesNotMatch(notes, /## 1\.23\.1\n/);
+});
+
+test('Mac · choix de dossier local, annulation et refus distant', async () => {
+  const { chooseMacFolder } = await import('../server/bureau.mjs');
+  const execute = async () => ({ stdout: "/Users/Moi/Coffre d'été/\n" });
+  const options = { local: true, platform: 'darwin', execute };
+  assert.deepEqual(await chooseMacFolder(options), { path: "/Users/Moi/Coffre d'été" });
+  assert.deepEqual(await chooseMacFolder({ ...options, execute: async () => ({stdout:'\n'}) }), { path: '' });
+  await assert.rejects(chooseMacFolder({ ...options, local: false }), err => err.statusCode === 403);
+  await assert.rejects(chooseMacFolder({ ...options, platform: 'win32' }), err => err.statusCode === 501);
+});

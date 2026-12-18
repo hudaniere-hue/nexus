@@ -8,7 +8,7 @@ Le workflow [NEXUS Mac](../.github/workflows/macos.yml) est limité aux envois s
 
 - Compiler le menu Swift, intégrer Node arm64 avec sa licence, contrôler la signature locale et créer le DMG avec les fichiers suivis autorisés.
 - Monter le DMG en lecture seule, lancer son serveur sans Node du système, vérifier le dossier de données externe, la page Projets sur Chrome et le formulaire et le raccourci ⌘K avec WebKit.
-- Vérifier le presse-papiers uniquement sur le Mac éphémère. Le contrôle remplace son contenu.
+- Compiler le sélecteur de dossier, refuser une demande sans origine locale et vérifier le presse-papiers uniquement sur le Mac éphémère. Le contrôle remplace son contenu.
 - Créer un coffre fictif, contrôler le refus d’une origine tierce, la deuxième ouverture et la reprise de l’état et du journal après redémarrage. Installer la version figée de T3 dans les données temporaires et vérifier son relais.
 - Tester les dépendances facultatives de Dot sans utiliser de compte ni télécharger les poids des modèles. Exécuter tous les tests en série.
 - Conserver le DMG et son SHA-256 seulement si les contrôles aboutissent.
