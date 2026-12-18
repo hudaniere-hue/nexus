@@ -151,7 +151,7 @@ export function renderMissions(container, ctx) {
 
         <div class="field">
           <label for="mission-cwd">Chemin de travail exact (optionnel)</label>
-          <input type="text" id="mission-cwd" value="${escapeHtml(currentCwd)}" placeholder="Ex: C:\\Users\\moi\\mon-projet">
+          <input type="text" id="mission-cwd" value="${escapeHtml(currentCwd)}" placeholder="Ex. /Users/moi/Documents/Projet">
           <span id="mission-cwd-warn" class="hidden" style="font-size:0.74rem;color:var(--amber, #fbbf24)"></span>
         </div>
 

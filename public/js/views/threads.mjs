@@ -616,7 +616,7 @@ function threadHtml(ctx, thread) {
       <div class="card thread-composer" id="thread-composer">
         <div class="field">
           <label for="thread-reply">${two ? 'Ton message (facultatif si tu passes juste la balle)' : `Ta réponse à ${escapeHtml(pLabel(thread.participants.a))}`}</label>
-          <textarea id="thread-reply" placeholder="${two ? 'Réponds, précise, ou laisse vide : l’IA choisie recevra ce que l’autre a dit depuis son dernier tour.' : 'Écris la suite. Ctrl + Entrée pour envoyer.'}">${escapeHtml(ui.threadReply || '')}</textarea>
+          <textarea id="thread-reply" placeholder="${two ? 'Réponds, précise, ou laisse vide : l’IA choisie recevra ce que l’autre a dit depuis son dernier tour.' : 'Écris la suite. ⌘Entrée pour envoyer.'}">${escapeHtml(ui.threadReply || '')}</textarea>
         </div>
         <details id="thread-opts" ${ui.threadOptsOpen ? 'open' : ''}>
           <summary class="muted">Options de ce tour : temps laissé, droits de l’IA${two ? ', échange automatique' : ''}</summary>

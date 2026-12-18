@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import { parseLaunch, inspectPort, macPath } from '../installation/lancer-mac.mjs';
+import { verifyArchive } from '../installation/t3-mac.mjs';
+import { macOllama, copyMacFiles, openFolder } from '../server/bureau.mjs';
+import { findComfyPython } from '../server/images.mjs';
+
+test('Mac · port explicite, environnement et paramètres interdits', () => {
+  assert.deepEqual(parseLaunch([], {}), { port: 4242, browser: true });
+  assert.equal(parseLaunch([], { NEXUS_PORT: '5123' }).port, 5123);
+  assert.deepEqual(parseLaunch(['--port', '4321', '--sans-navigateur']), { port: 4321, browser: false });
+  for (const arg of ['0', '22', '-1', '65536', '', '4242;open', '42e2', undefined]) {
+    assert.throws(() => parseLaunch(['--port', arg]));
+  }
+  assert.throws(() => parseLaunch(['--lan']));
+});
+
+test('Mac · ne pas ouvrir un port occupé par une autre application', async t => {
+  let response = { ok: true, app: 'NEXUS' };
+  const server = http.createServer((_, res) => res.end(JSON.stringify(response)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const port = server.address().port;
+  assert.equal(await inspectPort(port), 'busy');
+  response.edition = 'macos';
+  assert.equal(await inspectPort(port), 'nexus');
+  response.app = 'autre';
+  assert.equal(await inspectPort(port), 'busy');
+});
+
+test('Mac · Finder et fichiers avec espaces, accents, guillemets et métacaractères', async () => {
+  const calls = [];
+  const execute = async (...args) => { calls.push(args); };
+  const names = ["/Users/été/L'album/$(test).jpg", '/tmp/-n "image 2".png'];
+  await openFolder('/Users/été/Un projet', { platform: 'darwin', execute });
+  assert.deepEqual(calls[0].slice(0, 2), ['/usr/bin/open', ['-a', 'Finder', '/Users/été/Un projet']]);
+  await copyMacFiles(names, execute);
+  assert.equal(calls[1][0], '/usr/bin/osascript');
+  assert.deepEqual(calls[1][1].slice(-2), names);
+  assert.ok(calls.every(call => !call[2].shell));
+  await assert.rejects(copyMacFiles(['-e'], execute));
+  await assert.rejects(openFolder('relatif', { platform: 'darwin', execute }));
+  await assert.rejects(copyMacFiles(names, async () => { throw Error('annulée'); }), /Finder/);
+});
+
+test('Mac · programmes dans le PATH, emplacement personnalisé et absence', () => {
+  const env = { PATH: '/opt/homebrew/bin:.:/bin:/bin::relative' };
+  const dirs = macPath(env, '/Users/Moi', '/usr/local/bin/node').split(':');
+  assert.ok(dirs.includes('/Users/Moi/.local/bin'));
+  assert.ok(dirs.includes('/opt/homebrew/bin'));
+  assert.ok(dirs.every(s => s.startsWith('/')));
+  assert.equal(dirs.length, new Set(dirs).size);
+  assert.equal(macOllama('/x/ollama', env, () => true), '/x/ollama');
+  assert.equal(macOllama('/x/pas-ollama', env, p => p === '/bin/ollama'), '/bin/ollama');
+  assert.equal(macOllama('/x/ollama', env, () => false), '');
+});
+
+test('Mac · Python ComfyUI et refus d’une archive T3 altérée', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nexus-mac-é '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, '.venv', 'bin');
+  await mkdir(bin, { recursive: true });
+  const python = path.join(bin, 'python3');
+  await writeFile(python, 'fictif');
+  assert.equal(findComfyPython(dir, 'darwin'), python);
+  assert.equal(findComfyPython(dir, 'win32'), '');
+  await assert.rejects(verifyArchive(python), /Empreinte/);
+});

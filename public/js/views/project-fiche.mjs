@@ -481,7 +481,7 @@ export function bindFiche(container, ctx, project, rerender) {
   q('#pf-answers-open')?.addEventListener('click', async () => {
     try {
       await api.openProjectAnswers(project.id);
-      notify('Dossier ouvert dans l’Explorateur de ce PC.', 'info');
+      notify('Dossier ouvert dans le Finder.', 'info');
     } catch (err) {
       notify(err.message, 'err');
     }

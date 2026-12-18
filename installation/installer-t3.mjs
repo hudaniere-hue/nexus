@@ -8,6 +8,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RACINE, T3_VERSION, arreter, drapeau, nodeSuffisant } from './outils-communs.mjs';
 
+if (process.platform === 'darwin') {
+  const { installMacT3 } = await import('./t3-mac.mjs');
+  try { await installMacT3(); } catch (e) { arreter(e.message); }
+} else {
 const EMPREINTE = 'sha512-OYz0RAdFQosoufYy9wHMN/d2rR3T9KXPDolC/UJd5RwRe5HXElBNgWwXE9B+KSP0keJ6q+eDFi1gDRDxxZ1gSw==';
 if (!nodeSuffisant()) arreter('Node.js est trop ancien : lance d’abord installation/diagnostic.mjs.');
 if (!drapeau('oui')) arreter(`T3 Code ${T3_VERSION} va être téléchargé depuis npm et GitHub (environ 500 Mo, licence MIT). Si la personne est d’accord, relance avec --oui.`);
@@ -38,3 +42,4 @@ const { saveSettings, getSettings } = await import('../server/store.mjs');
 const avant = (await getSettings()).t3 || {};
 await saveSettings({ t3: { ...avant, home, cli, actif: true } });
 console.log(`\nT3 Code ${T3_VERSION} est installé. Redémarre NEXUS pour qu’il le lance.`);
+}

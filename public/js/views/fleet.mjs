@@ -213,14 +213,14 @@ export function renderFleet(container, ctx) {
       </div>
       <div class="grid-2">
         <div>
-          <p style="margin-top:0">NEXUS réutilise directement <code>C:\\WINDOWS\\System32\\OpenSSH\\ssh.exe</code> en mode non interactif (<code>BatchMode=yes</code>) avec encodage Base64 UTF-8 :</p>
+          <p style="margin-top:0">NEXUS réutilise directement <code>/usr/bin/ssh</code> en mode non interactif (<code>BatchMode=yes</code>) avec encodage Base64 UTF-8 :</p>
           <ul style="padding-left:1.2rem;margin:0;display:grid;gap:0.35rem;color:var(--muted)">
             <li>Si tu utilises Tailscale SSH ou une clé SSH sans mot de passe (ou chargée dans <code>ssh-agent</code>), le bouton <strong>Importer &amp; Tester</strong> valide instantanément <code>agy</code> et <code>claude</code> sur ton portable.</li>
             <li>Si tu as déjà créé un alias personnalisé dans ton <code>~/.ssh/config</code> (avec un port ou une clé dédiée), clique sur <strong>Ajouter manuellement</strong> et saisis simplement le nom de cet alias.</li>
             <li>NEXUS ne lit jamais le contenu de tes clés privées dans <code>.ssh</code>.</li>
           </ul>
         </div>
-        <div class="cmd-preview" style="align-self:center"># Vérification équivalente dans PowerShell :
+        <div class="cmd-preview" style="align-self:center"># Vérification équivalente dans le Terminal :
 tailscale status
 ssh -o BatchMode=yes moi@100.x.y.z "claude --version"
 ssh -o BatchMode=yes moi@100.x.y.z "agy --version"</div>

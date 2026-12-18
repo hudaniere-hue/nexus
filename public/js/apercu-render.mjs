@@ -418,7 +418,7 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
 
               ${d.packets.length ? `
               <div class="ap-lot-card">
-                <h3><span>Paquets d’images (Ctrl+V dans l’appli Gemini)</span><span class="muted" style="font-size:0.74rem">${sent.size} / ${d.packets.length} envoyé${sent.size > 1 ? 's' : ''}</span></h3>
+                <h3><span>Paquets d’images (⌘V dans l’appli Gemini)</span><span class="muted" style="font-size:0.74rem">${sent.size} / ${d.packets.length} envoyé${sent.size > 1 ? 's' : ''}</span></h3>
                 <div class="ap-lot-pkts">
                   ${d.packets.map((p) => `
                     <div class="ap-lot-pkt ${sent.has(p.numero) ? 'sent' : ''}">
@@ -428,10 +428,10 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
                         <span class="muted" style="font-weight:400">(${p.images} image${p.images > 1 ? 's' : ''})</span>
                       </label>
                       <div class="flex-gap">
-                        <button type="button" class="btn btn-primary btn-sm" data-ap-pkt-copy="${p.numero}" title="Place les ${p.images} fichiers dans le presse-papiers Windows pour faire Ctrl+V dans l’appli Gemini">
+                        <button type="button" class="btn btn-primary btn-sm" data-ap-pkt-copy="${p.numero}" title="Place les ${p.images} fichiers dans le presse-papiers pour faire ⌘V dans l’appli Gemini">
                           <span class="icon-slot" data-icon="copy"></span> Copier les ${p.images} image${p.images > 1 ? 's' : ''}
                         </button>
-                        <button type="button" class="btn btn-ghost btn-sm" data-ap-pkt-open="${p.numero}" title="Ouvrir ce paquet dans l’Explorateur Windows">
+                        <button type="button" class="btn btn-ghost btn-sm" data-ap-pkt-open="${p.numero}" title="Ouvrir ce paquet dans le Finder">
                           <span class="icon-slot" data-icon="folder"></span>
                         </button>
                       </div>
@@ -470,7 +470,7 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
           }
         });
         host.querySelector('#ap-lot-open-root')?.addEventListener('click', async () => {
-          try { await api.openLot(lotId); say('Dossier du lot ouvert dans l’Explorateur.', 'info'); }
+          try { await api.openLot(lotId); say('Dossier du lot ouvert dans le Finder.', 'info'); }
           catch (err) { say(err.message, 'err'); }
         });
         host.querySelectorAll('[data-ap-pkt-copy]').forEach((b) => {
@@ -479,7 +479,7 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
             b.disabled = true;
             try {
               const r = await api.copyLotImages(lotId, num);
-              say(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais Ctrl+V dans l’appli Gemini !`, 'ok');
+              say(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais ⌘V dans l’appli Gemini !`, 'ok');
             } catch (err) {
               say(err.message, 'err');
             } finally {
@@ -490,7 +490,7 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
         host.querySelectorAll('[data-ap-pkt-open]').forEach((b) => {
           b.addEventListener('click', async () => {
             const num = Number(b.getAttribute('data-ap-pkt-open'));
-            try { await api.openLot(lotId, num); say(`Paquet ${num} ouvert dans l’Explorateur.`, 'info'); }
+            try { await api.openLot(lotId, num); say(`Paquet ${num} ouvert dans le Finder.`, 'info'); }
             catch (err) { say(err.message, 'err'); }
           });
         });
@@ -598,7 +598,7 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
       host.querySelectorAll('[data-ap-bg]').forEach((x) => x.classList.toggle('active', x === b));
     }));
     const onWheel = (e) => {
-      if (!e.ctrlKey && !e.shiftKey) return;
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) return;
       e.preventDefault();
       applyZoom(e.deltaY < 0 ? 'in' : 'out');
     };

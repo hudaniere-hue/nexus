@@ -5,7 +5,7 @@ import path from 'node:path';
 import { assertSafeId } from './security.mjs';
 import { isLocalProject, projectDataDir } from './project-context.mjs';
 import { writeJsonAtomic } from './store.mjs';
-import { killTree } from './proc.mjs';
+import { killTree, spawnJob } from './proc.mjs';
 import { currentBy } from './client.mjs';
 import { FOND_MAX_DELAY_SEC, launchFond, listFonds } from './fonds.mjs';
 
@@ -141,12 +141,13 @@ function checkAction(raw, project, index) {
   } else if (raw.type === 'powershell') {
     const file = resolveFile(project, raw.file, ['.ps1'], where);
     const args = cleanArgs(raw.args, where);
-    exe = 'powershell.exe';
-    argv = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, ...args];
+    exe = process.platform === 'darwin' ? 'pwsh' : 'powershell.exe';
+    argv = process.platform === 'darwin' ? ['-NoProfile', '-NonInteractive', '-File', file, ...args] : ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, ...args];
     apercu = ['powershell -File', quoteForDisplay(path.relative(project.path, file)), ...args.map(quoteForDisplay)].join(' ');
   } else {
     const file = resolveFile(project, raw.file, ['.exe'], where, { absoluteOk: true });
     const args = cleanArgs(raw.args, where);
+    if (process.platform === 'darwin') throw bad('Les programmes .exe nécessitent Windows. Utilise une action Node ou npm sur Mac.');
     exe = file;
     argv = args;
     apercu = [file, ...args].map(quoteForDisplay).join(' ');
@@ -317,7 +318,7 @@ export async function launchAction(project, actionId, { confirme = false, remote
   running.set(project.id, state);
   let child;
   try {
-    child = spawner(action.exe, action.argv, { cwd: action.cwd, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    child = spawnJob(spawner, action.exe, action.argv, { cwd: action.cwd, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
   } catch (err) {
     running.delete(project.id);
     await finish(project.id, action, state, null, err);

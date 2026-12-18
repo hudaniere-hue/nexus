@@ -175,7 +175,7 @@ function draw(container, ctx, d) {
           <h2 class="card-title"><label for="dm-text">Que veux-tu ?</label></h2>
           ${project?.templates?.length ? `<div class="dm-templates" role="group" aria-label="Demandes prêtes"><span class="muted">Demandes prêtes :</span>${project.templates.map((t) => `<button type="button" class="lot-chip" data-dm-template="${escapeHtml(t.id)}" title="${escapeHtml(t.text.slice(0, 300))}">${escapeHtml(t.title)}</button>`).join('')}</div>`
             : project ? '<p class="muted dm-note" style="margin:0 0 0.5rem">Pas de demande prête pour ce projet. <button class="btn-link" type="button" id="dm-templates-edit">En écrire dans la fiche du projet</button></p>' : ''}
-          <textarea id="dm-text" style="min-height:130px" placeholder="Écris ta demande. Ctrl + Entrée pour envoyer.">${escapeHtml(d.text)}</textarea>
+          <textarea id="dm-text" style="min-height:130px" placeholder="Écris ta demande. ⌘Entrée pour envoyer.">${escapeHtml(d.text)}</textarea>
           <span class="muted dm-note" id="dm-count"></span>
           <details ${ui.demandeContext.files.length || ui.demandeContext.context ? 'open' : ''}>
             <summary class="muted" style="cursor:pointer;font-size:0.82rem">Joindre des fichiers ou un contexte</summary>

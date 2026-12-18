@@ -355,6 +355,7 @@ async function handleApi(req, res, urlObj, dot) {
     return sendJson(res, 200, {
       ok: true,
       app: 'NEXUS',
+      ...(process.platform === 'darwin' ? { edition: 'macos' } : {}),
       version: NEXUS_VERSION,
       pid: process.pid,
       uptime: Math.round(process.uptime()),
@@ -1731,7 +1732,7 @@ export function checkRequestOrigin(req, server) {
 export async function createNexusServer({ dotOptions } = {}) {
   await ensureStoreInitialized();
   // Mise à jour par le dépôt Git : une mise à jour qui vient de redémarrer ce serveur est notée réussie.
-  configurerMiseAJour({ root: ROOT_DIR, dataDir: getDataPaths().dataDir, port: getConfiguredPort() });
+  configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: getConfiguredPort() });
   await finirMiseAJourAuDemarrage().catch((err) => console.error('[NEXUS] Mise à jour :', err?.message || err));
   // Conversations : un fichier chacune depuis la version 1.7.0. Conversion de threads.json au premier démarrage ;
   // en cas d'échec, l'erreur n'est PAS rattrapée : NEXUS refuse de démarrer (threads.json reste intact).
@@ -1803,13 +1804,17 @@ export async function createNexusServer({ dotOptions } = {}) {
 
 const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
-if (isEntrypoint) {
+export async function startNexus() {
   process.on('unhandledRejection', (err) => {
     console.error('[NEXUS] Erreur non gérée (le serveur continue) :', err?.stack || err);
   });
   const port = getConfiguredPort();
   const server = await createNexusServer();
-  server.listen(port, HOST, () => {
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, HOST, () => { server.off('error', reject); resolve(); });
+  });
+  {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
     if (!fsSync.existsSync(PUBLIC_DIR)) {
@@ -1817,11 +1822,14 @@ if (isEntrypoint) {
     }
     console.log(`[NEXUS] Poste de pilotage prêt sur http://${HOST}:${actualPort}`);
     // T3 Code : relais, lancement et veille. Une panne de T3 ne doit jamais empêcher NEXUS de tourner.
-    configurerMiseAJour({ root: ROOT_DIR, dataDir: getDataPaths().dataDir, port: actualPort });
+    configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: actualPort });
     demarrerVerificationAuto();
     startT3Guard({ port: actualPort }).catch((err) => console.error('[NEXUS] T3 Code :', err?.message || err));
     if (server.nexusRemote) {
       console.log(`[NEXUS] Accès depuis tes autres appareils (Tailscale) : https://${server.nexusRemote.host}/ (ton compte seulement)`);
     }
-  });
+  }
+  return server;
 }
+
+if (isEntrypoint) await startNexus();

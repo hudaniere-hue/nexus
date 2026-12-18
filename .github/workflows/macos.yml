@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -27,5 +27,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary=:all: Pillow
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Lancement, isolation, reprise, presse-papiers et T3
+        run: bash installation/essai-mac.sh
       - name: Suite complète sur données fictives
-        run: node --test --test-concurrency=2 --test-reporter=spec tests/
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/

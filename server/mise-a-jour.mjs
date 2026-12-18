@@ -26,8 +26,8 @@ let enCours = null; // promesse de vérification en cours
 let miseAJourLancee = false;
 let minuteur = null;
 
-export function configurerMiseAJour({ root, dataDir, port = 4242, relancer = null } = {}) {
-  cfg = { root, dataDir, port, relancer };
+export function configurerMiseAJour({ root, dataDir, port = 4242, relancer = null, canalMac = false } = {}) {
+  cfg = { root, dataDir, port, relancer, canalMac };
   cache = null;
   enCours = null;
   miseAJourLancee = false;
@@ -104,6 +104,7 @@ async function depot() {
   if (!branche.ok || branche.out === 'HEAD') return { ok: false, raison: 'pas-de-branche' };
   const amont = await git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
   if (!amont.ok) return { ok: false, raison: 'pas-de-depot-distant' };
+  if (cfg.canalMac && (branche.out !== 'macos' || amont.out !== 'origin/macos')) return { ok: false, raison: 'canal-mac' };
   return { ok: true, branche: branche.out, amont: amont.out };
 }
 
@@ -116,6 +117,7 @@ async function versionLocale() {
 }
 
 const RAISONS = {
+  'canal-mac': 'Par précaution, cette édition ne se met à jour que depuis la branche macos suivie sur origin/macos.',
   'pas-git': 'NEXUS n’a pas été installé avec Git : la mise à jour se fait à la main.',
   'git-absent': 'Git n’est pas installé ou pas trouvé : la mise à jour se fait à la main.',
   'pas-de-branche': 'Le dossier de NEXUS n’est sur aucune branche (version figée) : mise à jour à la main.',

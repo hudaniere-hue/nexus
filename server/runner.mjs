@@ -16,7 +16,7 @@ import { ATTACH_DIR_PLACEHOLDER, composePrompt, offloadLongPrompt } from './atta
 import { explainQuotaError, noteQuotaExhausted } from './quota.mjs';
 import { acquire, cancelWaiting, pauseAgyForQuota } from './queue.mjs';
 import { currentBy } from './client.mjs';
-import { killTree } from './proc.mjs';
+import { killTree, spawnJob } from './proc.mjs';
 import { artifactMarker, collectLocalArtifacts, formatArtifacts, isConversationId, newArtifactRef } from './artifacts.mjs';
 import { PERMISSION_TOOL, getPermissionEndpoint, hasPendingPermission, registerPermissionRun, unregisterPermissionRun } from './permissions.mjs';
 import { getDataPaths } from './config.mjs';
@@ -700,7 +700,7 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
       }
     }
 
-    const child = spawn(spec.bin, args, {
+    const child = spawnJob(spawn, spec.bin, args, {
       cwd: spec.cwd,
       shell: false,
       windowsHide: true,

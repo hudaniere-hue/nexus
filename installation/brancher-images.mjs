@@ -1,6 +1,6 @@
 /**
  * Branche un ComfyUI déjà installé sur la page Images. N'installe rien, ne télécharge rien.
- *   node installation/brancher-images.mjs --comfy "C:\ComfyUI" [--port 8188] [--python <python.exe>] [--options "--lowvram"]
+ *   node installation/brancher-images.mjs --comfy "/Users/moi/ComfyUI" [--port 8188] [--python <python>] [--options "--lowvram"]
  *   … --recette-exemple <fichier du dossier models\checkpoints>   pose une première recette simple
  */
 import { spawnSync } from 'node:child_process';
@@ -15,7 +15,7 @@ if (!fs.existsSync(path.join(comfy, 'models'))) arreter(`Pas de dossier « model
 const { findComfyPython, imageConfig, validateImageSettings } = await import('../server/images.mjs');
 const { getSettings, saveSettings } = await import('../server/store.mjs');
 const python = option('python') || findComfyPython(comfy);
-if (!python || !fs.existsSync(python)) arreter('Le Python de ComfyUI n’a pas été trouvé : indique-le avec --python "…\\python.exe".');
+if (!python || !fs.existsSync(python)) arreter('Le Python de ComfyUI n’a pas été trouvé : indique-le avec --python "…/bin/python".');
 const pil = spawnSync(python, ['-I', '-c', 'import PIL'], { windowsHide: true, timeout: 60000 });
 if (pil.status !== 0) arreter(`${python} n’a pas Pillow : ce n’est sans doute pas le Python de ComfyUI.`);
 

@@ -1,6 +1,6 @@
 const SERVER_DOWN_MESSAGE = 'Le serveur NEXUS ne répond pas (arrêté, ou PC éteint ou en veille). '
   + 'S’il tourne en arrière-plan, il redémarre tout seul en moins d’une minute : réessaie ensuite. '
-  + 'Sinon, relance Lancer-NEXUS.bat sur le PC où tourne NEXUS.';
+  + 'Sinon, relance NEXUS sur le Mac.';
 
 async function requestJson(url, options = {}) {
   let res;

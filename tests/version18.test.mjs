@@ -367,9 +367,9 @@ describe('E1 : « Lancer Ollama »', () => {
   let fakeExe;
   let spawned;
   before(async () => {
-    fakeExe = path.join(tempRoot, 'Ollama', 'ollama.exe');
+    fakeExe = path.join(tempRoot, 'Ollama', process.platform === 'darwin' ? 'ollama' : 'ollama.exe');
     await fs.mkdir(path.dirname(fakeExe), { recursive: true });
-    await fs.writeFile(fakeExe, 'faux');
+    await fs.writeFile(fakeExe, 'faux', { mode: 0o755 });
     const settings = JSON.parse(await fs.readFile(path.join(dataDir, 'settings.json'), 'utf8'));
     await fs.writeFile(path.join(dataDir, 'settings.json'), JSON.stringify({ ...settings, ollamaExe: fakeExe }), 'utf8');
     spawned = [];

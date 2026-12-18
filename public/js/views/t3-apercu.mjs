@@ -281,7 +281,7 @@ async function copyAnnotationForT3(title, excerpt, text) {
   if (text) parts.push(text);
   try {
     await navigator.clipboard.writeText(parts.join('\n'));
-    state.ctx?.notify?.('Annotation copiée : colle-la dans T3 (Ctrl+V).', 'ok');
+    state.ctx?.notify?.('Annotation copiée : colle-la dans T3 (⌘V).', 'ok');
   } catch {
     state.ctx?.notify?.('Le navigateur a refusé la copie dans le presse-papiers.', 'err');
   }

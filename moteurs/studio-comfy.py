@@ -136,7 +136,7 @@ def ensure_server():
         env["PYTORCH_HIP_ALLOC_CONF"] = env["PYTORCH_ALLOC_CONF"] = os.environ["NEXUS_COMFY_ALLOC"]
     with open(log, "ab") as f:
         proc = subprocess.Popen(args, cwd=str(COMFY_DIR), stdout=f, stderr=f, stdin=subprocess.DEVNULL, env=env,
-                                creationflags=0x08000000)  # sans fenêtre
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     t0 = time.time()
     while time.time() - t0 < START_TIMEOUT_S:
         time.sleep(2)
@@ -154,11 +154,15 @@ def stop_server(proc):
     """Arrête le ComfyUI lancé par le pont, avec ses enfants (le python.exe du venv lance le vrai Python en enfant)."""
     if proc is None or proc.poll() is not None:
         return
-    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+    else:
+        proc.terminate()
     try:
         proc.wait(timeout=15)
-    except Exception:
-        pass
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
 
 
 # ---------- WebSocket minimal (progression) ----------

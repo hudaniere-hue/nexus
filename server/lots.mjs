@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { openFolder, copyMacFiles } from './bureau.mjs';
 import { getDataPaths } from './config.mjs';
 import { getProjects, writeJsonAtomic, writeTextAtomic } from './store.mjs';
 import { gdriveRoot } from './gdrive.mjs';
@@ -243,11 +244,7 @@ export async function lotConsigne(id) {
   return { file: info.consigne, text };
 }
 
-let opener = (folder) => {
-  const child = spawn('explorer.exe', [folder], { detached: true, stdio: 'ignore', windowsHide: false });
-  child.on('error', () => {});
-  child.unref();
-};
+let opener = openFolder;
 /** Tests seulement : remplace l'ouverture de l'Explorateur. */
 export function setLotOpenerForTests(fn) {
   opener = fn || opener;
@@ -266,12 +263,13 @@ export async function openLotFolder(id, { local, paquet = 0 } = {}) {
     if (!pkt) throw httpError(404, `Paquet ${num} introuvable dans ce lot.`);
     target = path.join(lot.folder, pkt.name);
   }
-  opener(target);
+  await opener(target);
   return { opened: target };
 }
 
 /** Place une liste de fichiers réels dans le presse-papiers Windows (format CF_HDROP, collable par Ctrl+V). */
 let clipboardFilesImpl = (files) => new Promise((resolve, reject) => {
+  if (process.platform === 'darwin') return copyMacFiles(files).then(resolve, reject);
   if (process.platform !== 'win32') {
     reject(httpError(501, 'Copier des fichiers dans le presse-papiers ne marche que sous Windows.'));
     return;

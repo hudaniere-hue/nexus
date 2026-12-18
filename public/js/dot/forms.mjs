@@ -244,14 +244,13 @@ export function settingsPage(d, r, section, project, info, audio) {
     const sources = {
       off: 'Désactivé',
       files: 'Dossier dédié sur ce PC',
-      outlook: 'Outlook classique déjà ouvert',
     };
     content = `<form class="dn-card dn-form" data-form="links">
        <h3>Calendrier et messagerie</h3>
        <p>Lecture à la demande sur ce PC. Aucun envoi, aucun marquage comme lu. La liste ne rejoint ni la conversation ni le contexte des modèles.</p>
        ${select('agenda', 'Agenda', sources, s.agenda)}
        ${select('courrier', 'Boîte de réception', sources, s.courrier)}
-       <small>Dans data/.local/dot-sources, place les fichiers .ics dans agenda et les fichiers .eml dans courrier. Outlook classique sur Windows peut aussi fournir les événements et les en-têtes de la boîte de réception principale.</small>
+       <small>Dans data/.local/dot-sources, place les fichiers .ics dans agenda et les fichiers .eml dans courrier.</small>
        <div>${save('Enregistrer les sources')}</div>
        <div class="dn-row dn-wrap">${s.agenda !== 'off' ? button('read-agenda', 'Voir mon agenda', '', 'dn-text') : ''}${s.courrier !== 'off' ? button('read-courrier', 'Voir mes mails', '', 'dn-text') : ''}</div>
        <small>En appel sur le PC, dis « Montre mon agenda » ou « Montre mes mails ». Dot annonce le nombre à l’oral et affiche les détails uniquement à l’écran.</small></form>`;

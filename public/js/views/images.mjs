@@ -181,6 +181,7 @@ const FAMILY_LABEL = { windows: 'Windows', amd: 'AMD', nexus: 'calcul', 'nexus-l
 function gpuPanelHtml(st, need) {
   if (!st.gpuOpen || !st.gpu) return '';
   const g = st.gpu;
+  if (g.unknown && !g.totalBytes) return `<div class="img-gpu-panel" id="img-gpu-panel"><strong>${g.unifiedBytes ? goTxt(g.unifiedBytes) + " Go de mémoire unifiée" : "Mémoire vidéo non mesurée"}</strong><p>Le système et les applications partagent la mémoire du Mac. Vérifie la pression sur la mémoire dans Moniteur d’activité avant un calcul lourd.</p></div>`;
   const total = g.totalBytes || 16 * 1024 ** 3;
   const users = g.users || [];
   const free = g.libreBytes ?? null;
@@ -206,7 +207,7 @@ function gpuPanelHtml(st, need) {
       ${rows}
       ${free !== null ? `<div class="img-gpu-row"><span class="img-gpu-name"><strong>Libre</strong></span><span class="img-gpu-bar free"><span style="width:${Math.min(100, (free / total) * 100).toFixed(1)}%"></span></span><span class="img-gpu-go"><strong>${goTxt(free)} Go</strong></span></div>` : ''}
       ${verdict}${spill}
-      <div class="muted" style="font-size:0.74rem">NEXUS ne ferme rien lui-même. Windows garde toujours 2 à 3 Go pour l’affichage.</div>
+      <div class="muted" style="font-size:0.74rem">NEXUS ne ferme rien lui-même. Garde une marge pour le système et les applications.</div>
     </div>`;
 }
 
@@ -707,7 +708,7 @@ export function renderImages(container, ctx) {
         <div class="field">
           <label for="img-prompt">Décris l’image <span class="muted" style="font-weight:400" id="img-prompt-count"></span></label>
           <textarea id="img-prompt" style="min-height:120px" placeholder="Ex. Un village de montagne au petit matin, vers 1750, toits de bois, brume dans la vallée, lumière dorée, photographie réaliste.">${escapeHtml(d.prompt)}</textarea>
-          <span class="muted" style="font-size:0.74rem">${qwenRewrites ? 'Écris simplement ce que tu veux voir, en français si tu veux.' : 'L’anglais détaillé donne les meilleurs résultats.'} Plusieurs images différentes d’un coup : sépare les descriptions par <code>||</code>, le modèle n’est chargé qu’une fois. Ctrl + Entrée pour lancer.</span>
+          <span class="muted" style="font-size:0.74rem">${qwenRewrites ? 'Écris simplement ce que tu veux voir, en français si tu veux.' : 'L’anglais détaillé donne les meilleurs résultats.'} Plusieurs images différentes d’un coup : sépare les descriptions par <code>||</code>, le modèle n’est chargé qu’une fois. ⌘Entrée pour lancer.</span>
           <div class="flex-gap" style="flex-wrap:wrap">
             ${qwenRewrites ? `<span class="muted" style="font-size:0.78rem" id="img-improve-qwen"><span class="icon-slot" data-icon="sparkles"></span> Avec ${escapeHtml(engine.titre)}, Qwen3-VL détaille et traduit ta description au moment du dessin (case « Laisser Qwen3-VL… » plus bas) : pas besoin de « Améliorer ma description ».</span>` : '<button class="btn btn-ghost btn-sm" type="button" id="img-improve"><span class="icon-slot" data-icon="sparkles"></span> Améliorer ma description</button>'}
             ${st.previousPrompt ? '<button class="btn btn-ghost btn-sm" type="button" id="img-improve-undo">Revenir à ma description</button>' : ''}
@@ -799,7 +800,7 @@ export function renderImages(container, ctx) {
             <button class="btn btn-ghost btn-sm" type="button" id="img-import" title="Ajoute une de tes images (photo, dessin…) à ta galerie privée : pour la modifier, l’agrandir ou t’en servir de référence. Tu peux aussi la glisser sur la galerie."><span class="icon-slot" data-icon="upload"></span> Importer</button>
             <button class="btn btn-ghost btn-sm" type="button" id="img-train" ${data?.entrainement?.modelePresent ? '' : 'hidden'} title="Apprendre à Z-Image une personne, un objet ou un style à partir d’images de ta galerie"><span class="icon-slot" data-icon="sparkles"></span> Entraîner une LoRA</button>
             <input type="file" id="img-import-file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" multiple hidden>
-            <button class="btn btn-ghost btn-sm" type="button" id="img-folder" title="Ouvre le dossier des images dans l’Explorateur de ce PC"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="img-folder" title="Ouvre le dossier des images dans le Finder"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button>
           </span>
         </div>
         ${data ? `<div class="muted mono" style="font-size:0.72rem;overflow-wrap:anywhere" id="img-dirs" title="Dossiers des images sur ce PC">Privé : ${escapeHtml(data.config.outDir)}${data.config.sharedDir ? `<br>Partagé avec tes IA : ${escapeHtml(data.config.sharedDir)}` : ''}</div>` : ''}

@@ -101,7 +101,7 @@ function detailHtml(ctx, l) {
         </ol>
         <div class="flex-gap" style="flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" type="button" id="lot-copy" ${l.consigne ? '' : 'disabled title="Ce lot n’a ni consigne.md ni prompt.md"'}><span class="icon-slot" data-icon="copy"></span> Copier la consigne</button>
-          ${l.kind === 'images' && l.packets <= 1 ? `<button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="1" title="Place les images dans le presse-papiers Windows pour faire Ctrl+V dans l’appli Gemini"><span class="icon-slot" data-icon="copy"></span> Copier les ${l.images} image${l.images > 1 ? 's' : ''} (Ctrl+V)</button>` : ''}
+          ${l.kind === 'images' && l.packets <= 1 ? `<button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="1" title="Place les images dans le presse-papiers pour faire ⌘V dans l’appli Gemini"><span class="icon-slot" data-icon="copy"></span> Copier les ${l.images} image${l.images > 1 ? 's' : ''} (⌘V)</button>` : ''}
           <button class="btn btn-ghost btn-sm" type="button" id="lot-open"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button>
         </div>
         <p class="muted lot-small">Dossier : <span class="mono">${escapeHtml(l.folder)}</span></p>
@@ -113,8 +113,8 @@ function detailHtml(ctx, l) {
             return `<div class="lot-packet-row ${sent.has(n) ? 'sent' : ''}">
               <label class="ap-lot-pkt-left"><input type="checkbox" data-lot-packet="${n}" ${sent.has(n) ? 'checked' : ''}> <span>Paquet ${n}</span>${count ? ` <span class="muted" style="font-weight:400">(${count} images)</span>` : ''}</label>
               <div class="flex-gap">
-                <button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="${n}" title="Place les fichiers du paquet ${n} dans le presse-papiers Windows (Ctrl+V dans Gemini)"><span class="icon-slot" data-icon="copy"></span> Copier${count ? ` les ${count} images` : ''}</button>
-                <button class="btn btn-ghost btn-sm" type="button" data-lot-open-pkt="${n}" title="Ouvrir le paquet ${n} dans l’Explorateur"><span class="icon-slot" data-icon="folder"></span></button>
+                <button class="btn btn-primary btn-sm" type="button" data-lot-copy-pkt="${n}" title="Place les fichiers du paquet ${n} dans le presse-papiers (⌘V dans Gemini)"><span class="icon-slot" data-icon="copy"></span> Copier${count ? ` les ${count} images` : ''}</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-lot-open-pkt="${n}" title="Ouvrir le paquet ${n} dans le Finder"><span class="icon-slot" data-icon="folder"></span></button>
               </div>
             </div>`;
           }).join('')}
@@ -185,7 +185,7 @@ function prepHtml(ctx, d, lots) {
       </div>
       <div class="form-row-3">
         <div class="field"><label for="lp-project">Projet</label><select id="lp-project"><option value="">Aucun</option>${ctx.state.projects.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === d.projectId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select></div>
-        <div class="field" style="grid-column:span 2"><label for="lp-source">Dossier des images sur ce PC <span class="muted" style="font-weight:400">(vide : lot « texte », consigne seule)</span></label><input type="text" id="lp-source" value="${escapeHtml(d.sourceDir)}" placeholder="ex. C:\\Photos\\a-relever"></div>
+        <div class="field" style="grid-column:span 2"><label for="lp-source">Dossier des images sur ce PC <span class="muted" style="font-weight:400">(vide : lot « texte », consigne seule)</span></label><input type="text" id="lp-source" value="${escapeHtml(d.sourceDir)}" placeholder="ex. /Users/moi/Pictures/lot"></div>
       </div>
       <div class="field" style="max-width:220px"><label for="lp-per">Images par paquet</label><input type="number" id="lp-per" min="1" max="50" value="${escapeHtml(String(d.parPaquet))}"></div>
       ${prev ? `<div><button class="btn btn-ghost btn-sm" type="button" id="lp-reuse">Reprendre la consigne du lot ${escapeHtml(prev.id)}</button></div>` : ''}
@@ -379,7 +379,7 @@ function draw(container, ctx) {
   container.querySelector('#lot-open')?.addEventListener('click', async () => {
     try {
       await api.openLot(current.id);
-      notify('Dossier ouvert dans l’Explorateur de ce PC.', 'info');
+      notify('Dossier ouvert dans le Finder.', 'info');
     } catch (err) {
       notify(err.message, 'err');
     }
@@ -389,7 +389,7 @@ function draw(container, ctx) {
     btn.disabled = true;
     try {
       const r = await api.copyLotImages(current.id, n);
-      notify(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais Ctrl+V dans l’appli Gemini !`, 'ok');
+      notify(`${r.copied} image${r.copied > 1 ? 's' : ''} (${r.nom}) copiée${r.copied > 1 ? 's' : ''} : fais ⌘V dans l’appli Gemini !`, 'ok');
     } catch (err) {
       notify(err.message, 'err');
     } finally {
@@ -400,7 +400,7 @@ function draw(container, ctx) {
     const n = Number(btn.getAttribute('data-lot-open-pkt'));
     try {
       await api.openLot(current.id, n);
-      notify(`Paquet ${n} ouvert dans l’Explorateur de ce PC.`, 'info');
+      notify(`Paquet ${n} ouvert dans le Finder.`, 'info');
     } catch (err) {
       notify(err.message, 'err');
     }

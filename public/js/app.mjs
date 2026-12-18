@@ -249,7 +249,7 @@ function openProjectModal(project = null) {
       <div class="form-row">
         <div class="field"><label>Machine où se trouve le dossier</label>
           <select id="np-node">${nodes.map((n) => `<option value="${esc(n.id)}" ${n.id === nodeId ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
-        <div class="field"><label>Chemin complet sur cette machine</label><input type="text" id="np-path" placeholder="Ex: Z:\\MonProjet ou C:\\Users\\moi\\Desktop\\Projet" value="${esc(project?.path)}"></div>
+        <div class="field"><label>Chemin complet sur cette machine</label><input type="text" id="np-path" placeholder="Ex. /Users/moi/Documents/Projet" value="${esc(project?.path)}"></div>
       </div>
       <p class="muted" style="margin:0;font-size:0.76rem">Dossier de ce PC : vérifié tout de suite. Dossier d’un autre PC : vérifié au lancement d’une mission.</p>
       <div class="field"><label>Description</label><input type="text" id="np-desc" placeholder="Optionnel" value="${esc(project?.description)}"></div>
@@ -304,7 +304,7 @@ function openNewNodeModal() {
       <div class="form-row">
         <div class="field">
           <label>Système distant</label>
-          <select id="nn-os"><option value="windows">Windows (PowerShell)</option><option value="linux">Linux / WSL (Bash)</option></select>
+          <select id="nn-os"><option value="windows">Windows (PowerShell)</option><option value="linux">Linux / macOS / WSL (Bash)</option></select>
         </div>
         <div class="field"><label>Dossier par défaut distant</label><input type="text" id="nn-cwd" placeholder="Ex: C:\\Projets ou /home/user"></div>
       </div>

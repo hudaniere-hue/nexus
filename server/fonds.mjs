@@ -87,6 +87,12 @@ function pidAlive(pid) {
 
 /** Date de création d'un processus (Windows : PowerShell ; ailleurs : inconnue). */
 function osStartTime(pid) {
+  if (process.platform === 'darwin') return new Promise(resolve => {
+    execFile('/bin/ps', ['-p', String(pid), '-o', 'lstart='], { env: { ...process.env, LC_ALL: 'C' }, timeout: 5000 }, (err, out) => {
+      const ms = Date.parse(String(out).trim());
+      resolve(!err && Number.isFinite(ms) ? ms : null);
+    });
+  });
   if (process.platform !== 'win32') return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `try { (Get-Process -Id ${Number(pid)} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o') } catch { '' }`], { windowsHide: true, timeout: 15000 }, (err, stdout) => {
@@ -105,7 +111,8 @@ const defaultPidChecker = async (pid, startedIso) => {
   const started = Date.parse(startedIso || '');
   if (!Number.isFinite(started)) return true;
   const os = await osStartTime(pid);
-  if (os === null) return true;
+  if (os === null) return process.platform !== 'darwin';
+  if (process.platform === 'darwin') return Math.abs(os - started) < 3000;
   return Math.abs(os - started) < 120000;
 };
 let pidChecker = defaultPidChecker;

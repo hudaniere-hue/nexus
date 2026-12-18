@@ -130,7 +130,7 @@ export function actionsHtml(project, ui) {
   else if (data.absent) {
     body = `<div class="empty-state" id="pa-absent" style="text-align:left">Ce projet n’a pas encore d’actions. Elles se déclarent dans un fichier, sur ce PC (la page ne peut pas l’écrire) :<br><span class="mono">${escapeHtml(data.file)}</span><br>Demande à Claude Code de te le proposer, ou écris-le toi-même. Exemple :</div>
       <pre class="cmd-preview" style="white-space:pre-wrap;margin:0">${escapeHtml(JSON.stringify(data.exemple, null, 2))}</pre>
-      <p class="muted" style="margin:0;font-size:0.76rem">Types : <span class="mono">npm</span> (un script de package.json), <span class="mono">node</span> (un fichier .mjs du projet), <span class="mono">powershell</span> (un .ps1 du projet), <span class="mono">programme</span> (un .exe, chemin complet). « effet » : <span class="mono">lecture</span> ou <span class="mono">modifie</span>. Jamais de ligne de commande libre.</p>`;
+      <p class="muted" style="margin:0;font-size:0.76rem">Types : <span class="mono">npm</span> (un script de package.json), <span class="mono">node</span> (un fichier .mjs du projet), <span class="mono">powershell</span> (un .ps1 du projet si pwsh est installé). « effet » : <span class="mono">lecture</span> ou <span class="mono">modifie</span>. Jamais de ligne de commande libre.</p>`;
   } else if (!data.actions.length) body = '<div class="empty-state">Le fichier d’actions ne déclare aucune action.</div>';
   else {
     body = `<div class="list-stack" id="pa-list">${data.actions.map((a) => {

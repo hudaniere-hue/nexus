@@ -53,9 +53,10 @@ writeState({ status: 'en-cours', pid: process.pid, runnerStartedAt: stamp() });
 note(`Lancement : ${spec.apercu}`);
 
 const env = { ...process.env, ...(spec.env || {}) };
+import { spawnJob, killTree } from './proc.mjs';
 let child;
 try {
-  child = spawn(spec.exe, spec.argv, { cwd: spec.cwd, env, windowsHide: true, shell: false, stdio: ['ignore', logFd, logFd] });
+  child = spawnJob(spawn, spec.exe, spec.argv, { cwd: spec.cwd, env, windowsHide: true, shell: false, stdio: ['ignore', logFd, logFd] });
 } catch (err) {
   note(`Lancement impossible : ${err.message}`);
   writeState({ status: 'echec', finishedAt: stamp(), exitCode: null, erreur: `Lancement impossible : ${err.message}` });
@@ -67,7 +68,7 @@ let finished = false;
 function killChildTree() {
   if (!child?.pid) return;
   if (process.platform === 'win32') execFile('taskkill', ['/F', '/T', '/PID', String(child.pid)], { windowsHide: true, timeout: 15000 }, () => {});
-  else try { child.kill('SIGTERM'); } catch { /* déjà fini */ }
+  else killTree(child);
 }
 
 child.on('spawn', () => writeState({ childPid: child.pid, childStartedAt: stamp() }));

@@ -13,7 +13,8 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { openFolder } from './bureau.mjs';
 import { getDataPaths } from './config.mjs';
 import { assertSafeId, isSensitivePath } from './security.mjs';
 import { writeTextAtomic } from './store.mjs';
@@ -657,11 +658,7 @@ export async function readProjectAnswer(projectId, name) {
   return { name, text };
 }
 
-let answersOpener = (folder) => {
-  const child = spawn('explorer.exe', [folder], { detached: true, stdio: 'ignore', windowsHide: false });
-  child.on('error', () => {});
-  child.unref();
-};
+let answersOpener = openFolder;
 /** Tests seulement : remplace l'ouverture de l'Explorateur. */
 export function setAnswersOpenerForTests(fn) {
   answersOpener = fn || answersOpener;
@@ -672,6 +669,6 @@ export async function openProjectAnswers(projectId, { local }) {
   if (!local) throw bad('Ouvrir le dossier ne marche que sur ce PC (pas depuis le téléphone ni par Tailscale).', 403);
   const dir = projectAnswersDir(projectId);
   await fs.mkdir(dir, { recursive: true });
-  answersOpener(dir);
+  await answersOpener(dir);
   return { opened: dir };
 }

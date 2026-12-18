@@ -151,7 +151,7 @@ async function probeEnvironment(previousTools = null) {
     probeTool('ssh', ['-V']),
     probeTool('git', ['--version']),
     Promise.resolve({ available: true, version: process.version }),
-    probeTool('python', ['--version']),
+    probeTool(process.platform === 'darwin' ? 'python3' : 'python', ['--version']),
   ]);
 
   const transient = Boolean(agyRaw.transient || claudeRaw.transient || codexRaw.transient || sshRaw.transient || gitRaw.transient || pythonRaw.transient);

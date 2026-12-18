@@ -52,6 +52,10 @@ export function t3Program() {
   const exe = process.platform === 'win32' ? 't3.exe' : 't3';
   if (home) {
     const dir = path.join(home, 'runtime', 'versions');
+    if (process.platform === 'darwin' && !cli) {
+      const bin = path.join(dir, '0.1.16', 't3');
+      return fs.existsSync(bin) ? { bin, prefix: [] } : null;
+    }
     // La version du lanceur d'abord : T3 ne change pas de version tout seul dans NEXUS.
     try {
       const { version } = JSON.parse(fs.readFileSync(path.resolve(path.dirname(cli), '..', 'package.json'), 'utf8'));

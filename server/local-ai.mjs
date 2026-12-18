@@ -126,8 +126,10 @@ let launched = null;
 let launching = null;
 
 /** Chemin de ollama.exe : réglage `ollamaExe`, sinon les emplacements connus sur ce PC. */
+import { macOllama } from './bureau.mjs';
 export async function ollamaExe() {
   const settings = await getSettings().catch(() => ({}));
+  if (process.platform === 'darwin') return macOllama(settings.ollamaExe);
   const local = process.env.LOCALAPPDATA || '';
   const candidates = [
     typeof settings.ollamaExe === 'string' ? settings.ollamaExe : '',
@@ -175,7 +177,7 @@ export async function startOllama({ remote = false, waitMs = 20000 } = {}) {
   if (launching) return launching;
   launching = (async () => {
     const exe = await ollamaExe();
-    if (!exe) throw bad('ollama.exe introuvable sur ce PC : lance l’appli Ollama toi-même, ou indique son chemin dans le réglage « ollamaExe ».', 404);
+    if (!exe) throw bad('Ollama introuvable sur cet ordinateur : lance l’appli Ollama toi-même, ou indique son chemin dans le réglage « ollamaExe ».', 404);
     const url = new URL(ollamaBase());
     const env = { ...process.env, ...(await userOllamaEnv()), OLLAMA_HOST: `${url.hostname}:${url.port || 11434}` };
     const child = ollamaSpawner(exe, ['serve'], { cwd: path.dirname(exe), env, windowsHide: true, stdio: 'ignore', shell: false });

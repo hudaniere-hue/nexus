@@ -24,6 +24,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import { openFolder } from './bureau.mjs';
 import { getDataPaths } from './config.mjs';
 import { killTree as killProcessTree } from './proc.mjs';
 import { assertSafeId } from './security.mjs';
@@ -96,7 +97,13 @@ const MAX_LOG_LINES = 40;
 const comfyUrl = (config) => `http://127.0.0.1:${config?.comfyPort || 8188}`;
 const COMFY_BRIDGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'moteurs', 'studio-comfy.py');
 /** Python de ComfyUI selon la façon dont il a été installé (dépôt + venv, version portable, ComfyUI Desktop). */
-export function findComfyPython(dir) {
+export function findComfyPython(dir, platform = process.platform) {
+  if (platform === 'darwin') {
+    for (const prefix of ['', '..']) for (const env of ['.venv', 'venv']) for (const command of ['python', 'python3']) {
+      const file = path.resolve(dir, prefix, env, 'bin', command);
+      if (fsSync.existsSync(file)) return file;
+    }
+  }
   return [['venv', 'Scripts'], ['.venv', 'Scripts'], ['..', 'python_embeded'], ['..', 'venv', 'Scripts'], ['..', '.venv', 'Scripts']]
     .map((p) => path.resolve(dir, ...p, 'python.exe')).find((p) => fsSync.existsSync(p)) || '';
 }
@@ -180,7 +187,7 @@ export function validateImageSettings(raw) {
   const python = String(raw.python || '').trim();
   const script = String(raw.script || '').trim();
   const outDir = String(raw.outDir || '').trim();
-  if (python && (!path.isAbsolute(python) || !/^python[\d.]*(\.exe)?$/i.test(path.basename(python)))) throw bad('Générateur d’images : « python » doit être le chemin complet d’un python.exe.');
+  if (python && (!path.isAbsolute(python) || !/^python[\d.]*(\.exe)?$/i.test(path.basename(python)))) throw bad('Générateur d’images : « python » doit être le chemin complet de Python.');
   if (script && (!path.isAbsolute(script) || !/\.py$/i.test(script))) throw bad('Générateur d’images : « script » doit être le chemin complet d’un fichier .py.');
   if (outDir && !path.isAbsolute(outDir)) throw bad('Générateur d’images : le dossier des images doit être un chemin complet.');
   const sharedDir = String(raw.sharedDir || '').trim();
@@ -188,7 +195,7 @@ export function validateImageSettings(raw) {
   if (sharedDir && outDir && path.resolve(sharedDir).toLowerCase() === path.resolve(outDir).toLowerCase()) throw bad('Générateur d’images : le dossier partagé doit être différent du dossier privé.');
   const clean = { python, script };
   const comfyPython = String(raw.comfyPython || '').trim();
-  if (comfyPython && (!path.isAbsolute(comfyPython) || !/^python[\d.]*(\.exe)?$/i.test(path.basename(comfyPython)))) throw bad('Générateur d’images : « comfyPython » doit être le chemin complet d’un python.exe.');
+  if (comfyPython && (!path.isAbsolute(comfyPython) || !/^python[\d.]*(\.exe)?$/i.test(path.basename(comfyPython)))) throw bad('Générateur d’images : « comfyPython » doit être le chemin complet de Python.');
   if (comfyPython) clean.comfyPython = path.resolve(comfyPython);
   const comfyPort = Number(raw.comfyPort);
   if (Number.isInteger(comfyPort) && comfyPort >= 1024 && comfyPort <= 65535) clean.comfyPort = comfyPort;
@@ -422,6 +429,7 @@ const PROBE_SCRIPT = [
 const asArray = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
 function defaultGpuProbe() {
+  if (process.platform !== 'win32') return Promise.resolve({ procs: [], dedicatedBytes: null, unknown: true, users: [] });
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROBE_SCRIPT], { timeout: 12000, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       try {
@@ -514,9 +522,9 @@ export async function gpuStatus({ force = false } = {}) {
   // Pour l'IA locale de texte (version 1.9.0) : seulement ce qui l'empêche vraiment (image ou entraînement en cours).
   const textBlockers = busy.length ? [reasons[0]] : [];
   if (fondCarteRunning()) textBlockers.push(`Travail de fond en cours sur la carte graphique : « ${fondCarteRunning()} ». Attends sa fin ou arrête-le (fiche du projet).`);
-  const totalBytes = config.carteBytes;
+  const totalBytes = process.platform === 'darwin' && probe.unknown ? null : config.carteBytes;
   const value = {
-    reasons, textBlockers, dedicatedBytes: probe.dedicatedBytes ?? null, sharedBytes: probe.sharedBytes || 0, totalBytes,
+    reasons, textBlockers, ...(process.platform === 'darwin' && process.arch === 'arm64' ? { unifiedBytes: os.totalmem() } : {}), dedicatedBytes: probe.dedicatedBytes ?? null, sharedBytes: probe.sharedBytes || 0, totalBytes,
     libreBytes: probe.dedicatedBytes ? Math.max(0, totalBytes - probe.dedicatedBytes) : null,
     users, jeu: games.length > 0, unknown: Boolean(probe.unknown), at: new Date().toISOString(),
   };
@@ -1840,7 +1848,7 @@ export async function shareImage(id, partage) {
   return { id: newId, partagee: want };
 }
 
-let folderOpener = (dir) => { execFile('explorer.exe', [dir], { windowsHide: false }, () => {}); };
+let folderOpener = openFolder;
 /** Tests seulement : remplace l'ouverture de l'Explorateur. */
 export function setImagesOpenerForTests(fn) {
   folderOpener = fn || folderOpener;
@@ -1851,6 +1859,6 @@ export async function openImagesFolder({ local }) {
   if (!local) throw bad('Ouvrir le dossier ne marche que sur ce PC (pas depuis le téléphone ni par Tailscale).', 403);
   const config = await imageConfig();
   await fs.mkdir(config.outDir, { recursive: true });
-  folderOpener(config.outDir);
+  await folderOpener(config.outDir);
   return { opened: config.outDir };
 }

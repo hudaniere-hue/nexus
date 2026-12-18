@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 
 /**
  * « Gemini Drive » : une IA de fil qui n'est pas lancée par NEXUS, mais par l'utilisateur dans le
@@ -35,6 +36,10 @@ export function looksUnfinished(text) {
 }
 
 export function gdriveRoot() {
+  if (process.platform === 'darwin' && !process.env.NEXUS_GDRIVE_ROOT) {
+    // Aucun choix automatique entre des comptes Google différents.
+    return path.join(os.homedir(), 'Library', 'CloudStorage', 'GoogleDrive', 'My Drive', 'NEXUS');
+  }
   return process.env.NEXUS_GDRIVE_ROOT || 'G:\\Mon Drive\\NEXUS';
 }
 

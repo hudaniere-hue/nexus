@@ -163,3 +163,27 @@ test('version qui a déjà échoué sur ce PC (retour automatique) : signalée',
   assert.equal(e.dejaEchouee, true);
   assert.equal(e.suivi.etat, 'retour');
 });
+
+test('Mac · seul origin/macos peut fournir une mise à jour, les données restent intactes', async t => {
+  const { tmp, source, nexus, data, head, relances } = monter();
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
+  const avant = head();
+  configurerMiseAJour({ root: nexus, dataDir: data, canalMac: true, relancer: x => relances.push(x) });
+  assert.equal((await verifierMiseAJour()).raison, 'canal-mac');
+  await assert.rejects(lancerMiseAJour(), e => e.code === 'canal-mac');
+  assert.equal(head(), avant);
+  git(source, 'switch', '-c', 'macos');
+  git(source, 'push', 'origin', 'macos');
+  git(nexus, 'fetch', 'origin');
+  git(nexus, 'switch', '--track', 'origin/macos');
+  ecrire(data, 'memoire.txt', 'préservée');
+  ecrire(source, 'package.json', JSON.stringify({ version: '1.0.1' }));
+  git(source, 'commit', '-am', 'Mise à jour de la branche Mac');
+  git(source, 'push', 'origin', 'macos');
+  assert.equal((await verifierMiseAJour()).disponible, true);
+  await lancerMiseAJour();
+  assert.equal(head(), git(source, 'rev-parse', 'HEAD'));
+  assert.equal(git(nexus, 'rev-parse', 'main'), avant);
+  assert.equal(fs.readFileSync(path.join(data, 'memoire.txt'), 'utf8'), 'préservée');
+  assert.equal(relances.length, 1);
+});

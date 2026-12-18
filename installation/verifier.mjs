@@ -10,13 +10,13 @@ let fautes = 0;
 const dire = (ok, t) => { if (ok === false) fautes++; console.log(`${ok === null ? '  --  ' : ok ? '  OK  ' : 'ÉCHEC '}  ${t}`); };
 
 const sante = await lireJson(`${base}/api/health`, 5000);
-dire(Boolean(sante?.ok), sante ? `NEXUS répond (version ${sante.version || '?'})` : `NEXUS ne répond pas sur ${base} : lance Lancer-NEXUS.bat`);
+dire(Boolean(sante?.ok), sante ? `NEXUS répond (version ${sante.version || '?'})` : `NEXUS ne répond pas sur ${base} : relance NEXUS`);
 if (sante) {
   const etat = await lireJson(`${base}/api/state`, 30000);
   const o = etat?.env?.tools || {};
   const dot = await lireJson(`${base}/api/dot/status`, 5000);
   const codexDot = Boolean(o.codex?.available && dot?.enabled && dot.allowed);
-  dire(Boolean(o.claude?.available || o.agy?.available || codexDot), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'}, Codex ${o.codex?.available ? 'présent' : 'absent'}`);
+  dire(o.claude?.available || o.agy?.available || codexDot ? true : (sante.edition === 'macos' ? null : false), `IA : Claude Code ${o.claude?.available ? 'présent' : 'absent'}, Antigravity ${o.agy?.available ? 'présent' : 'absent'}, Codex ${o.codex?.available ? 'présent' : 'absent'}`);
   dire(dot?.enabled ? Boolean(dot.allowed) : dot ? null : false,
     `Dot · ${dot?.enabled ? (dot.allowed ? 'service disponible' : 'accès refusé') : dot ? 'désactivé' : 'sans réponse'} (compte et voix non testés)`);
   for (const f of ['/', '/js/app.mjs', '/css/nexus.css', '/js/dot/ui.mjs', '/css/dot.css']) {
