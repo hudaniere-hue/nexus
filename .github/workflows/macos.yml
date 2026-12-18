@@ -33,11 +33,13 @@ jobs:
       - name: Application autonome et image disque
         run: bash installation/mac/construire.sh
       - name: Essai depuis l’image montée en lecture seule
+        timeout-minutes: 3
         run: bash installation/mac/verifier-dmg.sh
       - name: Presse-papiers du Mac éphémère
         if: ${{ !cancelled() }}
         run: bash installation/essai-presse-papiers.sh
       - name: Lancement, isolation, reprise et T3
+        timeout-minutes: 5
         if: ${{ !cancelled() }}
         run: bash installation/essai-mac.sh
       - name: Suite complète sur données fictives
