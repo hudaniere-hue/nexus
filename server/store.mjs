@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { getDataPaths, getSuggestedProjects } from './config.mjs';
+import { getDataPaths, getSuggestedProjects, ROOT_DIR } from './config.mjs';
 import { assertSafeId } from './security.mjs';
 
 const DEFAULT_MISSIONS = [
@@ -350,8 +350,29 @@ export async function saveNodes(list) {
   return list;
 }
 
-export async function getProjects() {
+// Les écritures partent des réglages enregistrés, sans figer les valeurs par défaut.
+export async function getStoredProjects() {
   return readJsonOrInit(fileFor('projects'), () => getSuggestedProjects());
+}
+
+export function withProjectDefaults(project) {
+  // Un contexte personnalisé, même vide (null), reste prioritaire après une mise à jour.
+  if (project.context !== undefined || project.id !== 'nexus-ia' ||
+      (project.nodeId || 'local') !== 'local' || !project.path ||
+      path.relative(ROOT_DIR, project.path) !== '') return project;
+  return { ...project, context: {
+    rules: '',
+    files: [
+      { path: 'GUIDE-IA.md', when: 'always', role: 'Guide court de reprise' },
+      { path: 'README.md', when: 'onDemand', role: 'Utilisation de NEXUS' },
+      { path: 'CHANGEMENTS.md', when: 'onDemand', role: 'Historique des versions' },
+      { path: 'REFERENCE-IA.md', when: 'onDemand', role: 'Commandes, délégation, quotas et API' },
+    ],
+  } };
+}
+
+export async function getProjects() {
+  return (await getStoredProjects()).map(withProjectDefaults);
 }
 
 export async function saveProjects(list) {

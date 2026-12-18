@@ -1,5 +1,11 @@
 # Changements
 
+## 1.23.1 (18/12/2026) — Un guide court pour reprendre NEXUS
+
+- **Moins de lecture au démarrage.** Pour le projet NEXUS sans configuration personnalisée, seul le guide court est systématique. Le README, cet historique et la référence technique restent accessibles à la demande.
+- **Consignes communes.** Codex, Claude Code et Gemini disposent des mêmes repères. Les commandes et exemples du guide précédent se trouvent dans `REFERENCE-IA.md`.
+- **Tes choix restent en place.** Les autres projets et les contextes personnalisés sont conservés. Si ta fiche impose le README, passe-le sur « Sur demande » dans Projets pour adopter le guide court. Aucune règle personnelle n’est modifiée. T3 reste à la même version.
+
 ## 1.23.0 (18/12/2026) — Dot et quotas GPT dans NEXUS
 
 - **Mon assistant** ouvre Dot pour discuter, préparer un bilan et retrouver des échanges. Pour commencer sans interroger un modèle, écris « Fais le point » dans la discussion générale.

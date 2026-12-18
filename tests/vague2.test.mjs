@@ -96,6 +96,61 @@ after(async () => {
 });
 
 describe('A1 : contexte d’un projet', () => {
+  it('limite les lectures par défaut au seul projet NEXUS de cette installation', async () => {
+    const { getSuggestedProjects } = await import('../server/config.mjs');
+    const { withProjectDefaults } = await import('../server/store.mjs');
+    const nexus = getSuggestedProjects().find((p) => p.id === 'nexus-ia');
+    const project = withProjectDefaults(nexus);
+    const preview = await ctx.buildProjectContext(project);
+    assert.deepEqual(preview.files.filter((f) => f.when === 'always').map((f) => f.path), ['GUIDE-IA.md']);
+    assert.deepEqual(preview.files.filter((f) => f.when === 'onDemand').map((f) => f.path),
+      ['README.md', 'CHANGEMENTS.md', 'REFERENCE-IA.md']);
+    // Une copie de test peut elle-même se trouver sous .local ou un autre dossier sensible.
+    if (ctx.isForbiddenContextPath(path.join(nexus.path, 'GUIDE-IA.md'))) {
+      assert.ok(preview.files.every((f) => f.refused));
+      assert.equal(preview.alwaysBytes, 0);
+      assert.equal(preview.header, '');
+      assert.equal(preview.warnings.length, 4);
+    } else {
+      assert.deepEqual(preview.warnings, []);
+      assert.ok(preview.alwaysBytes > 0 && preview.alwaysBytes < 5000);
+      assert.match(preview.header, /1\. .*GUIDE-IA\.md/);
+    }
+    assert.deepEqual((await ctx.buildProjectContext(project, { withFiles: false })).files, []);
+    for (const change of [{ id: 'autre' }, { nodeId: 'portable' }, { path: otherDir },
+      { context: null }, { context: { files: [], rules: 'Conserver' } }]) {
+      const custom = { ...nexus, ...change };
+      assert.equal(withProjectDefaults(custom), custom);
+    }
+  });
+
+  it('préserve les fiches existantes, les choix de lecture et le retrait du guide', async () => {
+    const { getSuggestedProjects } = await import('../server/config.mjs');
+    const original = await readJson('projects.json');
+    const route = '/api/projects/nexus-ia';
+    const context = async () => (await apiJson(route + '/context')).body;
+    try {
+      const saved = [...original, ...getSuggestedProjects()];
+      await writeJson('projects.json', saved);
+      assert.equal((await context()).context.files[0].path, 'GUIDE-IA.md');
+      assert.deepEqual(await readJson('projects.json'), saved);
+      assert.equal((await put(route, { tag: 'Essai' })).status, 200);
+      assert.equal((await readJson('projects.json')).find((p) => p.id === 'nexus-ia').context, undefined);
+      const custom = { files: [], rules: 'Choix personnel' };
+      const nexus = saved.find((p) => p.id === 'nexus-ia');
+      if (!ctx.isForbiddenContextPath(path.join(nexus.path, 'README.md'))) {
+        custom.files.push({ path: 'README.md', role: 'Mode d’emploi', when: 'always' });
+      }
+      assert.equal((await put(route, { context: custom })).status, 200);
+      assert.deepEqual((await context()).context, custom);
+      assert.equal((await put(route, { context: { files: [] } })).status, 200);
+      assert.deepEqual((await context()).files, []);
+      assert.deepEqual((await readJson('projects.json')).filter((p) => p.id !== 'nexus-ia'), original);
+    } finally {
+      await writeJson('projects.json', original);
+    }
+  });
+
   it('enregistre les fichiers, les consignes et l’IA préférée', async () => {
     const res = await put(`/api/projects/${PROJECT}`, {
       context: {

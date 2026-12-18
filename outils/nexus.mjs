@@ -278,7 +278,7 @@ async function main() {
       out(`5. Réponses gardées : node "${scriptPath}" ${portFlag}projet reponses ${match.id}`);
       out(`6. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
       out(`7. Présenter un rapport ou visuel dans le panneau Aperçu : node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
-      const guide = path.join(path.dirname(path.dirname(scriptPath)), 'GUIDE-IA.md');
+      const guide = path.join(path.dirname(path.dirname(scriptPath)), 'REFERENCE-IA.md');
       if (fs.existsSync(guide)) out(`8. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     }
     return;

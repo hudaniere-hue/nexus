@@ -4,7 +4,7 @@
  * A1 — chaque projet peut dire quels fichiers une IA doit lire, ses consignes permanentes et son IA préférée.
  *      NEXUS compose un en-tête qui part avec la demande (mission, premier tour de chaque IA d'un fil).
  * A2 — chaque projet a un état court (`etat.md`) et un journal (`journal.md`) rangés DANS NEXUS :
- *      `data/projets/<id>/`. Seul l'état est donné aux IA ; le journal reste à lire sur demande.
+ *      `data/projets/<id>/`. L’en-tête inclut l’état et un extrait du journal récent.
  *
  * Rien ici ne lit le CONTENU des fichiers de contexte : l'IA les lit elle-même, par leur chemin.
  */
@@ -451,7 +451,7 @@ export function buildProjectToolsBlock(projectId, { port = 4242, outilPath = '',
     `- Consulter Gemini (second avis / relecture) : ${cmd} fil creer --projet ${safeId} --agent agy --question "…" --attendre`,
     `- Présenter un rapport ou visuel dans le panneau Aperçu : ${cmd} presenter --projet ${safeId} --titre "…" --fichier <f>`,
   ];
-  const guide = path.join(path.dirname(path.dirname(resolvedOutil)), 'GUIDE-IA.md');
+  const guide = path.join(path.dirname(path.dirname(resolvedOutil)), 'REFERENCE-IA.md');
   if (fsSync.existsSync(guide)) {
     lines.push(`- Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
   }

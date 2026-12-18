@@ -113,6 +113,8 @@ import {
   getMissions,
   getNodes,
   getProjects,
+  getStoredProjects,
+  withProjectDefaults,
   getRuns,
   getSettings,
   saveIdeas,
@@ -799,7 +801,7 @@ async function handleApi(req, res, urlObj, dot) {
     if (!body.name || !body.path) return sendError(res, 400, 'Nom et chemin du dossier requis.');
     const location = await validateProjectLocation(body.nodeId, body.path);
 
-    const projects = await getProjects();
+    const projects = await getStoredProjects();
     const created = {
       id: makeEntityId('proj', body.name),
       name: String(body.name).trim(),
@@ -1094,7 +1096,7 @@ async function handleApi(req, res, urlObj, dot) {
     // Modification : nom, description, étiquette, machine + chemin (revérifiés ensemble).
     const id = assertSafeId(projMatch[1]);
     const body = await readBodyJson(req);
-    const projects = await getProjects();
+    const projects = await getStoredProjects();
     const idx = projects.findIndex((p) => p.id === id);
     if (idx < 0) return sendError(res, 404, 'Projet introuvable.');
     const current = projects[idx];
@@ -1114,6 +1116,7 @@ async function handleApi(req, res, urlObj, dot) {
     if (body.context !== undefined) {
       const clean = validateProjectContext(body.context, next);
       if (clean) next.context = clean;
+      else if (id === 'nexus-ia') next.context = null;
       else delete next.context;
     }
     if (body.privacyCheck !== undefined) {
@@ -1129,11 +1132,11 @@ async function handleApi(req, res, urlObj, dot) {
     }
     projects[idx] = next;
     await saveProjects(projects);
-    return sendJson(res, 200, next);
+    return sendJson(res, 200, withProjectDefaults(next));
   }
   if (method === 'DELETE' && projMatch) {
     const id = assertSafeId(projMatch[1]);
-    const projects = await getProjects();
+    const projects = await getStoredProjects();
     const next = projects.filter((p) => p.id !== id);
     if (next.length === projects.length) return sendError(res, 404, 'Projet introuvable.');
     await saveProjects(next);

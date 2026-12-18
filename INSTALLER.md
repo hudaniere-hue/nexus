@@ -59,7 +59,7 @@ La voix, le moteur CPU, les extensions et les compagnons sont facultatifs. Lire 
 
 **Ses projets.** Dans la page « Projets », elle ajoute un dossier. Elle peut choisir si les IA ont le droit de le modifier.
 
-**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Pour que son IA s'en serve partout, propose d'ajouter `installation/REGLE-MEMOIRE.md` à ses consignes personnelles (règle 6). Le mode d'emploi complet pour les IA (délégation à Gemini, écriture de fichiers, API) est `GUIDE-IA.md`.
+**La mémoire des projets.** NEXUS garde pour chaque projet un état, un journal et des consignes. Le projet NEXUS utilise par défaut le [guide court](GUIDE-IA.md). Les exemples de délégation et d’API restent dans la [référence technique](REFERENCE-IA.md). Pour les autres dossiers, propose la [règle facultative](installation/REGLE-MEMOIRE.md) à la personne. Vérifie les doublons et les consignes anciennes avant tout ajout. La règle 6 s’applique aussi à Codex.
 
 **L'IA locale.** Il faut [Ollama](https://ollama.com). NEXUS propose tout seul les modèles installés. Pour en choisir un, pars de la mémoire de sa carte : le modèle doit être plus petit qu'elle d'au moins 2 Go. Regarde les tailles actuelles sur ollama.com/library au lieu de te fier à ta mémoire. Sans carte graphique, un petit modèle marche, lentement.
 

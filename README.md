@@ -58,11 +58,19 @@ Les images créées sont rangées dans un dossier « privé ». C'est une **cons
 
 NEXUS a été mis au point sur Windows 11, avec une carte AMD de 16 Go. Les limites de mémoire s'adaptent à ta carte et à ton PC, mais les cartes NVIDIA et Intel n'ont pas été essayées. Elles ne comptent que pour les images et l'IA locale.
 
+## Ce que les IA lisent au démarrage
+
+Dans **Projets**, sélectionne NEXUS pour voir les fichiers demandés à l’IA. Par défaut, seul le [guide court](GUIDE-IA.md) est systématique, en complément de l’état, des consignes et du journal récent. Le mode d’emploi, l’[historique](CHANGEMENTS.md) et la [référence technique](REFERENCE-IA.md) sont disponibles sur demande.
+
+La mise à jour conserve les réglages personnalisés et les autres projets. Si ta fiche demande déjà le README à chaque fois, tu peux le passer sur **Sur demande** et mettre le guide sur **Toujours lu**. Vérifie aussi les éventuelles consignes personnelles de ton assistant. NEXUS ne les modifie pas.
+
+La liste indique des chemins à l’IA quand elle peut accéder au dossier. Dot garde ses propres règles de partage et de sélection des références.
+
 ## Pour les curieux
 
 - `server\` : le serveur (Node.js, aucune dépendance) ; `public\` : la page ; `moteurs\` : le pont vers ComfyUI ;
 - `outils\nexus.mjs` : tout faire depuis un terminal (`node outils\nexus.mjs aide`) ;
-- `GUIDE-IA.md` : le mode d'emploi de NEXUS pour ton IA (mémoire des projets, déléguer à Gemini, lui faire créer des fichiers). Dis-lui « lis GUIDE-IA.md » ;
+- [Référence des IA](REFERENCE-IA.md) pour les commandes, la délégation et les exemples d’API ;
 - `npm test` : la suite de tests, sans appel à une IA.
 
 T3 Code est un logiciel séparé, sous licence MIT (github.com/pingdotgg/t3code), téléchargé chez son auteur au moment de l'installation.
