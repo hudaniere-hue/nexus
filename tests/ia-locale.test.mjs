@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import os from 'node:os';
 import { cleanRewrite, localModels, ollamaBase, rewriteImagePrompt } from '../server/local-ai.mjs';
 
 const received = [];
@@ -52,7 +53,8 @@ test('IA locale : seule une adresse de ce PC est acceptée', () => {
   assert.equal(ollamaBase(), FAKE_URL);
 });
 
-test('IA locale : modèles listés du plus petit au plus gros, sans les modèles d’incrustation', async () => {
+test('IA locale : modèles listés du plus petit au plus gros, sans les modèles d’incrustation', async t => {
+  t.mock.method(os, 'totalmem', () => 16 * 1024 ** 3);
   process.env.NEXUS_OLLAMA_URL = FAKE_URL;
   const res = await localModels();
   assert.equal(res.available, true);
@@ -62,7 +64,18 @@ test('IA locale : modèles listés du plus petit au plus gros, sans les modèles
   assert.equal(res.suggested, 'petit:9b');
 });
 
-test('IA locale : la réécriture part vers Ollama seul, modèle déchargé aussitôt (keep_alive 0)', async () => {
+test('IA locale : sur un Mac de 8 Go, privilégier le modèle généraliste qui tient en mémoire', async t => {
+  t.mock.method(os, 'totalmem', () => 8 * 1024 ** 3);
+  process.env.NEXUS_OLLAMA_URL = FAKE_URL;
+  const res = await localModels();
+  const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64';
+  assert.equal(res.suggested, appleSilicon ? 'minuscule:1b' : 'petit:9b');
+  assert.equal(res.rewriteModel, res.suggested);
+  assert.equal(res.models.length, 4); // Le choix manuel reste complet.
+});
+
+test('IA locale : la réécriture part vers Ollama seul, modèle déchargé aussitôt (keep_alive 0)', async t => {
+  t.mock.method(os, 'totalmem', () => 16 * 1024 ** 3);
   process.env.NEXUS_OLLAMA_URL = FAKE_URL;
   received.length = 0;
   nextAnswer = { status: 200, body: { response: '<think>je réfléchis</think>\n"A quiet mountain lake at dawn,\nsoft light."' } };
