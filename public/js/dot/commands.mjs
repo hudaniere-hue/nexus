@@ -1,5 +1,6 @@
 // Reconnaissance déterministe des demandes de l’utilisateur, avant tout envoi.
 // Jamais appelée avec une sortie de modèle. Une proposition n’accorde aucune autorisation.
+import { projectQuestion, reportWords } from './bilan.mjs';
 const weekdays = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const numbers = [
   'zéro',
@@ -27,6 +28,12 @@ const numbers = [
   'vingt-deux',
   'vingt-trois',
   'vingt-quatre',
+  'vingt-cinq',
+  'vingt-six',
+  'vingt-sept',
+  'vingt-huit',
+  'vingt-neuf',
+  'trente',
 ];
 const number = (value) => {
   const clean = value
@@ -206,9 +213,8 @@ export function commandIntent(input, now = new Date()) {
   )
     return { type: 'engine', mode: 'hybrid' };
   if (
-    /^(?:\/bilan|(?:fais|faire)(?:[- ]moi)? (?:le point|un bilan)(?: (?:sur|de) (?:mes projets|mes travaux|ce projet))?|où en est[- ]on|qu['’]est[- ]ce qui (?:tourne|est en cours))$/iu.test(
-      key,
-    )
+    projectQuestion(reportWords(raw))?.kind === 'brief' ||
+    /^(?:\/bilan|où en est[- ]on|qu['’]est[- ]ce qui (?:tourne|est en cours))$/iu.test(key)
   )
     return { type: 'quick', action: 'brief' };
   if (
@@ -259,6 +265,47 @@ export function commandIntent(input, now = new Date()) {
     /^(?:\/retiens|retiens|retenir|souviens[- ]toi|garde en mémoire|mémorise)(?:\s+que|\s+de)?[\s,:]+([^]+)$/iu,
   );
   if (remember) return { type: 'memory', text: remember[1].trim(), private: true };
+  // Conditions proposées comme missions. Aucune inscription tant que la fiche n’est pas validée.
+  const alertTask = (kind, when, text, other = {}) => ({
+    type: 'task',
+    kind,
+    when,
+    text,
+    review: true,
+    ...other,
+  });
+  const watch =
+    /^(?:pr[ée]viens|avertis|alerte)[- ]moi (?:dès que|quand|lorsque|si) (claude|gemini|gémini|codex|astra|luna|qwen) (?:aura (?:fini|terminé)|a (?:fini|terminé)|termine|finit)(?: (?:son travail|sa mission))?$/iu.exec(
+      key,
+    );
+  const review =
+    /^(?:quand|dès que|lorsque) (claude|gemini|gémini|codex|astra|luna|qwen) aura (?:fini|terminé),? (?:fais|prépare|donne)(?:[- ]moi)? (?:un résumé|le point|un bilan)$/iu.exec(
+      key,
+    );
+  if (watch || review) {
+    const who = (watch || review)[1].replace('é', 'e');
+    const watchAgent = who[0].toUpperCase() + who.slice(1);
+    return alertTask(
+      watch ? 'reminder' : 'brief',
+      'finish',
+      watch
+        ? 'Les fils suivis de ' + watchAgent + ' se sont arrêtés. Vérifie le résultat.'
+        : 'Bilan après le travail de ' + watchAgent,
+      { watchAgent },
+    );
+  }
+  const home =
+    value.match(
+      /^(?:[àa] mon retour|quand je (?:rentre|rentrerai|serai rentr[ée]e?)),? (?:rappelle[- ]moi|pense à me rappeler) (?:de |d[’'])(.+)$/iu,
+    ) ||
+    value.match(/^rappelle[- ]moi (?:[àa] mon retour|quand je (?:rentre|rentrerai)),? (?:de |d[’'])(.+)$/iu);
+  if (home) return alertTask('reminder', 'return', home[1].trim(), { private: true });
+  if (
+    /^(?:(?:[àa] mon retour|quand je (?:rentre|rentrerai)),? (?:fais|prépare|donne)(?:[- ]moi)? (?:le point|un résumé|un bilan)(?: de mes projets)?|(?:fais|prépare|donne)(?:[- ]moi)? (?:le point|un résumé|un bilan) (?:pour|à) mon retour)$/iu.test(
+      key,
+    )
+  )
+    return alertTask('brief', 'return', 'Bilan au retour', { private: true });
   const reminder = value.match(
     /^(?:\/rappel|rappelle[- ]moi|me rappeler|programme (?:un|le) rappel)(?:[\s,:]+([^]+))?$/iu,
   );
@@ -278,7 +325,7 @@ export function commandIntent(input, now = new Date()) {
     return { type: 'task', kind: 'reminder', ...fields, text: rest, review: !rest, private: true };
   }
   // Déclencheurs simples. La fiche de mission montre la condition et reste à confirmer.
-  const alert = key.match(/^(?:préviens|avertis|alerte)[- ]moi (?:dès que|quand|lorsque|si) (.+)$/iu);
+  const alert = key.match(/^(?:pr[ée]viens|avertis|alerte)[- ]moi (?:dès que|quand|lorsque|si) (.+)$/iu);
   if (alert) {
     const trigger = alert[1];
     const prepare = (when, text, other = {}) => ({
@@ -289,6 +336,12 @@ export function commandIntent(input, now = new Date()) {
       review: true,
       ...other,
     });
+    if (
+      /^(?:l[’']entraînement|l[’']entrainement|la génération (?:d[’']images?|en cours)|le calcul graphique|le studio) (?:sera (?:fini|terminé)e?|est (?:fini|terminé)e?|aura (?:fini|terminé)|se termine)$/iu.test(
+        trigger,
+      )
+    )
+      return prepare('studio', 'Le calcul graphique surveillé ne tourne plus. Vérifie son résultat.');
     if (
       /^(?:le |la |mon |ma )?(?:gpu|carte graphique) (?:est|sera|redevient|redevient de nouveau) (?:libre|disponible)$/iu.test(
         trigger,
@@ -317,7 +370,8 @@ export function commandIntent(input, now = new Date()) {
     );
     if (wait) {
       const delay = wait[1] ? number(wait[1]) : 0;
-      if (delay >= 0 && delay <= 1440) return prepare('waiting', 'Un accord est attendu.', { delay });
+      if (delay >= 0 && delay <= 1440)
+        return prepare('waiting', 'Un agent attend ton intervention.', { delay });
     }
   }
   const repeated = schedule(value, now);
@@ -348,7 +402,8 @@ export function proposalTitle(p) {
   if (p.kind === 'review') return 'Projets à choisir pour le bilan';
   if (p.kind === 'brief') return 'Bilan à planifier';
   if (p.kind !== 'reminder') return 'Avis à préparer dans Missions';
-  if (['waiting', 'finish', 'quota', 'gemini', 'gpu'].includes(p.when)) return 'Alerte à planifier';
+  if (['waiting', 'finish', 'quota', 'gemini', 'gpu', 'return', 'studio'].includes(p.when))
+    return 'Alerte à planifier';
   if (p.when === 'weekly') return 'Rappel chaque ' + weekdays[p.weekday] + ' à ' + p.clock;
   if (p.when === 'daily') return 'Rappel quotidien à ' + p.clock;
   if (!p.at) return 'Rappel à compléter';

@@ -1,4 +1,8 @@
+import { sessionBoard } from './board.mjs';
+import { astraConsent, isAstra } from './consent.mjs';
 import { randomUUID } from 'node:crypto';
+import { lifestyle, lifestylePatch, deviceQuestion, consumption } from './lifestyle.mjs';
+import { addressed } from '../../public/js/dot/voice.mjs';
 import { localSupport } from './support.mjs';
 import { mobileAlerts } from './push.mjs';
 import { extensions } from './extensions.mjs';
@@ -8,14 +12,23 @@ import { memorySearch, miniLm } from './search.mjs';
 import { EventEmitter } from 'node:events';
 import { getProjects } from '../store.mjs';
 import { createApercu } from '../apercus.mjs';
-import { fail, codexChat } from './codex.mjs';
+import { fail, codexChat, voiceProcess } from './codex.mjs';
 import { flexible, decide, scope, settingsPatch, validate, line, onDevice } from './policy.mjs';
-import { stamp, dayKey, event, usage, releaseCall, missionUsage, openStore } from './store.mjs';
-import { allowance, midnight } from './budget.mjs';
+import { dailyUsage, stamp, dayKey, event, usage, releaseCall, missionUsage, openStore } from './store.mjs';
+import { allowance, midnight, classify } from './budget.mjs';
 import { reviewProjects, watchWork, watchResources } from './briefing.mjs';
 import { selectedReference } from './references.mjs';
 import { habitsFor } from './memory.mjs';
-import { compose, activity, forProject, snapshot, selectedThread } from './context.mjs';
+import {
+  compose,
+  activity,
+  forProject,
+  snapshot,
+  selectedThread,
+  localBrief,
+  localActivityReport,
+  detailRequest,
+} from './context.mjs';
 import { answer, resourceReader } from './providers.mjs';
 import {
   DELEGATES,
@@ -59,14 +72,60 @@ const hints = {
 };
 const QUICK = {
   brief: 'Bilan NEXUS',
+  detail: 'Détail NEXUS',
+  gpu: 'État du PC',
+  route: 'Choix de modèle',
+  usage: 'Consommation',
   planning: 'Planning',
   quota: 'Ressources',
   help: 'Aide',
   recap: 'Résumé local',
 };
 
-async function immediate(action, projectId, state, resources, remote, digests) {
-  if (action === 'brief') return snapshot(projectId, { full: !remote });
+async function immediate(action, projectId, state, resources, remote, digests, at) {
+  if (action === 'gpu') {
+    const g = await resources.gpu(state.settings, { force: true });
+    if (g.game) return 'Un jeu ou une application 3D est déjà actif. Je garde la carte libre.';
+    if (g.block) return 'Je ne réserve pas la carte. ' + g.block + '.';
+    return (
+      'Aucun blocage GPU détecté à cet instant.' +
+      (Number.isFinite(g.free)
+        ? ' Environ ' + g.free.toFixed(1).replace('.', ',') + ' gigaoctets vidéo disponibles.'
+        : '')
+    );
+  }
+  if (action === 'route') {
+    const s = state.settings;
+    const r = await resources.read(s, { projectId, remote, force: true });
+    const route = decide(
+      s,
+      r,
+      { projectId, remote, limitReached: s.dailyCloud > 0 && dailyUsage(state, at) >= s.dailyCloud },
+      at,
+    );
+    const names = {
+      auto: 'adaptatif',
+      home: 'maison',
+      gaming: 'jeu',
+      night: 'nuit',
+      work: 'travail',
+      focus: 'productivité',
+      private: 'confidentiel',
+    };
+    return (
+      'Profil ' +
+      names[route.profile] +
+      '. ' +
+      (route.provider ? 'Prochaine réponse simple avec ' + route.model + '. ' : '') +
+      route.reason +
+      '.'
+    );
+  }
+  if (action === 'brief') {
+    if (remote) return 'Bilan réservé aux projets autorisés sur le PC.';
+    if (!projectId) return localBrief(state.settings);
+    return snapshot(projectId);
+  }
   if (action === 'recap') {
     if (!state.settings.memory || !state.settings.summaries)
       return 'Les résumés sont désactivés dans les réglages de la mémoire.';
@@ -134,7 +193,9 @@ async function immediate(action, projectId, state, resources, remote, digests) {
     );
   }
   return (
-    'Tu peux dire ou écrire « fais le point », « montre mon planning » ou « quel est mon quota ? ». Ces demandes ne consomment aucun jeton.\n\n' +
+    'Dis « Fais le point sur mes projets », puis « Précise », « Le suivant » ou « Qui attend ma réponse ? ». Dans Projets, tu peux vérifier la source sur le PC.\n\n' +
+    '« Je vais au travail », « Je suis rentré » et « Je vais jouer » changent le profil. Ces commandes et les bilans ne consomment aucun jeton.\n\n' +
+    'Pour un avis ponctuel, dis « Demande à Astra » suivi de ta question. Vérifie le texte puis autorise cet appel sur le PC.\n\n' +
     'Sur le PC, « résume nos échanges », « montre mes souvenirs » et « oublie le souvenir sur le vélo » restent locaux. Pour une heure de calme, dis « Ne me dérange pas pendant une heure ».\n\n' +
     'Essaie aussi « rappelle-moi demain à huit heures de relire le dossier », « retiens que je préfère les bilans courts » ou « demande à Gemini un avis sur le projet ». Je prépare la demande et tu la valides.'
   );
@@ -142,6 +203,8 @@ async function immediate(action, projectId, state, resources, remote, digests) {
 
 export async function createDot({ dataDir, providers = {}, voice, now = () => new Date() }) {
   const store = await openStore(dataDir, now);
+  const consent = astraConsent(now);
+  const warm = voiceProcess();
   const inbox = sources({ store, dataDir, now, providers: providers.sources });
   const resources = providers.resources || resourceReader(dataDir);
   const respond = providers.answer || answer;
@@ -166,7 +229,9 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
   let catalog = null;
   const settings = () => store.state.settings;
   const count = () => store.state.usage[dayKey(now())]?.auto || 0;
+  const board = sessionBoard({ store, now, change, providers, access });
   const support = localSupport({
+    board,
     store,
     now,
     resources,
@@ -287,6 +352,15 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
             cloud: s.cloud,
             power: s.power,
             spokenEvents: false,
+            mobileReports: !!s.mobileReports,
+            mobileAstra: !!s.mobileAstra,
+            mobileProfiles: !!s.mobileProfiles,
+            reportScope: s.mobileReports
+              ? Object.entries(s.projects)
+                  .filter(([id, p]) => p.mobileSummary && !scope(s, id, now()).confidential)
+                  .map(([id]) => id)
+                  .sort()
+              : [],
           }
         : s,
       rights,
@@ -324,7 +398,13 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
   async function resourcesView(projectId = '', remote = false, refresh = false) {
     access(remote, projectId);
     const s = settings();
-    const req = { projectId, remote, force: refresh, withGemini: !remote };
+    const req = {
+      projectId,
+      remote,
+      force: refresh,
+      withGemini: !remote,
+      limitReached: s.dailyCloud > 0 && dailyUsage(store.state, now()) >= s.dailyCloud,
+    };
     if (s.paused || !s.enabled) return { route: decide(s, {}, req, now()), models: [], cloudModels: [] };
     const r = await resources.read(s, req);
     if (!remote) observe(r);
@@ -372,14 +452,28 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       if (JSON.stringify(before) !== JSON.stringify(settings()))
         throw fail('Réglages modifiés en parallèle. Recharge la page.', 409);
     }
+    consent.clear();
+    board.clear();
+    warm.clear();
     support.cancel();
     coordinator.interrupt();
     inbox.cancel();
     finder.cancel();
     change((next) => {
       next.settings = s;
+      if (patch.project || !s.memory || (before.remote && !s.remote) || patch.mobileReports !== undefined)
+        delete next.boardMarks;
+      if (!s.memory) delete next.boardDeparture;
       alerts.configure(next);
-      if (!s.monitor || before.waitMinutes !== s.waitMinutes) delete next.watchWork;
+      if (
+        !s.monitor ||
+        before.waitMinutes !== s.waitMinutes ||
+        patch.project ||
+        patch.mode ||
+        patch.profile ||
+        patch.schedule
+      )
+        delete next.watchWork;
       if (!s.watchResources || s.reserve !== before.reserve || scope(s, '', now()).localOnly)
         delete next.watchResources;
       event(
@@ -397,7 +491,9 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       const rights = scope(s, current.turn.projectId, now());
       if (
         (rights.localOnly && !onDevice(current.turn.provider)) ||
-        ((rights.profile === 'gaming' || s.mode === 'cpu') && current.turn.provider === 'local') ||
+        ((['gaming', 'home'].includes(rights.profile) || s.mode === 'cpu') &&
+          current.turn.provider === 'local') ||
+        (rights.profile === 'gaming' && current.turn.provider === 'cpu') ||
         (current.turn.remote && !s.remote) ||
         patch.project?.id === current.turn.projectId ||
         (patch.project &&
@@ -467,6 +563,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
   function manageMemory({ projectId = '', id, op, day, private: priv }) {
     validate(typeof projectId === 'string');
     support.cancel();
+    board.clear();
     change((s) => {
       if (['remove-day', 'remove-summaries', 'remove-prepared'].includes(op))
         s.prepared = (s.prepared || []).filter((n) => n.projectId !== projectId);
@@ -497,9 +594,49 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
   function erase(projectId) {
     validate(!current, 'Arrête la réponse en cours avant d’effacer la conversation.');
     support.cancel();
+    consent.clear();
+    board.clear();
+    warm.clear();
     store.erase(projectId);
+    if (store.state.boardMarks || store.state.boardDeparture)
+      change((next) => {
+        delete next.boardMarks;
+        delete next.boardDeparture;
+      });
     bus.emit('update', { rev: store.state.rev });
     return { ok: true };
+  }
+  async function changeLifestyle(intent, remote) {
+    const s = settings();
+    const { patch, reply } = lifestylePatch(s, intent, remote, now());
+    const next = settingsPatch(patch, s);
+    if (remote && scope(next, '', now()).localOnly) throw fail('Créneau réservé au PC.', 403);
+    if (
+      current &&
+      ((current.turn.provider === 'local' && ['home', 'gaming', 'focus'].includes(intent.name)) ||
+        (intent.name === 'gaming' && current.turn.provider === 'cpu'))
+    )
+      stop();
+    if (['home', 'gaming', 'focus'].includes(intent.name)) coordinator.yieldLocal();
+    consent.clear();
+    board.clear();
+    warm.clear();
+    const stopped = support.cancel();
+    change((state) => {
+      if (intent.name === 'home' && state.tasks.some((t) => t.when === 'return' && t.status === 'pending'))
+        state.returnToken = randomUUID();
+      if (
+        intent.name === 'work' &&
+        s.memory &&
+        (scope(s, '', now()).profile !== 'work' || !state.boardDeparture)
+      )
+        state.boardDeparture = +now();
+      state.settings = next;
+      event(state, reply, '', 'info', true);
+    });
+    await stopped;
+    access(remote);
+    return { handled: true, reply };
   }
   async function start(req, task = null) {
     const projectId = req.projectId || '';
@@ -514,6 +651,76 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       );
       return { id, duplicate: true };
     }
+    if (req.authorization?.decision === 'cancel') {
+      consent.cancel(req.authorization.ticket);
+      return { handled: true, reply: 'Demande annulée.' };
+    }
+    if (req.astra || req.authorization) {
+      validate(
+        !task &&
+          req.astra === 'ask' &&
+          !req.quick &&
+          !req.mode &&
+          !req.referenceId &&
+          !req.threadId &&
+          !req.private &&
+          uuid(req.id) &&
+          uuid(req.client),
+        'Choix Astra impossible pour cette demande.',
+      );
+    }
+    const plain =
+      !req.astra &&
+      !task &&
+      !req.threadId &&
+      !req.referenceId &&
+      !req.quick &&
+      !req.mode &&
+      !req.effort &&
+      !req.private;
+    if (plain && !closing && settings().enabled && !settings().paused) {
+      const input = line(req.text, 6000);
+      const phrase = addressed(input, settings().name) || input;
+      const intent = lifestyle(phrase);
+      if (intent) {
+        if (projectId && scope(settings(), projectId, now()).localOnly)
+          throw fail('Ce projet conserve son mode local.', 403);
+        return changeLifestyle(intent, !!req.remote);
+      }
+      if (
+        /^(?:(?:peux.tu |tu peux )?(?:demande(?: un avis)? [àa] |consulte |appelle |utilise |\/avis )astra\b|astra[,:])/iu.test(
+          phrase,
+        )
+      )
+        return { handled: true, reply: 'Pour consulter Astra, confirme ta question dans la page Dot.' };
+      const device = deviceQuestion(phrase);
+      if (device) {
+        if (req.remote) return { handled: true, reply: 'Diagnostic réservé au PC.' };
+        req = { ...req, quick: device };
+      }
+    }
+    if (
+      !task &&
+      !req.astra &&
+      !req.threadId &&
+      !req.referenceId &&
+      !req.mode &&
+      !req.effort &&
+      (!req.quick || req.quick === 'brief') &&
+      (uuid(req.client) || req.companion || req.remote)
+    ) {
+      const input = line(req.text, 6000);
+      const phrase = addressed(input, settings().name) || input;
+      const intent = board.parse(req, phrase) || (req.quick === 'brief' ? { kind: 'brief' } : null);
+      if (intent && (!req.remote || settings().mobileReports)) {
+        const answer = await board.report(req, intent);
+        if (req.companion) return { handled: true, reply: answer.reply };
+        return answer;
+      }
+      if (intent && req.remote)
+        return { handled: true, reply: 'Les bilans mobiles sont désactivés sur le PC.' };
+    }
+    if (req.boardOnly) return { handled: true, reply: 'Redemande le point avant de préciser.' };
     if (support.active()) await support.cancel();
     if (current || closing) throw fail('Dot est déjà occupé. Interromps la réponse ou attends sa fin.', 409);
     const s = settings(),
@@ -539,6 +746,27 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       reason: '',
       taskId: task?.id || '',
     };
+    // Réservé au PC, en discussion générale, sans pièce jointe ni choix de modèle explicite.
+    let detail = null;
+    if (
+      !projectId &&
+      !req.astra &&
+      !req.remote &&
+      !task &&
+      !req.quick &&
+      !req.threadId &&
+      !req.referenceId &&
+      !req.mode &&
+      !req.effort &&
+      !req.private
+    ) {
+      detail = detailRequest(turn.text, store.history('', { limit: 1 })[0], now());
+      if (detail) {
+        req = { ...req, quick: 'detail' };
+        turn.briefTarget = detail.target;
+      }
+    }
+    validate(req.quick !== 'detail' || detail, 'Demande de précision hors contexte.');
     const ctrl = new AbortController();
     let settle;
     const done = new Promise((resolve) => {
@@ -558,7 +786,8 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       priority: task?.priority || 'normal',
       withGemini: ['panel', 'agy'].includes(task?.kind),
       private: task?.private || !!req.private || !!req.referenceId,
-      requireProject: !!req.threadId || !!req.referenceId || delegate || (!!task && !!projectId),
+      requireProject:
+        !!req.astra || !!req.threadId || !!req.referenceId || delegate || (!!task && !!projectId),
     };
     try {
       await forProject(projectId);
@@ -610,7 +839,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
           provider: 'nexus',
           model: hints[task.kind],
           reason: 'Sans IA',
-          private: !!task.private || !!projectId || rights.localOnly,
+          private: !!task.private || !!projectId || rights.localOnly || task.kind === 'brief',
         });
       else {
         const reserveCalls = task?.kind === 'panel' ? 3 : 1;
@@ -618,7 +847,60 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
           throw waitFor('Budget quotidien de Dot atteint.', midnight(now()));
         if (auto && delegate && cloudCount() + reserveCalls > s.maxAutoCloud)
           throw waitFor('Budget cloud quotidien atteint.', midnight(now()));
-        const r = await resources.read(s, request);
+        if (req.astra) {
+          if (
+            !rights.share ||
+            rights.localOnly ||
+            (req.remote && !s.mobileAstra) ||
+            s.mode === 'eco' ||
+            s.savingUntil > +now()
+          )
+            throw fail('Astra non autorisé dans ce profil ou cette discussion.', 403);
+          request.mode = 'cloud';
+          request.force = true;
+        }
+        const remainingCalls = s.dailyCloud > 0 ? s.dailyCloud - dailyUsage(store.state, now()) : Infinity;
+        if (remainingCalls < reserveCalls) {
+          if (delegate || req.astra) throw waitFor('Plafond quotidien de Dot atteint.', midnight(now()));
+          request.limitReached = true;
+        }
+        // Un tour Luna court sans choix local possible n’a pas à attendre
+        // le démarrage de PowerShell ou le catalogue Ollama. On ne déduit
+        // jamais que la carte est disponible sans la vérifier.
+        let r;
+        if (
+          !task &&
+          !request.limitReached &&
+          req.voice === true &&
+          req.fastVoice &&
+          !request.private &&
+          !req.threadId &&
+          !req.referenceId &&
+          !req.astra &&
+          !req.mode &&
+          !req.effort &&
+          s.mode === 'hybrid' &&
+          s.cloud === 'gpt-6-luna' &&
+          rights.share &&
+          !rights.localOnly &&
+          !['work', 'night'].includes(rights.profile) &&
+          !(s.savingUntil > +now()) &&
+          request.text.length <= 240 &&
+          classify(request.text) === 'simple' &&
+          resources.codexQuota
+        ) {
+          const quota = await resources.codexQuota();
+          const probe = { quota, localReady: false, block: 'Carte non vérifiée' };
+          const fast = decide(s, probe, request, now());
+          if (
+            fast.provider === 'codex' &&
+            fast.model === 'gpt-6-luna' &&
+            fast.effort === 'low' &&
+            allowance(s, quota, request, now()).left > s.bands.limited
+          )
+            r = probe;
+        }
+        r ??= await resources.read(s, request);
         observe(r);
         if (request.withGemini) {
           const budget = allowance(s, r.gemini, request, now(), 'Gemini');
@@ -651,6 +933,30 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
           catalog = { at: Date.now(), models };
           if (models.length) choice = decide(s, { ...r, ...counts(), catalog: models }, request, now());
           if (!choice.provider) throw waitFor(choice.reason + '. Tu peux réessayer plus tard.', choice.reset);
+        }
+        if (req.astra || isAstra(choice.model)) {
+          if (req.authorization || !catalog?.models?.length || +now() - catalog.at > 60000) {
+            const models = await (providers.catalog || codexChat)({ catalog: true, signal }).catch(() => []);
+            catalog = { at: +now(), models };
+          }
+          if (JSON.stringify(s) !== JSON.stringify(settings()) || signal.aborted)
+            throw fail('Réglages modifiés, nouvelle demande nécessaire.', 409);
+          const consentResult = consent.check({
+            request,
+            settings: s,
+            choice,
+            task,
+            rights,
+            quota: r.quota,
+            models: catalog.models,
+          });
+          if (!consentResult?.accepted) {
+            current = null;
+            settle();
+            bus.emit('update', { rev: store.state.rev });
+            return consentResult;
+          }
+          run.explicitAstra = true;
         }
         Object.assign(turn, choice);
         if (req.remote && turn.private) throw fail('Ce tour est réservé au PC NEXUS.', 403);
@@ -706,6 +1012,10 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
         if (turn.provider === 'local') {
           const g = await resources.gpu(s, { running: true, force: true });
           if (g.game || rights.profile === 'gaming') ctrl.abort('game');
+          else if (g.block || rights.profile === 'home') ctrl.abort('resources');
+        } else if (turn.provider === 'cpu') {
+          const g = await resources.gpu(s, { running: true, force: true });
+          if (g.workload || rights.profile === 'gaming') ctrl.abort('resources');
         } else if (rights.localOnly && !onDevice(turn.provider) && turn.provider !== 'nexus')
           ctrl.abort('privacy');
         if (task) assertTask(task, s, now());
@@ -728,6 +1038,19 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
     };
     async function ask(route, messages, emit = delta) {
       check();
+      if (onDevice(route.provider)) {
+        const currentProfile = scope(settings(), projectId, now()).profile;
+        if (currentProfile === 'gaming' || (currentProfile === 'home' && route.provider === 'local'))
+          throw fail('Calcul local suspendu par le profil.', 409);
+        if (route.provider === 'cpu') {
+          const gpu = await resources.gpu(settings(), { force: true });
+          check();
+          if (gpu.workload || scope(settings(), projectId, now()).profile === 'gaming')
+            throw fail(gpu.workload || 'Profil Gaming.', 409);
+        }
+      }
+      if (isAstra(route.model) && (!run.explicitAstra || task || attempted !== 0))
+        throw fail('Astra exige ton accord ponctuel.', 403);
       if (req.auto && count() >= settings().maxAuto) throw fail('Budget quotidien de Dot atteint.', 409);
       if (req.auto && !onDevice(route.provider) && cloudCount() >= settings().maxAutoCloud)
         throw fail('Budget cloud quotidien atteint.', 409);
@@ -755,6 +1078,27 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
           signal,
           delta: emit,
           short: turn.voice,
+          voiceSession:
+            !task &&
+            !turn.private &&
+            turn.voice &&
+            req.fastVoice &&
+            !req.astra &&
+            !req.threadId &&
+            !req.referenceId &&
+            !req.mode &&
+            !req.effort &&
+            uuid(req.callId) &&
+            uuid(req.client) &&
+            route.provider === 'codex' &&
+            route.model === 'gpt-6-luna'
+              ? {
+                  pool: warm,
+                  callId: req.callId,
+                  remote: !!req.remote,
+                  key: JSON.stringify([req.client, projectId, route.model, route.effort, route.profile]),
+                }
+              : undefined,
           remote: turn.remote,
           reserve: allowance(settings(), null, req, started).floor,
           measured: (r) => {
@@ -788,19 +1132,37 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
       return response.text;
     }
     try {
-      watcher = setInterval(guard, 8000);
+      watcher = setInterval(guard, 4000);
       watcher.unref?.();
-      if (req.quick)
-        turn.reply = await immediate(req.quick, projectId, store.state, resources, req.remote, store.digests);
-      else if (task?.kind === 'brief') turn.reply = await snapshot(projectId);
-      else if (task?.kind === 'review') turn.reply = await reviewProjects(task, store.state, now(), signal);
+      if (req.quick === 'usage') turn.reply = consumption(store.state.usage[dayKey(now())]);
+      else if (req.quick === 'detail')
+        turn.reply = await localBrief(store.state.settings, { target: turn.briefTarget });
+      else if (req.quick)
+        turn.reply = await immediate(
+          req.quick,
+          projectId,
+          store.state,
+          resources,
+          req.remote,
+          store.digests,
+          now(),
+        );
+      else if (task?.kind === 'brief') {
+        if (projectId) turn.reply = await snapshot(projectId);
+        else {
+          const data = await (resources.activity || activity)('', { force: true });
+          turn.reply = localActivityReport(data, await getProjects(), settings(), now());
+        }
+      } else if (task?.kind === 'review') turn.reply = await reviewProjects(task, store.state, now(), signal);
       else if (task?.kind === 'reminder') turn.reply = 'Rappel · ' + task.text;
       else if (task?.kind === 'action') turn.reply = await projectAction(task, signal, settings);
       else {
         const s = settings();
-        const include = onDevice(turn.provider) || scope(s, projectId, now()).share;
+        const include = !req.astra && (onDevice(turn.provider) || scope(s, projectId, now()).share);
         const context =
-          include && (projectId || /bilan|en cours|attente|activité|avanc(e|é)/i.test(turn.text))
+          include &&
+          !req.remote &&
+          (projectId || /bilan|en cours|attente|activité|avanc(e|é)/i.test(turn.text))
             ? await snapshot(projectId)
             : '';
         const source = req.referenceId
@@ -808,17 +1170,27 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
           : req.threadId
             ? await selectedThread(projectId, req.threadId)
             : req.parentResult || '';
-        const history = store.history(projectId, { publicOnly: !turn.private, limit: 80 });
-        const messages = compose({
-          state: store.state,
-          history,
-          digests: store.digests,
-          route: turn,
-          req,
-          context,
-          source,
-          now: now(),
-        });
+        const history = req.astra ? [] : store.history(projectId, { publicOnly: !turn.private, limit: 80 });
+        const messages = req.astra
+          ? [
+              {
+                role: 'system',
+                content:
+                  'Donne un second avis en français sur cette seule question. Aucun outil ni action. Distingue faits et incertitudes.' +
+                  (req.voice ? ' Réponds en deux phrases courtes.' : ''),
+              },
+              { role: 'user', content: req.text },
+            ]
+          : compose({
+              state: store.state,
+              history,
+              digests: store.digests,
+              route: turn,
+              req,
+              context,
+              source,
+              now: now(),
+            });
         if (task?.kind === 'panel') {
           const reports = [];
           for (const [provider, model] of [
@@ -848,6 +1220,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
             const strictLocal = turn.private && turn.provider === 'local';
             const adaptive = flexible(settings().mode) && (!req.mode || flexible(req.mode));
             if (
+              run.explicitAstra ||
               turn.provider === 'cpu' ||
               turn.reply ||
               (req.remote && turn.provider !== 'codex') ||
@@ -859,6 +1232,8 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
             )
               throw e;
             const r = await resources.read(settings(), req);
+            if (settings().dailyCloud > 0 && dailyUsage(store.state, now()) >= settings().dailyCloud)
+              req.limitReached = true;
             const failedLocal = turn.provider === 'local';
             const next = decide(
               settings(),
@@ -880,7 +1255,8 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
             Object.assign(turn, next);
             change(null, turn);
             const prior = store.history(projectId, { publicOnly: !turn.private, limit: 80 });
-            const fresh = next.private && projectId && !context ? await snapshot(projectId) : context;
+            const fresh =
+              !req.remote && next.private && projectId && !context ? await snapshot(projectId) : context;
             turn.reply = await ask(
               turn,
               compose({
@@ -921,6 +1297,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
         ? publicError(e)
         : {
             game: 'Jeu détecté. Calcul local arrêté pour libérer la carte.',
+            resources: 'Calcul local suspendu pour préserver les ressources du PC.',
             privacy: 'Le profil impose le traitement local.',
             long: 'Réponse trop longue.',
             policy: 'Autorisation retirée.',
@@ -967,7 +1344,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
   }
   async function addTask(raw) {
     if (!settings().enabled || settings().paused) throw fail('Dot est arrêté ou en pause.', 409);
-    const t = await makeTask(raw, store.state, now());
+    const t = await makeTask(raw, store.state, now(), resources);
     if (closing || !settings().enabled || settings().paused) throw fail('Dot est en pause.', 409);
     assertTask(t, settings(), now());
     if (t.when === 'now' && current)
@@ -1037,7 +1414,17 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
     if (s.monitor && +now() - lastMonitor >= 30000) {
       lastMonitor = +now();
       const a = await (resources.activity || activity)();
-      update('watchWork', watchWork(store.state.watchWork, a, s.waitMinutes, now()));
+      const allowed = (id) => !scope(s, id || '', now()).confidential;
+      const filtered = {
+        ...a,
+        allT3: a.allT3.filter((f) => allowed(f.projetId)),
+        other: a.other.filter((f) => allowed(f.projectId)),
+        running: a.running.filter((r) =>
+          allowed(a.other.find((f) => f.id === r.threadId)?.projectId || r.projectId),
+        ),
+        waits: a.waits.filter((w) => allowed(w.projectId)),
+      };
+      update('watchWork', watchWork(store.state.watchWork, filtered, s.waitMinutes, now()));
     }
     if (!stopped() && s.watchResources && +now() - lastResources >= 30000) {
       lastResources = +now();
@@ -1097,7 +1484,20 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
         if (current && t.kind !== 'reminder') break;
         if (t.status !== 'pending' || t.next > +now() || t.modify) continue;
         try {
-          if (!(await condition(t, store.state, resources, now()))) continue;
+          const watched =
+            t.when === 'waiting'
+              ? {
+                  ...resources,
+                  observed: (id, first) => {
+                    if (stopped()) return;
+                    change((state) => {
+                      const task = state.tasks.find((item) => item.id === id && item.status === 'pending');
+                      if (task) task.firstSeen = first;
+                    });
+                  },
+                }
+              : resources;
+          if (!(await condition(t, store.state, watched, now()))) continue;
           if (stopped()) break;
           const ready = store.state.tasks.find((item) => item.id === t.id);
           if (!ready || ready.status !== 'pending' || ready.next > +now()) continue;
@@ -1179,6 +1579,7 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
     addTask,
     actionTask,
     coordinator,
+    board,
     alerts,
     readSource: inbox.read,
     search: finder.search,
@@ -1190,6 +1591,10 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
     tick,
     preview,
     voice,
+    endCall(callId, remote) {
+      if (uuid(callId)) warm.clear(callId, !!remote);
+      return { ok: true };
+    },
     active,
     get busy() {
       return !!current || support.active() || coordinator.busy();
@@ -1209,6 +1614,9 @@ export async function createDot({ dataDir, providers = {}, voice, now = () => ne
     },
     async close() {
       closing = true;
+      consent.clear();
+      board.clear();
+      warm.clear();
       clearInterval(timer);
       stop();
       voice?.close();

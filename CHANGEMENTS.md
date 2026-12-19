@@ -1,5 +1,15 @@
 # Changements
 
+## 1.24.0 (19/12/2026) — Notes Obsidian, Atelier et Dot V5
+
+- **Obsidian à côté du fil.** Relie un projet local à un nouveau coffre Markdown. F10 réunit Aperçus, Notes et Carte. Garde un rapport avec ses annotations, retrouve les notes depuis Ctrl + K, relie-les avec `[[…]]` et compare les versions avant d’enregistrer. L’ancien panneau reste accessible dans les réglages Obsidian.
+- **Un passage vers T3.** Relis la sélection et insère-la dans le brouillon du même projet. Dans un fil existant, utilise Copier. L’envoi reste manuel. Le panneau NEXUS pour Obsidian est facultatif.
+- **Mémoire par projet.** À la première liaison, le mode Autonome permet aux IA de conserver leurs propres fiches au cours d’un travail autorisé. Les modes Assisté et Manuel sont disponibles dans Mémoire. Tu choisis les versions de tes notes personnelles accessibles aux outils. L’état et le journal restent dans NEXUS.
+- **Dot V5.** Bilans des projets, des attentes et des dernières réponses, questions de suivi, profils Travail, Maison et Gaming, contrôle des ressources, plafonds et réglages mobiles. L’essai de dictée affiche la transcription et le vocabulaire personnel aide à reconnaître les noms. Les compagnons restent au protocole 4.
+- **Accords et quotas.** Dot démarre en Observation sur une installation neuve. Astra demande une confirmation pour chaque question. Un ancien choix permanent d’Astra ou du mode expert est conservé à part et désactivé. Les autres préférences sont reprises. Les nouvelles autorisations mobiles et la bascule automatique des questions programmées vers le cloud sont désactivées au départ.
+
+**Pour mettre à jour**, enregistre tes brouillons et termine les appels et travaux en cours. Utilise le bouton habituel, puis actualise les onglets ouverts. Aucune réinstallation de T3, aucun téléchargement de modèle, aucun import ni ouverture automatique de coffre. Ouvre **Projets → Relier à Obsidian** quand tu veux essayer. Voir [Obsidian](OBSIDIAN.md) et [Dot](DOT.md).
+
 ## 1.23.1 (18/12/2026) — Un guide court pour reprendre NEXUS
 
 - **Moins de lecture au démarrage.** Pour le projet NEXUS sans configuration personnalisée, seul le guide court est systématique. Le README, cet historique et la référence technique restent accessibles à la demande.

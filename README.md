@@ -2,6 +2,7 @@
 
 NEXUS réunit tes IA et tes projets dans une page web locale sur ton PC Windows.
 
+- **[Obsidian](OBSIDIAN.md)** pour garder les rapports, les relier et préparer un brouillon dans l’Atelier. Le coffre Markdown se configure par projet.
 - **[Dot, ton assistant](DOT.md)** pour discuter par écrit ou à la voix, consulter un projet et préparer des missions. Dot peut utiliser GPT avec ton compte ChatGPT connecté à Codex, ou un modèle sur ton PC.
 - **Les quotas Gemini et Codex** dans l’accueil, la file et l’Atelier T3, avec les périodes réellement fournies par chaque compte.
 
@@ -33,9 +34,15 @@ Demande-moi avant chaque téléchargement.
 
 À la main : clone le dépôt, puis double-clique sur `Lancer-NEXUS.bat`. La page s'ouvre sur http://127.0.0.1:4242.
 
+## Garder une méthode dans Obsidian
+
+Sur ton PC, ouvre **Projets → Relier à Obsidian** et choisis un dossier vide pour ce premier projet. Dans l’Atelier, appuie sur **F10**, puis choisis **Garder en note** sur un rapport. Retrouve-le dans **Notes**, ajoute un lien `[[Titre de la note]]` et suis-le dans **Carte**. Tu peux aussi travailler dans la vue **Obsidian** sans installer T3 ou Obsidian.
+
+Chaque projet reste indépendant. La première liaison active le mode **Autonome** pour les fiches des IA. Tes propres notes restent privées pour les outils de NEXUS tant que tu ne partages pas une version. L’état et le journal continuent de servir à la reprise. Le [guide Obsidian](OBSIDIAN.md) explique la première ouverture du coffre, les modes Assisté et Manuel et le panneau facultatif dans l’application.
+
 ## Essayer Dot
 
-Ouvre **Mon assistant → Discussion générale** et écris « Fais le point » pour lire les compteurs sans interroger un modèle. Pour discuter avec GPT, vérifie que Codex est connecté à ChatGPT. Dot refuse les clés d’API pour cette connexion. Les messages consomment le quota de ton compte. Les fonctions Claude et Gemini restent disponibles séparément.
+Ouvre **Mon assistant → Discussion générale** et écris « Fais le point » puis « Précise » pour lire un bilan local sans interroger un modèle. Dans les réglages d’appel, **Essai de dictée** permet de vérifier la transcription sans envoyer ta phrase. Pour discuter avec GPT, vérifie que Codex est connecté à ChatGPT. Dot refuse les clés d’API pour cette connexion. Les messages consomment le quota de ton compte. Les fonctions Claude et Gemini restent disponibles séparément.
 
 Une nouvelle installation démarre en **Observation**. Les missions qui interrogent une IA, les actions de projet et la coordination T3 nécessitent des autorisations supplémentaires. Pour garder une discussion sur le PC, choisis **Confidentiel** avant le premier message et configure un moteur local.
 
@@ -50,7 +57,7 @@ Tes données (`data\`) et l'Atelier (`t3\`) ne sont jamais touchés par une mise
 
 ## Où sont tes données
 
-Tout est dans `data\` : réglages, projets, conversations, recettes, images. NEXUS n'a pas de serveur à lui et n'écoute que sur ton PC. Ce que tu demandes à Claude ou à Gemini part chez Anthropic ou Google, comme d'habitude. Avec GPT, Dot envoie le texte et le contexte autorisé à OpenAI. En mode hybride, certains échanges locaux peuvent être repris dans une question distante. L’audio est traité sur le PC. L’historique de Dot reste dans `data/.local/dot/`. Les extensions de courrier, d’agenda, d’accès distant et de notification sont désactivées au départ.
+Le dossier `data\` contient les réglages, projets, conversations, recettes et images. Si tu relies Obsidian, garde une sauvegarde du coffre Markdown externe avec tes données NEXUS. NEXUS n'a pas de serveur à lui et n'écoute que sur ton PC. Ce que tu demandes à Claude ou à Gemini part chez Anthropic ou Google, comme d'habitude. Avec GPT, Dot envoie le texte et le contexte autorisé à OpenAI. En mode hybride, certains échanges locaux peuvent être repris dans une question distante. L’audio est traité sur le PC. L’historique de Dot reste dans `data/.local/dot/`. Les extensions de courrier, d’agenda, d’accès distant et de notification sont désactivées au départ.
 
 Les images créées sont rangées dans un dossier « privé ». C'est une **consigne** donnée aux IA (`AGENTS.md`, `.claude\settings.json`), pas un coffre-fort : une IA lancée ailleurs sur ton PC, avec tous les droits, pourrait le lire.
 

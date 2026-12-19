@@ -10,6 +10,7 @@ export const modes = {
   private: 'Confidentiel',
 };
 export const profiles = {
+  home: 'Maison',
   auto: 'Adaptatif',
   work: 'Travail',
   gaming: 'Gaming',
@@ -33,6 +34,8 @@ export const triggers = {
   quota: 'Quand le quota GPT le permet',
   gemini: 'Quand le quota Gemini le permet',
   finish: 'À la fin des fils en cours',
+  return: 'À mon retour à la maison',
+  studio: 'Après le calcul graphique en cours',
   waiting: 'Quand un accord est attendu',
   idle: 'Après une période sans activité',
   after: 'Après une autre mission',
@@ -65,7 +68,12 @@ export const levels = {
   3: '3 · Actions autorisées',
   4: '4 · Enchaînement de missions',
 };
-export const hands = { free: 'Conversation libre', wake: 'Mot d’appel', push: 'Maintenir pour parler' };
+export const hands = {
+  free: 'Conversation libre',
+  wake: 'Mot d’appel',
+  push: 'Maintenir pour parler',
+  test: 'Essai de dictée',
+};
 const glyphs = {
   phone: 'M5 3h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4c0 1-1 2-2 2C11 21 3 13 3 5c0-1 1-2 2-2Z',
   end: 'M2 14c3-8 17-8 20 0l-2 3-4-1v-3c-3-1-5-1-8 0v3l-4 1Z',
@@ -82,6 +90,7 @@ const glyphs = {
   calendar:
     'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M8 3v4m8-4v4M3 10h18M8 15h3m-3 3h7',
   book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  layers: 'M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
   pulse: 'M2 12h5l3-8 4 16 3-8h5',
   chat: 'M21 11a9 9 0 0 1-12 9l-6 1 1-5a9 9 0 1 1 17-5ZM8 10h8m-8 4h5',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2',
@@ -128,6 +137,7 @@ export const model = (m) =>
   m?.startsWith('gpt-') ? m.replace(/^gpt-/, 'GPT‑').replace(/-(\w)/, (_, x) => ' ' + x.toUpperCase()) : m;
 const tabs = {
   chat: ['Discussion', 'chat'],
+  board: ['Projets', 'layers'],
   tasks: ['Missions', 'calendar'],
   memory: ['Mémoire', 'book'],
   log: ['Activité', 'pulse'],
@@ -136,14 +146,17 @@ const tabs = {
 export function nav(active, remote) {
   return Object.entries(tabs)
     .filter(([id]) => !remote || !['tasks', 'memory'].includes(id))
-    .map(([id, [label, key]]) => button('tab-' + id, label, key, 'dn-tab', `aria-pressed="${id === active}"`))
+    .map(
+      ([id, [label, key]]) =>
+        `<button type="button" class="dn-btn dn-tab" data-cmd="tab-${id}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${id === active}">${icon(key)}<span>${esc(label)}</span></button>`,
+    )
     .join('');
 }
 export const orb = `<i class="dn-orb" aria-hidden="true"></i>`;
 export function home(name, project, remote) {
   return `<div class="dn-welcome">
     <div class="dn-orbit">${orb}</div><h2>${esc(project ? 'On fait le point ?' : 'Bonjour, c’est ' + name + '.')}</h2>
-    <p>${project ? esc(project) : 'Écris-moi ou lance un appel pour discuter de tes projets.'}</p>
+    <p>${project ? esc(project) : 'Essaie « Qui attend ma réponse ? » ou « Je vais jouer ».'}</p>
     <div class="dn-ideas">${button('brief', 'Faire le point', 'pulse')}
     ${remote ? '' : button('note', 'Retenir une idée', 'book') + button('plan', 'Prévoir un rappel', 'clock')}</div>
     ${remote ? '' : button('help', 'Que puis-je demander ?', '', 'dn-text')}</div>`;
@@ -220,7 +233,7 @@ export function taskRow(t) {
   return `<div class="dn-card" data-id="${esc(t.id)}">
     <div class="dn-row"><b>${esc(kinds[t.kind])}</b><span class="dn-status">${esc(statuses[t.status])}</span></div>
     <p class="dn-body">${esc(t.text)}</p>
-    <small>${esc(triggers[t.when])}${t.delay ? ' · ' + t.delay + ' min' : ''}${t.priority && t.priority !== 'normal' ? ' · ' + (t.priority === 'priority' ? 'Prioritaire' : 'Secondaire') : ''}${planned || (t.note && t.status === 'pending') ? ' · ' + date(t.next) : ''}${t.runs ? ' · ' + t.runs + ' exécution(s)' : ''}</small>
+    <small>${esc(triggers[t.when])}${t.watchAgent ? ' · ' + esc(t.watchAgent) : ''}${t.delay ? ' · ' + t.delay + ' min' : ''}${t.priority && t.priority !== 'normal' ? ' · ' + (t.priority === 'priority' ? 'Prioritaire' : 'Secondaire') : ''}${planned || (t.note && t.status === 'pending') ? ' · ' + date(t.next) : ''}${t.runs ? ' · ' + t.runs + ' exécution(s)' : ''}</small>
     ${t.note ? `<p class="dn-warn">${esc(t.note)}</p>` : ''}
     <div class="dn-row dn-wrap">${t.turnId ? button('result', 'Voir la réponse', 'chat', 'dn-text') : ''}
     ${running ? button('task-stop', 'Arrêter', 'stop', 'dn-danger') : button('task-remove', 'Retirer', '', 'dn-text')}
@@ -231,5 +244,49 @@ export function log(d, usage = '') {
   return `<div class="dn-page"><h2>Activité</h2>${usage}
     <h3>Journal des décisions</h3>
     <div class="dn-stack">${d.events.map((e) => `<div class="dn-event"><span>${date(e.at)}</span><div>${esc(e.text)}</div></div>`).join('') || '<p>Rien à signaler pour le moment.</p>'}</div>
+  </div>`;
+}
+
+export function boardView(result, compact = false) {
+  const { cards = [], problem = '', counts = {}, at } = result.report || {};
+  const date = (value) =>
+    value && !isNaN(Date.parse(value))
+      ? new Date(value).toLocaleString('fr-FR', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+  const ask = cards.filter((row) => ['approval', 'input', 'waiting', 'error'].includes(row.status));
+  const others = cards.filter((row) => !ask.includes(row));
+  const list = (items, label) =>
+    items.length
+      ? `<section class="dn-project-list"><h4>${label}</h4>
+    ${items
+      .map(
+        (row) => `<article class="dn-project-row" data-state="${esc(row.status)}">
+      <div class="dn-row dn-wrap"><strong>${esc(row.name)}</strong><span class="dn-status">${esc(row.label)}</span></div>
+      ${row.title ? '<p>' + esc(row.title) + '</p>' : ''}
+      ${row.note ? '<p class="dn-fact"><small>' + esc(row.origin) + '</small>' + esc(row.note) + '</p>' : ''}
+      <small>${esc([row.agent, row.family ? row.family[0].toUpperCase() + row.family.slice(1) : '', row.source, date(row.at), row.question].filter(Boolean).join(' · '))}</small>
+      ${row.canOpen ? '<div>' + button('open-board-source', 'Ouvrir le fil ' + row.source, 'expand', 'dn-text', 'data-key="' + esc(row.key) + '"') + '</div>' : ''}
+    </article>`,
+      )
+      .join('')}</section>`
+      : '';
+  if (compact)
+    return `<section class="dn-card dn-recap" aria-live="polite"><div class="dn-row"><strong>Point sur tes projets</strong>${mini('clear-report', 'Fermer le bilan', 'close')}</div><p>${esc(result.reply)}</p>
+    ${cards.length ? '<details><summary>Sources · ' + cards.length + '</summary>' + list(cards, 'Détail des sessions') + '</details>' : ''}
+    <div class="dn-row dn-wrap dn-pack">${cards.length ? button('deeper', 'Précise', '', 'dn-text') + (counts.items > 1 ? button('next-report', 'Suivant', '', 'dn-text') : '') + button('advice-board', 'Ton avis ?', '', 'dn-text') : ''}${button('tab-board', 'Projets', 'layers', 'dn-text')}</div></section>`;
+  return `<div class="dn-board dn-stack">
+    <div class="dn-row dn-wrap"><div><h3>Mes projets</h3><small>Point du ${esc(date(at))} · Lecture seule</small></div>${button('refresh-board', 'Actualiser', 'rotate', 'dn-text')}</div>
+    <div class="dn-row dn-wrap dn-pack">${button('refresh-board', 'Tous · ' + (counts.items || 0), '', 'dn-text')}${button('waiting-board', 'À traiter · ' + (counts.waiting || 0), '', 'dn-text')}${button('changes', 'Quoi de neuf ?', 'pulse', 'dn-text')}${button('since-work', 'Depuis mon départ', 'clock', 'dn-text')}</div>
+    ${problem ? '<small>' + esc(problem) + '</small>' : ''}
+    ${cards.some((r) => r.limited) ? '<p>Pour afficher les derniers résultats, choisis un projet puis ouvre Réglages → Autorisations → Lire localement les dernières réponses.</p>' : ''}
+    ${list(ask, 'À traiter')}${list(others, 'Activité des sessions')}
+    ${cards.length ? '' : '<p class="dn-card">' + esc(result.reply) + '</p>'}
+    ${counts.items > cards.length ? '<small>Affichage limité aux ' + cards.length + ' premiers éléments. Sélectionne un projet pour préciser.</small>' : ''}
+    <small>La date indique la dernière activité connue. Une fin de tour ne confirme pas la réussite de la mission.</small>
   </div>`;
 }

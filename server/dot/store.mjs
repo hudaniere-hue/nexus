@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { fail } from './codex.mjs';
 import { DEFAULTS } from './policy.mjs';
 import { dayKey, digestIndex, learn } from './memory.mjs';
 import { quotaSample } from './budget.mjs';
@@ -25,12 +26,24 @@ export function missionUsage(state, date) {
   missions[day] = (missions[day] || 0) + 1;
   for (const old of Object.keys(missions).sort().slice(0, -90)) delete missions[old];
 }
+export function dailyUsage(state, date) {
+  return Object.values(state.usage[dayKey(date)]?.models || {}).reduce(
+    (n, m) => n + (['cpu', 'local', 'nexus'].includes(m.provider) ? 0 : m.calls),
+    0,
+  );
+}
 export function usage(state, route, auto, count = null, date = new Date(), elapsed = null, failed = false) {
   const bucket = bucketFor(state, date);
   if (!Object.hasOwn(bucket.models, route.model))
     bucket.models[route.model] = { calls: 0, tokens: 0, timed: 0, provider: route.provider };
   const entry = bucket.models[route.model];
   if (elapsed === null && count === null) {
+    if (
+      !['cpu', 'local', 'nexus'].includes(route.provider) &&
+      state.settings.dailyCloud > 0 &&
+      dailyUsage(state, date) >= state.settings.dailyCloud
+    )
+      throw fail('Plafond quotidien des appels distants de Dot atteint.', 409);
     entry.calls++;
     if (auto) {
       bucket.auto++;
@@ -74,6 +87,18 @@ export async function openStore(dataDir, now = () => new Date()) {
   const load = () => JSON.parse(db.prepare('SELECT value FROM metadata WHERE id=1').get()?.value || '{}');
   let state = { memory: [], habits: [], tasks: [], events: [], usage: {}, rev: 0, ...load() };
   state.settings = { ...structuredClone(DEFAULTS), ...state.settings };
+  // Les anciens choix persistants d’Astra ne constituent jamais un accord.
+  // Garder les préférences remplacées dans les données locales. Elles restent
+  // hors des réglages actifs et ne sont jamais interprétées comme une demande.
+  const retired = {};
+  for (const key of ['cloud', 'power']) {
+    if (!/astra/i.test(state.settings[key])) continue;
+    retired[key] = state.settings[key];
+    state.settings[key] = DEFAULTS[key];
+  }
+  if (state.settings.expert === true) retired.expert = true;
+  if (Object.keys(retired).length) state.previousAstraChoices = { ...state.previousAstraChoices, ...retired };
+  state.settings.expert = false;
   const digests = digestIndex(db);
   // Mesures de compte, sans identifiant ni texte. Une observation par heure et par fournisseur.
   // Hors révision de conversation, sinon un rafraîchissement SSE en déclencherait un autre.

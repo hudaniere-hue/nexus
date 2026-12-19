@@ -88,7 +88,14 @@ powershell -ExecutionPolicy Bypass -File installation\demarrage-auto.ps1
 
 **Depuis son téléphone** : possible avec Tailscale (`tailscale serve`), réservé à son compte. L'Atelier T3 reste volontairement inaccessible de l'extérieur. Ne le mets en place que si elle le demande.
 
+### Obsidian sur demande
+
+Laisse les projets existants et les coffres personnels en place. L’intégration est facultative et le serveur ne requiert aucune dépendance supplémentaire. Pour la première liaison, laisse la personne choisir dans Projets un dossier local vide ou nouveau, hors des répertoires du logiciel et des projets. Explique que le mode Autonome s’applique aux fiches des IA dès cette liaison. Aucun compte, aucune extension ni inscription au démarrage ne sont nécessaires. Pour les détails et les sauvegardes, voir [Obsidian](OBSIDIAN.md).
+
 ## Mettre à jour
+
+Avant l’opération, fais enregistrer les brouillons, terminer les appels Dot et les travaux en cours. Préserve les données, `t3/` et les éventuels coffres externes. Pour sauvegarder, inclus les dossiers masqués, les historiques et `data/.local/obsidian/` avec le coffre. Ne remplace jamais un dossier de données par celui d’une autre installation.
+
 
 La page a un bouton « Mettre à jour » (bandeau en haut quand une version sort) : c'est le plus simple, propose-le d'abord. Il fait `git merge --ff-only` puis redémarre NEXUS, et revient seul à la version d'avant si la nouvelle ne démarre pas (journal : `data\logs\mise-a-jour.log`, suivi : `data\mise-a-jour.json`). Il refuse si une IA répond, si une image se crée ou si des fichiers suivis ont été modifiés. Dans ces cas-là, ou à sa demande, fais-le à la main :
 

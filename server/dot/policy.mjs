@@ -21,6 +21,14 @@ export const DEFAULTS = {
   power: 'gpt-6.2-sol',
   smart: true,
   expert: false,
+  mobileAstra: false,
+  mobileProfiles: false,
+  savingUntil: 0,
+  mobileReports: false,
+  sessionNotes: false,
+  dailyCloud: 0,
+  scheduledCloud: false,
+  dictionary: '',
   effort: 'medium',
   reserve: 20,
   cooldown: 300,
@@ -45,7 +53,7 @@ export const DEFAULTS = {
 export const MODES = ['hybrid', 'eco', 'auto', 'local', 'cpu', 'cloud', 'power', 'private'];
 export const flexible = (mode) => ['hybrid', 'auto', 'eco'].includes(mode);
 export const onDevice = (provider) => provider === 'local' || provider === 'cpu';
-export const PROFILES = ['auto', 'work', 'gaming', 'night', 'focus', 'private'];
+export const PROFILES = ['auto', 'home', 'work', 'gaming', 'night', 'focus', 'private'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const LOCAL = /^[a-z0-9][a-z0-9_./:-]{0,99}$/i;
@@ -84,6 +92,19 @@ export function settingsPatch(patch, before, projects = []) {
       case 'courrier':
         result[k] = select(v, ['off', 'files', 'outlook']);
         break;
+      case 'dictionary':
+        validate(
+          typeof v === 'string' && v.length <= 300 && /^[\p{L}\p{M}\p{N} ,.'’-]*$/u.test(v),
+          'Utilise des mots séparés par des virgules, 300 caractères maximum.',
+        );
+        result.dictionary = v;
+        break;
+      case 'dailyCloud':
+        result.dailyCloud = integer(v, 0, 1000);
+        break;
+      case 'savingUntil':
+        result.savingUntil = integer(v, 0, Number.MAX_SAFE_INTEGER);
+        break;
       case 'profile':
         result.profile = select(v, PROFILES);
         break;
@@ -110,7 +131,10 @@ export function settingsPatch(patch, before, projects = []) {
         break;
       case 'cloud':
       case 'power':
-        validate(GPT.test(line(v, 64)));
+        validate(
+          GPT.test(line(v, 64)) && !/astra/i.test(v),
+          'Astra se choisit pour une question avec ton accord.',
+        );
         result[k] = v.trim();
         break;
       case 'enabled':
@@ -126,6 +150,11 @@ export function settingsPatch(patch, before, projects = []) {
       case 'cpuBackup':
       case 'support':
       case 'smart':
+      case 'mobileAstra':
+      case 'mobileProfiles':
+      case 'mobileReports':
+      case 'scheduledCloud':
+      case 'sessionNotes':
       case 'expert':
         result[k] = flag(v);
         break;
@@ -191,6 +220,8 @@ export function settingsPatch(patch, before, projects = []) {
       case 'project': {
         validate(v && projects.some((p) => p.id === v.id) && !Object.hasOwn(Object.prototype, v.id));
         result.projects[v.id] = {
+          readSessions: v.readSessions === true && !v.private,
+          mobileSummary: v.mobileSummary === true && !v.private,
           share: flag(v.share),
           private: flag(v.private),
           t3: v.t3 === true && !v.private && v.share === true && v.level === 4,
@@ -209,15 +240,19 @@ export function settingsPatch(patch, before, projects = []) {
 
 export function profileAt(s, now = new Date()) {
   if (s.profile === 'private') return s.profile;
-  if (s.overrideUntil > +now && s.overrideProfile) return s.overrideProfile;
+  const override = s.overrideUntil > +now && s.overrideProfile;
+  let scheduled = '';
   const time = now.toTimeString().slice(0, 5);
   for (const p of s.schedule) {
     const night = p.start > p.end;
     const day = (now.getDay() + (night && time < p.end ? 6 : 0)) % 7;
-    if (p.days.includes(day) && (night ? time >= p.start || time < p.end : time >= p.start && time < p.end))
-      return p.profile;
+    if (p.days.includes(day) && (night ? time >= p.start || time < p.end : time >= p.start && time < p.end)) {
+      if (p.profile === 'private') return 'private';
+      if (!scheduled) scheduled = p.profile;
+    }
   }
-  return s.profile;
+  if (scheduled === 'gaming' && !override) return scheduled;
+  return override || scheduled || s.profile;
 }
 
 export function scope(s, projectId, now = new Date()) {
@@ -234,11 +269,29 @@ export function scope(s, projectId, now = new Date()) {
 }
 
 // Ne pas exposer les titres des fenêtres, noms de processus ou lignes de commande.
-export function gpuReason(g, activeImage, localBusy, margin = 0) {
-  if (activeImage) return 'Création d’images en cours';
-  if (!g || g.unknown || !g.dedicatedBytes) return 'État GPU inconnu';
-  if (g.jeu) return 'Jeu ou appli 3D détecté';
+// L’information à afficher ne contient jamais de nom de processus ni de ligne de commande.
+export function workload(g, activeImage = false) {
+  if (activeImage) return 'Création d’images ou entraînement en cours';
+  if (
+    !g ||
+    g.unknown ||
+    !Number.isFinite(g.dedicatedBytes) ||
+    g.dedicatedBytes <= 0 ||
+    !Number.isFinite(g.libreBytes)
+  )
+    return 'État GPU inconnu';
   if (g.textBlockers?.length) return 'Travail GPU en cours';
+  if (g.users?.some((u) => ['nexus', 'nexus-lot'].includes(u.famille)))
+    return 'Calcul Python ou image sur la carte';
+  if (g.sharedBytes >= 1024 ** 3) return 'Mémoire graphique partagée sollicitée';
+  return '';
+}
+export function gpuReason(g, activeImage, localBusy, margin = 0, running = false) {
+  const conflict = workload(g, activeImage);
+  if (conflict) return conflict;
+  if (g.jeu) return 'Jeu ou appli 3D détecté';
+  if (!running && g.users?.some((u) => u.famille === 'ollama' && u.go >= 0.5))
+    return 'Autre modèle local déjà chargé';
   if (localBusy) return 'IA locale occupée';
   if (g.libreBytes != null && g.libreBytes < Math.max(3, margin) * 1024 ** 3)
     return 'Mémoire vidéo insuffisante';
@@ -253,14 +306,19 @@ export function decide(s, r, request = {}, now = new Date()) {
   const mode = override === 'cpu' ? 'cpu' : rules.localOnly ? s.mode : override || s.mode;
   const localOnly = rules.localOnly || onDevice(mode) || mode === 'private' || !!request.private;
   const gaming = profile === 'gaming';
-  const unavailable = gaming
-    ? 'Profil Gaming'
-    : r.block || (r.game ? 'Jeu détecté' : !r.localReady ? 'Ollama indisponible' : '');
+  const localShift = ['work', 'night'].includes(profile) && flexible(mode);
+  const cpuReady = r.cpuReady && !r.workload && !gaming;
+  const unavailable =
+    gaming || profile === 'home'
+      ? gaming
+        ? 'Profil Gaming'
+        : 'Carte réservée à tes applications'
+      : r.workload || r.block || (r.game ? 'Jeu détecté' : !r.localReady ? 'Ollama indisponible' : '');
   const budget = allowance(s, r.quota, request, now);
   const cautious = budget.tier !== 'normal';
   const autoCloudFull = request.auto && (r.autoCloudCount || 0) >= s.maxAutoCloud;
   const hybrid = mode === 'hybrid';
-  const economy = mode === 'eco';
+  const economy = mode === 'eco' || s.savingUntil > +now || localShift;
   const saving = budget.left !== null && budget.left <= (s.bands || BANDS).limited;
   const localWork = hybrid && request.auto && !request.delegate;
   const adaptive =
@@ -268,7 +326,7 @@ export function decide(s, r, request = {}, now = new Date()) {
     s.smart &&
     !request.delegate &&
     !localOnly &&
-    ['auto', 'focus'].includes(profile) &&
+    ['auto', 'focus', 'home'].includes(profile) &&
     !r.game &&
     !r.until;
   const difficulty = adaptive ? classify(request.text) : 'simple';
@@ -284,14 +342,17 @@ export function decide(s, r, request = {}, now = new Date()) {
       (!request.projectId || rules.share));
   const noCloud =
     localOnly ||
+    (!s.scheduledCloud && request.auto && !request.delegate && flexible(mode)) ||
     economy ||
     (request.remote && !s.remote) ||
     ((hybrid || request.requireProject) && !rules.share);
   const cloudProblem = noCloud
     ? 'Données réservées au local'
-    : autoCloudFull
-      ? 'Budget cloud quotidien atteint'
-      : budget.reason || r.cloudError || '';
+    : request.limitReached
+      ? 'Plafond quotidien de Dot atteint'
+      : autoCloudFull
+        ? 'Budget cloud quotidien atteint'
+        : budget.reason || r.cloudError || '';
   const privateTurn = confidential || localOnly || (!!request.projectId && !rules.share);
   const blocked = (reason, reset = 0) => ({
     provider: '',
@@ -313,14 +374,16 @@ export function decide(s, r, request = {}, now = new Date()) {
     confidential,
     private: privateTurn,
   });
+  if (gaming && (request.auto || localOnly)) return blocked('Profil Gaming · calcul différé');
   if (mode === 'cpu')
-    return r.cpuReady ? cpu('Processeur uniquement') : blocked(r.cpuBlock || 'Modèle CPU absent');
+    return cpuReady ? cpu('Processeur uniquement') : blocked(r.workload || r.cpuBlock || 'Modèle CPU absent');
   if (request.auto && (['work', 'night'].includes(profile) || economy) && flexible(mode) && unavailable)
     return blocked(unavailable + ' · priorité locale');
   if (
     ((profile === 'work' && flexible(mode)) || economy || (hybrid && saving)) &&
     unavailable &&
-    r.cpuReady &&
+    !gaming &&
+    cpuReady &&
     s.cpuBackup &&
     !request.auto &&
     !request.delegate
@@ -348,10 +411,11 @@ export function decide(s, r, request = {}, now = new Date()) {
     };
   }
   if (cloudProblem) {
+    if (gaming && !request.delegate) return blocked('Profil Gaming · calcul local suspendu. ' + cloudProblem);
     if (
       unavailable &&
       s.cpuBackup &&
-      r.cpuReady &&
+      cpuReady &&
       !request.auto &&
       !request.delegate &&
       (flexible(mode) || localOnly)
@@ -364,13 +428,11 @@ export function decide(s, r, request = {}, now = new Date()) {
     );
   }
   const power = mode === 'power' || promote;
-  const expert = promote && difficulty === 'expert' && s.expert;
-  const effort = select(request.effort || s.effort, EFFORTS);
-  let model = expert ? 'gpt-6.3-astra' : power ? s.power : s.cloud;
+
+  let effort = select(request.effort || s.effort, EFFORTS);
+  let model = power ? s.power : s.cloud;
   let reason = promote
-    ? expert
-      ? 'Expertise approfondie autorisée'
-      : 'Demande complexe'
+    ? 'Demande complexe'
     : mode === 'power'
       ? 'Performance'
       : hybrid
@@ -383,6 +445,27 @@ export function decide(s, r, request = {}, now = new Date()) {
       model = available(s.power) ? s.power : s.cloud;
       reason = 'Choix automatique · modèle supérieur indisponible';
     }
+  }
+  // Le choix ponctuel, les analyses et les autres clients gardent leur réglage.
+  if (
+    request.voice &&
+    request.fastVoice &&
+    !request.auto &&
+    !request.delegate &&
+    !request.effort &&
+    !override &&
+    !request.threadId &&
+    !request.referenceId &&
+    hybrid &&
+    model === 'gpt-6-luna' &&
+    effort === 'medium' &&
+    !promote &&
+    classify(request.text) === 'simple' &&
+    request.text?.length <= 240 &&
+    (!r.catalog?.length || r.catalog.some((m) => m.name === model && m.efforts?.includes('low')))
+  ) {
+    effort = 'low';
+    reason += ' · appel rapide';
   }
   if (flexible(mode) && cautious) reason += ' · économie de quota';
   return {

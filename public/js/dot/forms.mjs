@@ -1,3 +1,4 @@
+import { latencyPanel } from './latency.mjs';
 import { escapeHtml as esc } from '../markdown.mjs';
 import { localDate } from './commands.mjs';
 import { plansCard } from './missions.mjs';
@@ -51,7 +52,10 @@ export const taskForm = (d, project, info, seed = {}) => {
         <small>Jusqu’à 12 projets. Le bilan reste dans la discussion générale, uniquement sur ce PC. Consulte un projet confidentiel dans sa propre discussion.</small>
       </div>
       <div data-priority>${select('priority', 'Priorité si le quota est bas', { secondary: 'Secondaire', normal: 'Normale', priority: 'Prioritaire' }, seed.priority || 'normal')}</div>
-      <div data-when="waiting">${input('delay', 'Minutes d’attente avant déclenchement', seed.delay ?? 0, 'type="number" min="0" max="1440" required')}<small>Les demandes d’accord NEXUS expirent après dix minutes. Choisis un délai plus court pour être prévenu à temps.</small></div>
+      <div data-when="finish">${select('watchAgent', 'Agent à suivre', { '': 'Tous les fils en cours', Claude: 'Claude', Codex: 'Codex', Gemini: 'Gemini', Qwen: 'Qwen', Astra: 'Astra', Luna: 'Luna' }, seed.watchAgent || '')}<small>Dot vérifie les fils actifs à la confirmation. Un arrêt ne veut pas dire que le résultat est validé. Pour un agent précis, choisis un rappel ou un bilan sans IA.</small></div>
+      <small data-when="return">Le prochain « Je suis rentré » déclenche un rappel ou un bilan local sur le PC. Aucune géolocalisation.</small>
+      <small data-when="studio">Rappel ou bilan sans IA une fois le calcul détecté terminé et la carte disponible. Aucun nouveau calcul.</small>
+      <div data-when="waiting">${input('delay', 'Minutes d’attente avant déclenchement', seed.delay ?? 0, 'type="number" min="0" max="1440" required')}<small>Pour T3, le délai part de la première détection. Les demandes d’accord NEXUS expirent après dix minutes. Choisis un délai plus court pour être prévenu à temps.</small></div>
       <div data-when="once">${input('at', 'Date et heure locales', localDate(seed.at), 'type="datetime-local" required')}</div>
       <div data-when="daily weekly">${input('clock', 'Heure sur le PC NEXUS', seed.clock || '08:00', 'type="time" required')}</div>
       <div data-when="weekly">${select('weekday', 'Jour', dayOptions, seed.weekday ?? 1)}</div>
@@ -160,10 +164,12 @@ export function settingsPage(d, r, section, project, info, audio) {
         'gpt-6-luna',
         'gpt-6.1-terra',
         'gpt-6.2-sol',
-        'gpt-6.3-astra',
+
         ...(r?.cloudModels || []).map((m) => m.name),
       ]),
-    ].map((k) => [k, model(k)]),
+    ]
+      .filter((k) => !/astra/i.test(k))
+      .map((k) => [k, model(k)]),
   );
   const local = choices(
     [...new Set([s.local, 'qwen3.5:9b', 'gemma4:12b', ...(r?.models || []).map((m) => m.name)])].map((k) => [
@@ -203,7 +209,7 @@ export function settingsPage(d, r, section, project, info, audio) {
     <div class="dn-pair">${select('cloud', 'Cloud avec ChatGPT', cloud, s.cloud)}${select('power', 'Performance', cloud, s.power)}</div>
     ${select('effort', 'Effort de Codex', efforts, s.effort)}
     ${toggle('smart', 'Utiliser Performance pour les questions complexes en mode GPT ou Auto', s.smart)}
-    ${toggle('expert', 'Autoriser GPT-6.3 Astra pour les analyses les plus exigeantes', s.expert)}
+    <p><b>GPT-6.3 Astra</b> est disponible pour un avis ponctuel. Dis « Demande à Astra… » ou choisis-le avec l’étoile. Vérifie la question puis confirme à l’écran. Seule cette question est transmise, sans historique ni document.</p>
     <small>Estimation locale par indices dans la demande. Les profils Travail, Gaming, Nuit et Confidentiel gardent la priorité. Dot respecte tes choix manuels et le seuil d’économie.</small>
     <p>${r?.cloudModels?.length ? 'Modèles annoncés par Codex et choix habituels.' : 'Les modèles seront revérifiés avant le premier envoi.'} Dot refuse les clés API.</p>
     <div>${button('section-budget', 'Gérer les quotas', '', 'dn-text')}</div>
@@ -213,8 +219,9 @@ export function settingsPage(d, r, section, project, info, audio) {
   if (section === 'profiles')
     content = `<form class="dn-card dn-form" data-form="profiles">
     ${select('profile', 'Profil par défaut', profiles, s.profile)}
-    <p>En automatique, Travail privilégie le PC, y compris le processeur de secours. Travail et Nuit reportent les missions automatiques de Dot si la carte est occupée. Gaming évite le GPU. Productivité privilégie GPT. Confidentiel reste local.</p>
+    <p>Dis « Je vais au travail » pour privilégier le PC si les ressources sont disponibles. « Je suis rentré » laisse la carte libre. « Je vais jouer » suspend les modèles de conversation locaux et les annonces. « Reprends le planning habituel » annule le profil temporaire. Les créneaux confidentiels restent prioritaires.</p>
     ${input('cooldown', 'Attente après un jeu (secondes)', s.cooldown, 'type="number" min="0" max="1800" required')}
+    <h3>Raccourcis vocaux</h3><p>« Je suis rentré » pour Maison, « je vais jouer » pour Gaming, « je pars au travail », « je vais me coucher », « je suis en réunion ». Précise une durée, par exemple « pour deux heures ». « Économise mes quotas aujourd’hui » bloque les réponses cloud jusqu’à minuit.</p>
     <h3>Créneaux automatiques</h3>
     <small>Heure du PC NEXUS. Le premier créneau correspondant gagne. Le profil Confidentiel manuel est prioritaire.</small>
     <div data-periods class="dn-stack">${s.schedule.map(period).join('')}</div>
@@ -224,13 +231,19 @@ export function settingsPage(d, r, section, project, info, audio) {
   if (section === 'rights')
     content = `<form class="dn-card dn-form" data-form="rights">
     ${select('autonomy', 'Plafond pour tous les projets', levels, s.autonomy)}
+    ${toggle('sessionNotes', 'Préparer des fiches de sessions locales en mode Travail ou Nuit (niveau 1)', s.sessionNotes)}
     ${toggle('remote', 'Autoriser le chat et les appels via mon accès Tailscale existant', s.remote)}
+    ${toggle('mobileProfiles', 'Autoriser les profils temporaires depuis mon téléphone', s.mobileProfiles)}
+    ${toggle('mobileReports', 'Partager sur mobile le bilan des projets sélectionnés', s.mobileReports)}
+    ${toggle('mobileAstra', 'Permettre une demande Astra confirmée depuis la page mobile', s.mobileAstra)}
     <small>Depuis un autre appareil, les réglages, les actions et les échanges privés sont indisponibles. L’accès distant se coupe en mode local strict.</small>
     ${
       project
         ? `<hr><h3>${esc(d.projects.find((x) => x.id === project)?.name)}</h3>
       ${select('level', 'Plafond de ce projet', levels, p.level ?? 1)}
       ${toggle('private', 'Forcer le mode confidentiel pour tout ce projet', p.private)}
+      ${toggle('readSessions', 'Lire localement les dernières réponses des fils de ce projet pour les bilans', p.readSessions)}
+      ${toggle('mobileSummary', 'Inclure le nom du projet et son avancement sur mobile, sans messages', p.mobileSummary)}
       ${toggle('share', 'Autoriser le contexte du projet dans le cloud', p.share)}
       ${toggle('t3', 'Autoriser les plans T3 avec confirmation sur ce PC', p.t3)}
       <small>Niveau Enchaînement et partage requis. Un agent T3 peut modifier le projet selon les droits de son fil. Dot ne répond jamais aux demandes de permission.</small>
@@ -259,15 +272,19 @@ export function settingsPage(d, r, section, project, info, audio) {
   if (section === 'voice')
     content = `<form class="dn-card dn-form" data-form="voice">
     <h3>${d.voice ? 'Voix françaises sur processeur' : 'Voix non installées'}</h3>
+    ${select('dictation', 'Dictée sur le PC', { precise: 'Précise · Whisper Small', light: 'Légère · Base puis Small si besoin' }, pref.dictation || 'precise')}
+    <small>La dictée précise peut prendre un peu plus de temps. Les deux options utilisent le processeur du PC. Pour vérifier ce que Dot entend sans lancer de commande ni interroger un modèle de conversation, choisis « Essai de dictée » dans Écoute.</small>
+    ${toggle('longPause', 'Attendre 0,9 seconde de silence avant de répondre', pref.longPause)}
     ${toggle('fast', 'Réponse rapide en appel', pref.fast)}
-    <small>La transcription commence après une courte pause et attend la fin de la phrase avant tout envoi au modèle. En cas de reprises fréquentes ou de prénoms mal compris, essaie sans cette option.</small>
+    <small>La transcription commence pendant la pause. En hybride, les questions simples et courtes à Luna passent d’Équilibré à Rapide, y compris sur mobile. Les choix ponctuels restent prioritaires.</small>
+    ${d.remote ? '' : input('dictionary', 'Vocabulaire de la dictée sur PC', s.dictionary || '', 'maxlength="300" placeholder="Nexus, Dot, Astra, Qwen…"') + '<small>Ajoute des noms et des sigles publics séparés par des virgules. Ce réglage aide la reconnaissance locale. Le texte dicté peut ensuite être transmis selon le mode sélectionné.</small>'}
     <div class="dn-pair">${select('voice', 'Voix', { siwis: 'Siwis', tom: 'Tom' }, pref.voice)}${select('mode', 'Écoute', hands, pref.mode)}</div>
     <p>En mode mot d’appel, commence chaque phrase par « ${esc(s.name)} ». La transcription reste sur le PC NEXUS jusqu’à la détection du prénom. Avec F8 dans l’onglet, coupe le micro ou maintiens la touche pour parler.</p>
     <div class="dn-pair">${input('rate', 'Vitesse', pref.rate, 'type="number" min="0.7" max="1.5" step="0.05" required')}${input('volume', 'Volume (%)', Math.round(pref.volume * 100), 'type="range" min="0" max="100"')}</div>
     <div class="dn-pair">${select('mic', 'Micro', { '': 'Par défaut' }, '')}${select('output', 'Sortie audio', { '': 'Par défaut' }, '')}</div>
-    <small>Les périphériques apparaissent après autorisation du micro. Les changements de périphérique s’appliquent au prochain appel. Le son reste en mémoire. Les paroles envoyées à Dot sont conservées comme messages.</small>
+    <small>Les périphériques apparaissent après autorisation du micro. Les changements de périphérique s’appliquent au prochain appel. Le son reste en mémoire. Les échanges de discussion sont conservés comme messages. L’essai affiche seulement la dernière dictée jusqu’au changement de mode ou au raccrochage.</small>
     <div class="dn-row">${save()}${button('test-voice', 'Écouter la voix', 'play', 'dn-text')}</div>
-  </form>`;
+  </form>${latencyPanel()}`;
   return `<div class="dn-page"><h2>Réglages</h2><div class="dn-subnav">
     ${Object.entries(sections)
       .filter(([id]) => !d.remote || id === 'voice' || id === 'mobile')
@@ -289,7 +306,7 @@ export function profileForm(d) {
 }
 export function brainForm(d) {
   return `<form class="dn-form" data-form="turn">
-    ${select('mode', 'Pour une réponse', { '': 'Réglage habituel', local: 'Local uniquement', cpu: 'Processeur seul', private: 'Confidentiel', cloud: 'Cloud', power: 'Performance' }, '')}
+    ${select('mode', 'Pour une réponse', { '': 'Réglage habituel', local: 'Local uniquement', cpu: 'Processeur seul', private: 'Confidentiel', cloud: 'Cloud', power: 'Performance', astra: 'GPT-6.3 Astra · sur accord' }, '')}
     ${select('effort', 'Effort pour cette réponse', { '': 'Effort habituel', ...efforts }, '')}
     <small>Ce choix vaut pour la prochaine question, écrite ou dictée. Les modes Local, Processeur seul et Confidentiel restent prioritaires.</small>
     <div class="dn-row">${save('Appliquer')}${button('models', 'Modèles', '', 'dn-text')}</div>

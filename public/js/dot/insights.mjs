@@ -167,6 +167,8 @@ export function budgetForm(s, r) {
     ${input('reserve', 'Ne plus envoyer à GPT ou Gemini à ce niveau (%)', s.reserve, 'type="number" min="1" max="100" required')}
     <small>La plus basse des périodes connues fait foi. La réserve passe avant les priorités, même pour les demandes manuelles. Les envois déjà engagés et les autres applications peuvent l’entamer.</small>
     <h3>Appels IA programmés par jour</h3>
+    ${input('dailyCloud', 'Plafond quotidien de Dot, appels distants manuels inclus (0 = sans plafond supplémentaire)', s.dailyCloud, 'type="number" min="0" max="1000" required')}
+    <label class="dn-check"><input type="checkbox" name="scheduledCloud" ${s.scheduledCloud ? 'checked' : ''}><span>Autoriser GPT pour les questions programmées en mode hybride ou automatique</span></label>
     <div class="dn-pair">${input('maxAuto', 'Total par jour', s.maxAuto, 'type="number" min="0" max="100" required')}${input('maxAutoCloud', 'Dont cloud au maximum', s.maxAutoCloud, 'type="number" min="0" max="100" required')}</div>
     <small>Un avis croisé utilise 3 appels. Les rappels et bilans locaux sont gratuits en quota. Le plafond revient à zéro à minuit sur le PC.</small>
     <h3>Seuils de quota restant</h3>

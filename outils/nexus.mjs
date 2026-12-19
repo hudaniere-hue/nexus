@@ -17,6 +17,13 @@ const AIDE = `NEXUS en ligne de commande (pour Claude Code). Le serveur NEXUS do
   node outils/nexus.mjs <commande> [options]
 
 Où en est-on
+  notes retenir <projet> --titre "..." --texte "..." --auteur "..."    retenir selon le mode du projet
+  notes relier <projet> --version <id> --cible <projet> --vers <version>   relier deux fiches partagées
+  notes lister <projet>                  références approuvées seulement
+  notes chercher <projet> --mot "..."    extrait des versions approuvées
+  notes lire <projet> --version <id>     copie approuvée
+  notes proposer <projet> --titre "..." --texte "..."   soumettre une nouvelle note
+  notes completer <projet> --version <id> --texte "..." proposer un ajout
   ici [--dossier <chemin>]        détecte le projet NEXUS du dossier courant et affiche son contexte + commandes
   accueil                         ce qui attend l'utilisateur, ce qui tourne, l'état des projets
   quota                           quotas de Gemini (Antigravity) et Codex (GPT), sans lancer d'IA
@@ -168,6 +175,19 @@ async function main() {
   const put = (route, body) => call(route, { method: 'PUT', body: JSON.stringify(body || {}) });
   const show = (data) => (opts.json ? out(JSON.stringify(data, null, 2)) : null);
   const scriptPath = fileURLToPath(import.meta.url);
+  if (cmd === 'notes') {
+    const identity = await call('/api/health');
+    if(identity.notes!==1)throw Error('Les outils de notes ne sont pas disponibles sur cette installation.');
+    if(!['lister','lire','chercher','proposer','retenir','completer','relier'].includes(sub))throw Error('Action notes inconnue.');
+    const payload={ projectId: need(arg,'le projet NEXUS'), action: sub,author:opts.auteur||'IA' };
+    if (sub==='chercher') payload.query=need(opts.mot,'--mot');
+    if (['lire','completer','relier'].includes(sub)) payload.version=need(opts.version,'--version');
+    if (sub==='relier'){payload.targetId=need(opts.cible,'--cible');payload.targetVersion=need(opts.vers,'--vers');}
+    if (['proposer','retenir'].includes(sub)) payload.title=need(opts.titre,'--titre');
+    if (['proposer','retenir','completer'].includes(sub)) payload.text=opts.fichier ? readText(opts.fichier) : opts.texte==='-' || opts.stdin ? readText('-') : need(opts.texte,'--texte');
+    const { ticket } = await post('/api/notes/session', { projectId: payload.projectId, cwd: process.cwd() });
+    return out(JSON.stringify(await post('/api/notes/outil', { ...payload, ticket }),null,2));
+  }
   const portFlag = opts.port || process.env.NEXUS_PORT ? `--port ${Number(opts.port || process.env.NEXUS_PORT)} ` : '';
 
   /** Normalise un chemin pour comparer dossier courant et chemin projet (insensible à la casse sous Windows). */

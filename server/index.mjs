@@ -1,3 +1,5 @@
+import { createNotes, localNotes } from './notes.mjs';
+import { withNotesContext } from './contexte-notes.mjs';
 import crypto from 'node:crypto';
 import { clampTimeout, resolveTimeout } from './limits.mjs';
 import fs from 'node:fs/promises';
@@ -343,9 +345,12 @@ function lightRun(r) {
   return out;
 }
 
-async function handleApi(req, res, urlObj, dot) {
+async function handleApi(req, res, urlObj, dot, notes) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
+  if (pathname.startsWith('/api/notes/') || /^\/api\/projects\/[\w-]+\/obsidian$/.test(pathname)) {
+    return notes.handle(req, res, urlObj);
+  }
   if (pathname.startsWith('/api/dot/')) return dot.handle(req, res, urlObj);
 
   // 1. Santé & état global
@@ -355,6 +360,7 @@ async function handleApi(req, res, urlObj, dot) {
     return sendJson(res, 200, {
       ok: true,
       app: 'NEXUS',
+      ...(localNotes(req) ? { notes: 1 } : {}),
       version: NEXUS_VERSION,
       pid: process.pid,
       uptime: Math.round(process.uptime()),
@@ -409,6 +415,7 @@ async function handleApi(req, res, urlObj, dot) {
       });
       res.write(`event: pret\ndata: ${JSON.stringify({ ok: true })}\n\n`);
       const onChange = (payload) => {
+        if (payload?.type === 'memoire-notes' && !localNotes(req)) return;
         if (!res.writableEnded) res.write(`event: apercu\ndata: ${JSON.stringify(payload)}\n\n`);
       };
       const heartbeat = setInterval(() => {
@@ -522,6 +529,7 @@ async function handleApi(req, res, urlObj, dot) {
       }
       if (method === 'PUT' || method === 'PATCH') {
         const body = await readBodyJson(req);
+        if (body && typeof body === 'object') delete body.lieAuCoffre;
         return sendJson(res, 200, await updateApercu(apercuOne[1], body));
       }
       if (method === 'DELETE') {
@@ -1130,6 +1138,8 @@ async function handleApi(req, res, urlObj, dot) {
       if (clean) next.templates = clean;
       else delete next.templates;
     }
+    if (current.path !== next.path || (current.nodeId || 'local') !== (next.nodeId || 'local') ||
+        (!current.privacyCheck && next.privacyCheck)) await notes.projectChange(id);
     projects[idx] = next;
     await saveProjects(projects);
     return sendJson(res, 200, withProjectDefaults(next));
@@ -1139,6 +1149,7 @@ async function handleApi(req, res, urlObj, dot) {
     const projects = await getStoredProjects();
     const next = projects.filter((p) => p.id !== id);
     if (next.length === projects.length) return sendError(res, 404, 'Projet introuvable.');
+    await notes.projectChange(id);
     await saveProjects(next);
     return sendJson(res, 200, { deleted: true });
   }
@@ -1756,6 +1767,7 @@ export async function createNexusServer({ dotOptions } = {}) {
   const remoteAccess = await loadRemoteAccess();
   const dot = dotHost({ readBodyJson, sendJson }, dotOptions);
   let lastRemoteTry = Date.now();
+  const notes = createNotes({ getPort: () => server.address()?.port || getConfiguredPort(), sendJson, readBodyJson });
   const server = http.createServer(async (req, res) => {
     try {
       if (!server.nexusRemote && /\.ts\.net(:\d+)?$/i.test(String(req.headers.host || '')) && Date.now() - lastRemoteTry > 30000) {
@@ -1770,7 +1782,8 @@ export async function createNexusServer({ dotOptions } = {}) {
       const urlObj = new URL(req.url || '/', `http://${HOST}`);
       if (urlObj.pathname.startsWith('/api/')) {
         // Qui appelle (page, ou outil de Claude Code) : noté dans l'historique des demandes lancées.
-        await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () => handleApi(req, res, urlObj, dot));
+        await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () =>
+          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes)));
       } else {
         await handleStatic(res, urlObj);
       }
@@ -1791,6 +1804,7 @@ export async function createNexusServer({ dotOptions } = {}) {
     }
   });
   server.nexusRemote = remoteAccess;
+  server.once('close', () => { server.notesClosed = notes.close(); });
   server.once('listening', () => dot.start());
   server.once('close', () => dot.close().catch(() => {}));
   // Adresse où le pont d'autorisation de Claude joint ce serveur (port réel, aussi en test).

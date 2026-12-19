@@ -285,10 +285,21 @@ export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 
         GROUP BY thread_id
       ) m ON r.thread_id = m.thread_id AND r.ordinal = m.max_ord
     `).all();
-    let waitingSet = new Set();
+    // Selon la version de T3, le type d'attente peut exister seulement dans
+    // les demandes en cours. Ne lire ni leur contenu ni les réponses.
+    const waiting = new Map();
     try {
-      const reqs = db.prepare("SELECT DISTINCT thread_id FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL").all();
-      waitingSet = new Set(reqs.map((r) => String(r.thread_id || '')));
+      const typed = db.prepare('PRAGMA table_info(orchestration_v2_projection_runtime_requests)').all()
+        .some((column) => column.name === 'kind');
+      const sql = typed
+        ? "SELECT DISTINCT thread_id, kind FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL"
+        : "SELECT DISTINCT thread_id, NULL AS kind FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL";
+      for (const r of db.prepare(sql).all()) {
+        const id = String(r.thread_id || '');
+        const kinds = waiting.get(id) || new Set();
+        kinds.add(r.kind);
+        waiting.set(id, kinds);
+      }
     } catch { /* table facultative */ }
 
     const projById = new Map(projs.map((p) => [String(p.id), { id: String(p.id), titre: String(p.titre || ''), dossier: String(p.dossier || '') }]));
@@ -310,7 +321,10 @@ export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 
       const snoozedUntil = tp.snoozedUntil ? String(tp.snoozedUntil) : null;
       const snoozedUntilMs = snoozedUntil ? new Date(snoozedUntil).getTime() : NaN;
       const snoozed = Boolean(tp.snoozedAt) && (!snoozedUntil || (Number.isFinite(snoozedUntilMs) && snoozedUntilMs > now));
-      const waitingForInput = waitingSet.has(id) || Number(tp.pendingApprovalCount) > 0 || Number(tp.pendingUserInputCount) > 0;
+      const pending = waiting.get(id);
+      const needsApproval = Number(tp.pendingApprovalCount) > 0 || !!pending?.has('command') || !!pending?.has('file_change');
+      const needsAnswer = Number(tp.pendingUserInputCount) > 0 || !!pending?.has('user_input');
+      const waitingForInput = !!pending || needsApproval || needsAnswer;
       items.push({
         threadId: id,
         projectId,
@@ -321,6 +335,8 @@ export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 
         providerInstanceId: String(tp.providerInstanceId || tp.modelSelection?.instanceId || ''),
         model: String(tp.modelSelection?.model || ''),
         waitingForInput,
+        needsApproval,
+        needsAnswer,
         settled,
         snoozed,
         snoozedUntil: snoozed ? snoozedUntil : null,
@@ -383,6 +399,8 @@ function normalizeThread(f, projet) {
     provider: String(f.providerInstanceId || f.provider || f.providerId || ''),
     runId: String(f.latestRunId || ''),
     attend: Boolean(f.waitingForInput),
+    accord: !!f.needsApproval,
+    question: !!f.needsAnswer,
     enCours: RUNNING.has(statut) && !f.waitingForInput,
     echec: FAILED.has(statut),
     range: Boolean(f.settled || f.snoozed),

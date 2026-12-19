@@ -4,6 +4,7 @@
  * Rien ne part vers une IA depuis cette page : elle règle ce qui partira, et le montre à la lettre.
  */
 import { api } from '../api.mjs';
+import { connected, newNote, openLibrary } from './obsidian.mjs';
 import { escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, modelOptionsHtml } from '../models.mjs';
 import { projectNodeId } from '../tag-filter.mjs';
@@ -171,7 +172,7 @@ export function ficheHtml(project, fiche) {
     <section class="split-main" id="proj-fiche">
       <div class="card" style="display:grid;gap:0.8rem">
         <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="book"></span> État du projet — ${escapeHtml(project.name)}</h2>
+          <h2 class="card-title" id="pf-heading"><span class="icon-slot" data-icon="book"></span> État du projet — ${escapeHtml(project.name)}</h2>
         </div>
         <p class="muted" style="margin:0;font-size:0.8rem">Un court résumé : où on en est, et la suite. Il est injecté au début de chaque fil T3 et de chaque demande dans ce projet (${limits.stateLines} lignes et ${limits.stateChars} caractères au plus). Le détail va dans le journal.</p>
         <textarea id="pf-etat" style="min-height:190px" aria-label="État du projet">${escapeHtml(draft.etat)}</textarea>
@@ -311,6 +312,25 @@ export function bindFiche(container, ctx, project, rerender) {
     return show;
   };
   const etat = q('#pf-etat');
+  const vault = connected(ctx, project.id);
+  const vaultButton = (parent, label, action) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-sm btn-violet ob-export';
+    b.type = 'button';
+    b.textContent = label;
+    b.onclick = action;
+    parent.append(b);
+  };
+  if (ctx.state.obsidian && (!project.nodeId || project.nodeId==='local') && !project.privacyCheck) {
+    const linked=ctx.state.obsidian.linked?.includes(project.id);
+    vaultButton(q('#pf-heading').parentElement,linked?'Réglages Obsidian':'Relier à Obsidian',()=>ctx.manageNotes(project.id));
+  }
+  if (vault) {
+    vaultButton(q('#pf-heading').parentElement, 'Notes', () => openLibrary(ctx, project.id));
+    vaultButton(q('#pf-save-etat').parentElement, 'Vers Obsidian', () => newNote(ctx, project.id, {
+      kind: 'etat', title: 'État — ' + project.name, text: etat.value,
+    }));
+  }
   const etatCount = q('#pf-etat-count');
   const showEtat = () => {
     const chars = etat.value.trimEnd().length;
@@ -379,6 +399,12 @@ export function bindFiche(container, ctx, project, rerender) {
   const journalBox = q('#pf-journal');
   const journalTotalEl = q('#pf-journal-total');
   const bindJournalMore = () => {
+    if (vault) journalBox.querySelectorAll('.pf-entry').forEach((row, i) => {
+      const entry = fiche.server.state.journal[i];
+      vaultButton(row, 'Vers Obsidian', () => newNote(ctx, project.id, {
+        kind: 'journal', title: 'Journal — ' + entry.title, text: entry.text,
+      }));
+    });
     journalBox.querySelector('#pf-journal-more')?.addEventListener('click', async (ev) => {
       const nextLimit = Number(ev.currentTarget.dataset.nextLimit) || ((d.journalLimit || 20) + 20);
       d.journalLimit = nextLimit;
@@ -469,6 +495,12 @@ export function bindFiche(container, ctx, project, rerender) {
       view.className = 'pf-answer-view';
       view.innerHTML = `<div class="flex-between"><span class="mono" style="font-size:0.76rem">${escapeHtml(name)}</span><span class="flex-gap"><button class="btn btn-ghost btn-sm" type="button" id="pf-answer-copy">Copier</button><button class="btn btn-ghost btn-sm" type="button" id="pf-answer-close">Fermer</button></span></div><div class="md-body">${renderMarkdown(res.text)}</div>`;
       view.hidden = false;
+      if (vault) {
+        const title = fiche.server.answers.find(a => a.name === name)?.title || 'Réponse gardée';
+        vaultButton(view.querySelector('#pf-answer-copy').parentElement, 'Vers Obsidian', () => newNote(ctx, project.id, {
+          kind: 'reponse', title, text: res.text.replace(/^# [^\n]+\n+/, ''),
+        }));
+      }
       view.querySelector('#pf-answer-close').addEventListener('click', () => { view.hidden = true; });
       view.querySelector('#pf-answer-copy').addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(res.text); notify('Copié.', 'ok'); } catch { notify('Le navigateur a refusé de copier.', 'err'); }

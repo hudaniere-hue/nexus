@@ -209,7 +209,7 @@ test('Dot · routage local, jeu, Luna, Sol, blocage strict et priorité du trava
   }
   for (const profile of ['work', 'night']) {
     assert.equal(decide({ ...DEFAULTS, profile }, game, { auto: true }).provider, '');
-    assert.equal(decide({ ...DEFAULTS, profile }, game).provider, 'codex');
+    assert.equal(decide({ ...DEFAULTS, profile }, game).provider, '');
   }
   assert.equal(decide({ ...DEFAULTS, profile: 'focus' }, quotaGone, { projectId }).private, true);
   assert.equal(decide(DEFAULTS, game, { projectId, requireProject: true }).provider, '');
@@ -846,11 +846,12 @@ test('Dot · accès HTTP local, mobile opt-in, historique expurgé et révocatio
   assert.equal(state.history[0].text, 'Téléphone');
   assert.doesNotMatch(JSON.stringify(state), /Consigne interne|Texte local à protéger/);
   assert.equal((await phone('message', { text: 'Planning', quick: 'planning' })).status, 403);
-  assert.equal((await phone('message', { text: 'Bilan', projectId, quick: 'brief' })).status, 200);
-  for (let i = 0; i < 30 && (await phone('state')).data.busy; i++) await delay(10);
-  const summary = (await phone('state?project=' + projectId)).data.history.at(-1);
-  assert.match(summary.reply, /travaux en cours/);
-  assert.doesNotMatch(summary.reply, /CONTEXTE INTERNE/);
+  const brief = await phone('message', { text: 'Bilan', projectId, quick: 'brief' });
+  assert.equal(brief.status, 200);
+  assert.equal(brief.data.handled, true);
+  assert.match(brief.data.reply, /désactivés/);
+  assert.doesNotMatch(JSON.stringify(brief.data), /travaux en cours|CONTEXTE INTERNE/);
+  assert.equal((await phone('state?project=' + projectId)).data.history.length, 0);
   assert.equal((await query('settings', { patch: { project: { ...project, private: true } } })).status, 200);
   assert.equal((await phone('state?project=' + projectId)).status, 403);
   assert.equal((await phone('message', { text: 'Non', projectId })).status, 403);

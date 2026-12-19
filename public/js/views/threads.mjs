@@ -1,4 +1,5 @@
 import { api, subscribeRunStream } from '../api.mjs';
+import { connected, newNote } from './obsidian.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { bindMarkdownCopyButtons, escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { copyRich, copyRichMessage } from '../output-tools.mjs';
@@ -1165,6 +1166,19 @@ function applyFind(container, thread, q) {
 /** Conversation ouverte : replier et déplier, chercher, garder une réponse, archiver. */
 function bindReading(container, ctx, thread) {
   const { ui, notify } = ctx;
+  if (connected(ctx, thread.projectId)) {
+    container.querySelectorAll('[data-msg-id]').forEach(card => {
+      const foot = card.querySelector('.msg-foot');
+      const m = thread.messages.find(x => x.id === card.dataset.msgId);
+      if (!foot || foot.querySelector('.ob-export') || !m?.text || !['a', 'b'].includes(m.author)) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-violet ob-export';
+      button.textContent = 'Vers Obsidian';
+      button.onclick = () => newNote(ctx, thread.projectId, { kind: 'reponse', title: thread.title, text: m.text });
+      foot.append(button);
+    });
+  }
   container.querySelectorAll('[data-fold-msg]').forEach((btn) => btn.addEventListener('click', () => {
     const id = btn.getAttribute('data-fold-msg');
     const card = btn.closest('[data-msg-id]');

@@ -285,7 +285,7 @@ test('V2 · difficulté estimée sans IA, choix manuel, profils et repli selon l
     decide({ ...DEFAULTS, mode: 'auto', ...settings }, { ...good, ...r }, { text: complex, ...opts }, monday);
   assert.equal(route().model, DEFAULTS.power);
   assert.equal(route({}, {}, { text: expert }).model, DEFAULTS.power);
-  assert.equal(route({ expert: true }, {}, { text: expert }).model, 'gpt-6.3-astra');
+  assert.equal(route({ expert: true }, {}, { text: expert }).model, DEFAULTS.power);
   assert.equal(
     route({ expert: true }, { catalog: [{ name: DEFAULTS.power }] }, { text: expert }).model,
     DEFAULTS.power,
@@ -390,7 +390,7 @@ test('V2 · une mission secondaire attend le quota, puis revérifie avant un env
 
 test('V2 · plafond cloud automatique préservé sur changement de modèle, relève locale et nouvelle journée', async (t) => {
   const h = await fixture(t);
-  await h.d.configure({ autonomy: 1, maxAutoCloud: 1, maxAuto: 8, mode: 'auto' });
+  await h.d.configure({ autonomy: 1, maxAutoCloud: 1, maxAuto: 8, mode: 'auto', scheduledCloud: true });
   const queue = async (text) => {
     await h.d.addTask({ kind: 'ask', text, when: 'once', at: new Date(h.time + 1000) });
     h.time += 2000;
@@ -643,7 +643,7 @@ test('V2 · la surveillance des accords garde la même alerte après réouvertur
     resources: {
       activity: async () => {
         reads++;
-        return work({ waits: [{ key: 'accord', at: +monday }] });
+        return work({ waits: [{ key: 'accord', kind: 'approval', at: +monday }] });
       },
       gpu: async () => ({ game: false }),
     },

@@ -1,3 +1,4 @@
+import { notesGuidance } from './contexte-notes.mjs';
 /**
  * Contexte des projets (audit du 09/12/2026, fiches A1 et A2).
  *
@@ -471,7 +472,7 @@ export async function buildProjectContext(project, { objective = '', withFiles =
   ]);
   const journalPath = withFiles && isLocalProject(project) ? path.join(state.dossier, 'journal.md') : '';
   const answersDir = withFiles && isLocalProject(project) ? kept.dir : '';
-  const header = buildProjectHeader(project, {
+  let header = buildProjectHeader(project, {
     etat: state.etat,
     etatUpdatedAt: state.updatedAt,
     objective,
@@ -482,6 +483,8 @@ export async function buildProjectContext(project, { objective = '', withFiles =
     answersCount: kept.answers.length,
     answersDir,
   });
+  const guidance = await notesGuidance(project, withFiles);
+  if (guidance) header = [header, guidance].filter(Boolean).join('\n\n');
   const warnings = [];
   for (const f of files) {
     if (f.refused) warnings.push(`Fichier de contexte refusé (hors des dossiers autorisés ou sensible) : ${f.path}`);

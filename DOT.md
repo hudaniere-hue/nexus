@@ -1,4 +1,4 @@
-# Dot dans NEXUS · V4
+# Dot dans NEXUS · V5
 
 Dot est l’assistant de **Mon assistant**. L’orbe dans la barre principale et celle de l’Atelier T3 ouvrent un panneau rapide. Ouvrir ou fermer ce panneau conserve la discussion. La pause générale arrête la réponse en cours, coupe la voix et suspend le traitement des missions de Dot. Les travaux déjà confiés à un fil T3 restent sous le contrôle de T3.
 
@@ -9,12 +9,53 @@ Le mode hybride utilise GPT via le compte ChatGPT de Codex quand les permissions
 ## Premier essai
 
 1. Ouvrir **Mon assistant** dans NEXUS. Commencer en **Discussion générale** ou sélectionner un projet.
-2. Demander « Fais le point ». NEXUS lit les compteurs sans solliciter de modèle. Dans un projet, le PC affiche aussi son état, des extraits de journal et les fils récents.
+2. Demander « Fais le point sur mes projets », puis « Précise » ou « Le suivant ». Ouvrir **Projets → À traiter** pour voir les demandes et les échecs. Ces bilans fonctionnent directement sur le PC sans appeler de modèle.
 3. Choisir le moteur sous le message. L’étoile change de modèle ou d’effort pour la prochaine question, même si elle est dictée. Les commandes locales ne consomment pas cette option.
 4. Si les voix sont installées, cliquer sur **Appeler** puis autoriser le microphone. Dire « Bonjour, comment tu t’appelles ? ». L’appel reste en cours quand on change de page dans NEXUS. Le téléphone rouge raccroche.
-5. Sur le PC, utiliser **Économie** ou dire « Passe en mode économique », puis **Retour GPT** ou « Repasse sur GPT ». Pour une plage de travail temporaire, choisir **Travail** dans le sélecteur de profil en haut. Un choix de 1, 4 ou 8 heures expire automatiquement. Les créneaux récurrents se définissent dans **Réglages → Profils**.
+5. Dire « Je vais au travail », « Je suis rentré » ou « Je vais jouer ». Dot confirme le profil et son heure de fin. Les créneaux récurrents se définissent dans **Réglages → Profils**. Le bouton **Économie** sur le PC change le mode du moteur.
 6. Dans **Mémoire → Résumés**, rechercher un mot d’une ancienne décision. **Lire l’échange** donne le contexte. **Retenir** permet de corriger l’extrait et de l’enregistrer comme souvenir.
 7. Pour un point régulier, depuis la discussion générale, ouvrir **Missions → Revue de plusieurs projets**. Choisir les projets, une fréquence et une heure. Le bilan reste sur le PC.
+
+## Faire le point sans consommer de quota
+
+Le bilan rapproche les fils NEXUS, les travaux en file et les sessions T3 actives ou récentes. Dans **Projets**, ouvrir un fil sur le PC pour vérifier le dernier échange avant d’agir. **Actualiser** relit les états. Un tour terminé n’atteste ni la réussite de la mission ni la qualité du résultat. Les alertes distinguent une demande d’accord, une question et un échec.
+
+| Essai | Ce que Dot cherche |
+| --- | --- |
+| « Quel est l’état de mes projets ? », « Comment avancent mes projets ? » | Bilan général. Une courte salutation avant la question est possible. |
+| « Et sur NEXUS ? », « Où on en est sur le projet NEXUS ? » | Le projet nommé. La première formulation nécessite un bilan récent. |
+| « As-tu accès à mes projets ? » | Périmètre de lecture de cet appareil, sans consulter les réponses. |
+| « Qui attend ma réponse ? » | Demandes explicites, interventions et erreurs à vérifier. |
+| « Que fait Astra dans le projet NEXUS ? » | Activité du modèle dans ce projet. Cette phrase ne consulte pas Astra. |
+| « Quoi de neuf depuis ce matin ? » | Activité horodatée à partir de minuit sur le PC. |
+| « Quoi de neuf depuis mon départ ? » | Activité depuis le dernier passage verbal en Travail, si la mémoire est activée. |
+| « Quoi de neuf ? » | Changements depuis cette même demande. La première fois, le bilan porte sur les dernières 24 heures et les demandes en attente. |
+| « Précise », « Le suivant », « Ton avis ? » | Détail, navigation et conseil selon le statut. Le contexte dure cinq minutes dans la même discussion. |
+| « Compare les avis de Claude et Gemini » | Derniers retours repérés, sans nouvelle consultation. Vérifier les sujets et les conclusions dans les sources. |
+
+Sélectionner un projet sur le PC puis ouvrir **Réglages → Autorisations**. **Lire localement les dernières réponses** autorise une lecture à la demande dans ce projet. Sans ce droit, le bilan PC se limite aux informations de suivi, dont les titres des fils non confidentiels. En cas de nom ambigu, sélectionner le projet dans la liste. Une panne de T3 rend le bilan partiel.
+
+Le PC peut afficher et prononcer des extraits de la dernière réponse disponible, du journal ou de l’état du projet. La carte indique leur origine. Le bilan ne lit aucun écran. Une réponse encore en rédaction peut manquer. Les extraits sont raccourcis et les filtres ne garantissent pas la suppression de toute information sensible. Utiliser un casque à proximité d’autres personnes. Les projets confidentiels sont exclus.
+
+Les cartes et les extraits lus restent hors de l’historique de conversation et du contexte des modèles en ligne. Pour comparer les changements, Dot conserve des empreintes locales distinctes pour le PC et le téléphone quand la mémoire est active. La comparaison porte sur les 250 sessions les plus récentes. Le tableau affiche jusqu’à 60 éléments. La vérification du journal concerne au plus 24 projets par demande. Choisir un projet pour le consulter séparément.
+
+Une option distincte permet à Qwen de préparer des fiches de sessions en Travail ou Nuit à partir du niveau Assistant. Il faut autoriser le projet, la mémoire, les résumés et le soutien local. Ces fiches temporaires, signalées comme telles, peuvent se tromper. L’option est désactivée initialement.
+
+## Profils à la voix ou au clavier
+
+Une phrase courte et complète suffit. Le profil temporaire prend le dessus sur les créneaux ordinaires. Un mode verrouillé et la confidentialité restent prioritaires. Demander « Quel profil est actif ? » ou « Est-ce que le GPU est libre ? » pour connaître le choix et ses limites sur le PC.
+
+| Phrase | Effet habituel |
+| --- | --- |
+| « Je vais au travail » ou « Je suis au travail » | Travail, 12 heures. En mode hybride ou automatique, les réponses ordinaires privilégient les modèles du PC, sans repli automatique en ligne. |
+| « Je suis rentré » ou « J’ai fini de jouer » | Maison, 8 heures. Dot libère la carte graphique et reprend la conversation habituelle selon les droits et le quota. |
+| « Je vais jouer » | Gaming, 8 heures. Dot suspend ses modèles de conversation GPU et CPU et ses annonces. La voix continue à utiliser un peu de processeur pendant un appel. |
+| « Je vais dormir » | Nuit, 10 heures. Priorité locale et annonces coupées. |
+| « Je suis en réunion » | Discret, une heure sans annonce. |
+| « Économise mes quotas aujourd’hui » | Économie jusqu’à minuit sur le PC. |
+| « Reprends le planning habituel » | Annulation du profil temporaire. Sur le PC, cette commande retire aussi le silence et l’économie temporaires. |
+
+On peut préciser « pendant deux heures ». Les durées reconnues sont 1, 2, 4, 8 ou 12 heures. Le changement de profil ne lance ni modèle, ni mission. En niveau Observation, il faut poser une question pour lancer un modèle de conversation.
 
 ## Quel moteur répond ?
 
@@ -31,11 +72,17 @@ Le mode hybride utilise GPT via le compte ChatGPT de Codex quand les permissions
 
 Le modèle Ollama initial est `qwen3.5:9b`. `gemma4:12b` peut aussi être sélectionné. Dot vérifie que le modèle demandé est installé et refuse les alias de modèles hébergés. Il peut lancer Ollama localement sur demande. Il ne télécharge aucun modèle pendant une conversation.
 
-Dans **Réglages → Modèles**, la sélection selon la difficulté est activée par défaut. Dot repère localement des indices de complexité, par exemple un audit avec analyse de risques et plan de migration. Cette estimation peut se tromper. Elle s’applique en GPT + soutien local et en Automatique avec les profils Adaptatif et Productivité, au-dessus du seuil d’économie, hors jeu et délai de retour. Elle respecte le partage du projet et le catalogue du compte. L’escalade automatique vers **GPT-6.3 Astra** demande une activation supplémentaire. L’étoile permet d’imposer un choix ponctuel dans les limites des autorisations.
+Dans **Réglages → Modèles**, la sélection selon la difficulté est activée par défaut. Dot repère localement des indices de complexité. En mode hybride ou automatique, les profils Adaptatif, Maison et Productivité peuvent utiliser le modèle Performance pour une analyse complexe si le quota le permet. L’estimation peut se tromper. La détection d’un jeu et le délai de retour limitent cette sélection.
 
-Le profil **Gaming** évite la carte graphique. Dot vérifie aussi l’activité 3D, l’activité du module Images, les travaux GPU de NEXUS et la mémoire vidéo. Après détection d’un jeu, le délai de retour au GPU est de 5 minutes par défaut. Si un jeu démarre pendant un calcul Ollama, Dot tente d’interrompre ce calcul et de décharger uniquement son modèle. La détection est périodique. Une réponse partielle ne repart pas automatiquement sur une autre IA.
+### Donner un accord ponctuel pour Astra
 
-En mode GPT + soutien local ou Automatique, **Travail** privilégie le PC, y compris le processeur de secours. **Travail** et **Nuit** reportent les questions programmées de Dot si la carte est prise. **Productivité** privilégie GPT quand le quota est confortable. **Gaming** et **Nuit** coupent les annonces. Le premier créneau applicable gagne, même s’il traverse minuit. Les heures de planification suivent le PC NEXUS. Un profil de base Confidentiel reste prioritaire.
+En **Discussion générale** sur le PC, dire « Demande à Astra de comparer ces deux options… » ou utiliser l’étoile. Vérifier la question affichée, l’effort et le quota, puis cliquer sur **Autoriser Astra**. Annuler ou fermer la fenêtre abandonne la demande. L’accord expire au bout de deux minutes et ne vaut que pour la question affichée. Un appel vocal exige aussi ce clic. Une commande dans la réponse d’un modèle ne vaut jamais accord.
+
+**GPT-6.3 Astra** reçoit cette question avec une consigne générale, sans historique, journal, pièce jointe ni fil T3. Le prochain message retrouve le choix habituel. Aucune sélection automatique d’Astra. La confidentialité, les droits du projet, le mode Économie, la réserve de quota, le plafond quotidien et le catalogue du compte restent prioritaires. Depuis un projet sans partage, revenir à la discussion générale et saisir uniquement ce qu’on souhaite transmettre. Les avis Claude et Gemini restent des demandes séparées soumises aux autorisations de mission.
+
+Avant d’utiliser la carte, Dot vérifie l’activité 3D, le module Images, les travaux GPU connus, la présence de calculs Python sur la carte et la mémoire disponible. Une génération d’image ou un entraînement détecté garde la priorité. En cas d’état inconnu, Dot suspend aussi le recours au petit modèle CPU. L’absence de blocage détecté ne garantit pas que toute application tierce soit visible.
+
+Après détection d’un jeu, le délai de retour au GPU est de cinq minutes par défaut. Pendant une réponse locale, Dot répète les contrôles et tente d’interrompre son propre calcul en cas de conflit. Une réponse partielle ne repart pas automatiquement sur une autre IA. Travail et Nuit reportent les questions automatiques quand la carte est occupée. Productivité privilégie GPT quand le quota est confortable. Les horaires suivent le PC NEXUS.
 
 Le processeur de secours est désactivable sous **Réglages → Modèles**. Il a besoin d’au moins 3,5 Gio de RAM libre au démarrage. Sa lecture de l’historique est plus courte. Il convient surtout aux échanges simples. Il peut être choisi explicitement même si le secours automatique est désactivé.
 
@@ -43,7 +90,7 @@ Le processeur de secours est désactivable sous **Réglages → Modèles**. Il a
 
 - Aucune clé d’API payante à renseigner. Pour GPT, Dot démarre le logiciel Codex local en mode conversation éphémère, vérifie le compte ChatGPT, le modèle, l’effort, les limites et le bac à sable de lecture seule. Les connexions par clé API sont refusées. Le moteur vocal et le secours CPU fonctionnent hors ligne une fois préparés.
 - Les messages distants consomment les quotas des comptes connectés. Par défaut, Dot ne démarre pas de question GPT si l’une des périodes connues est à 20 % ou moins, ou si le quota est inconnu. Une opération en cours et les autres logiciels peuvent franchir le seuil. Dot ne gère ni n’achète de crédits.
-- **Réglages → Quotas** propose deux plafonds quotidiens. Au départ, Dot peut lancer 12 appels IA programmés au total, dont 12 au maximum dans le cloud. Pour réserver le cloud aux conversations manuelles, mettre le second plafond à zéro. Un avis croisé demande trois appels disponibles avant de commencer. Les plafonds repartent à zéro à minuit sur le PC. Les rappels, les bilans locaux sans IA, la synthèse vocale et la transcription ne les consomment pas.
+- **Réglages → Quotas** permet de fixer un plafond quotidien pour l’ensemble des appels distants de Dot, conversations manuelles incluses. Zéro retire ce plafond supplémentaire. Deux autres plafonds bornent les appels IA programmés et leur part en ligne, initialement 12 chacun. Pour ces deux plafonds, zéro interdit les appels correspondants. En hybride ou automatique, utiliser GPT pour des questions programmées demande une activation distincte. Un avis croisé demande trois appels disponibles avant de commencer. Les compteurs journaliers repartent à zéro à minuit sur le PC. Les rappels, les bilans directs, la synthèse vocale et la transcription ne les consomment pas.
 - Les avis Gemini passent par Antigravity (`agy`) avec une vérification de quota. Les avis Claude exigent un compte Claude connecté par abonnement. Dot ne dispose pas d’une jauge de quota Claude. Les avis sont facultatifs, en lecture seule et soumis aux autorisations du projet. Les conditions et limites propres aux abonnements restent applicables.
 - **Activité** permet de choisir 7 ou 30 jours. On y retrouve les motifs de sélection, les missions lancées, les appels locaux ou distants, les réponses locales terminées, la durée et les jetons relevés par modèle. Une tentative échouée compte si l’envoi reste possible. Les jauges de compte reflètent aussi les autres logiciels. Dot conserve au plus une mesure par heure et par fournisseur sur 90 jours, sans contenu des messages. Les périodes sans mesure peuvent rester vides.
 
@@ -68,10 +115,13 @@ Une mission reportée affiche sa raison. Dot tient compte du renouvellement de c
 | Conversation libre | Parler, puis marquer une courte pause. La reprise de parole peut interrompre Dot. Un casque limite l’écho. |
 | Mot d’appel | Commencer chaque demande par le prénom, par exemple « Dot, fais le point ». La détection du prénom a lieu après transcription locale. |
 | Maintenir pour parler | Garder **Parler** ou **F8** enfoncé, puis relâcher pour envoyer. |
+| Essai de dictée | Prononcer une phrase. Dot affiche le moteur et le dernier texte reconnu dans la barre d’appel. Il ne lance aucune commande et ne transmet pas la phrase à un modèle de conversation. |
 
-Dans les deux premiers modes, **F8** coupe ou réactive le microphone de l’appel. Le raccourci est prévu dans NEXUS, son cadre T3 et sa petite fenêtre d’appel. Il ne capture pas les touches des autres applications. Sur navigateur compatible, le bouton d’agrandissement de la barre d’appel détache les commandes de voix au premier plan. Fermer cette petite fenêtre conserve l’appel dans NEXUS. Raccrocher ferme la fenêtre et libère le micro.
+En conversation libre, en mot d’appel et en essai de dictée, **F8** coupe ou réactive le microphone de l’appel. Le raccourci est prévu dans NEXUS, son cadre T3 et sa petite fenêtre d’appel. Il ne capture pas les touches des autres applications. Sur navigateur compatible, le bouton d’agrandissement de la barre d’appel détache les commandes de voix au premier plan. Fermer cette petite fenêtre conserve l’appel dans NEXUS. Raccrocher ferme la fenêtre et libère le micro.
 
-La transcription française utilise **faster-whisper small** sur processeur. La lecture utilise **Piper** avec **Siwis** ou **Tom**. Le débit, le volume, le microphone et la sortie se règlent sous **Réglages → Appel**. Les choix audio sont propres au navigateur. Les changements de périphérique s’appliquent au prochain appel. On peut interrompre la réponse avec le bouton carré. Dot commence la lecture au premier morceau de prose complet quand le texte arrive progressivement. Les blocs de code restent à l’écran.
+Pour tester la dictée seule, choisir **Réglages → Appel → Écoute → Essai de dictée** puis **Enregistrer** avant d’appeler. Le mode peut aussi se choisir dans la barre d’appel. Le son est transcrit sur le PC. Seul le dernier résultat est visible, sans historique. Changer de mode ou raccrocher l’efface. Le mode d’écoute est mémorisé par ce navigateur. Revenir à **Conversation libre** pour que Dot réponde.
+
+La transcription française utilise **faster-whisper** sur processeur. La lecture utilise **Piper** avec **Tom** par défaut ou **Siwis**. Les choix déjà mémorisés dans le navigateur sont conservés. Le débit, le volume, le microphone et la sortie se règlent sous **Réglages → Appel**. Le vocabulaire de dictée du PC accepte des noms ou sigles publics séparés par des virgules. Les changements de périphérique s’appliquent au prochain appel. Le bouton carré interrompt la réponse. Dot commence la lecture au premier morceau de prose complet quand le texte arrive progressivement. Les blocs de code restent à l’écran et les émojis ne sont pas lus.
 
 L’audio transite en mémoire par segments, avec une limite de 30 secondes environ par prise de parole. Dot n’écrit pas de fichier audio. Les phrases effectivement adressées au modèle sont enregistrées comme des messages texte. Dans les modes autorisant GPT, ce texte peut quitter la machine. Le moteur vocal quitte la mémoire après trois minutes d’inactivité.
 
@@ -81,7 +131,8 @@ L’appel relie un navigateur à l’assistant de NEXUS. Il faut garder la page 
 
 Exemples utilisables au clavier ou à la voix sur le PC.
 
-- « Fais le point », « Quel est mon quota ? », « Montre mon planning » ou `/aide`.
+- « Fais le point », « Quel est mon quota ? », « Combien tu as consommé aujourd’hui ? », « Montre mon planning » ou `/aide`.
+- « Préviens-moi quand Claude aura terminé » ou « À mon retour, fais le point ». Vérifier la proposition sur le PC. Le retour correspond à la commande Maison. Le suivi d’un agent porte sur ses fils actifs à la confirmation. Dot ne déduit pas la réussite d’un travail de son seul arrêt.
 - « Rappelle-moi demain à huit heures de relire la note. »
 - « Rappelle-moi dans vingt minutes de vérifier le four. »
 - « Rappelle-moi tous les lundis à 8h30 de préparer la semaine. »
@@ -181,15 +232,23 @@ En appel dans la page du PC, « Coordonne Claude et Gemini sur la revue du dossi
 2. Sur le PC, cocher l’accès distant dans **Réglages → Autorisations**.
 3. Depuis le navigateur connecté au compte Tailscale du propriétaire, ouvrir la page habituelle de NEXUS, puis **Mon assistant**. Autoriser le micro pour appeler.
 
-L’accès distant permet de discuter et d’appeler. Les réglages du serveur, la gestion de la mémoire, les commandes de projet et la planification sont réservés au PC. Le bilan à distance se limite aux compteurs. Les projets confidentiels et les messages privés sont exclus. Les modes locaux stricts, la pause et la désactivation coupent l’accès distant de Dot.
+L’accès distant permet de discuter et d’appeler. Les réglages du serveur, la gestion de la mémoire, les commandes de projet et la planification sont réservés au PC. Les modes locaux stricts, la pause et la désactivation coupent l’accès distant de Dot.
 
-## Appels et compagnons · V4
+Dans **Réglages → Autorisations** sur le PC, choisir séparément les profils temporaires, les bilans et la confirmation d’Astra depuis la page mobile. Ces trois accès sont initialement fermés. Un bilan sur téléphone nécessite aussi d’inclure explicitement chaque projet. Il peut montrer le nom du projet, l’agent, l’état, la source et l’heure de dernière activité. Aucun titre de fil, message de session, lien d’ouverture ou extrait de journal dans ces bilans. Ces règles concernent le bilan de Dot. Les autres pages NEXUS et les discussions habituelles gardent leurs propres règles.
+
+En appel sur petit écran, retrouver les commandes en bas. **Point**, **Qui attend ?** et **Précise** lancent les commandes locales. Les droits restent révocables sur le PC.
+
+## Appels et compagnons · protocole 4
 
 ### Parler avec moins d’attente
 
-L’option **Réglages → Appel → Réponse rapide en appel** est propre au navigateur. Après 200 ms de silence, le PC commence une transcription anticipée. Si la parole reprend, cette première lecture est écartée. Le navigateur attend 560 ms de silence pour conclure la prise de parole libre. Aucune hypothèse de transcription n’est transmise au modèle de discussion avant la fin. Dot peut lire progressivement les cinq premières phrases simples. Les blocs de code et longues réponses détaillées restent consultables à l’écran.
+L’option **Réglages → Appel → Réponse rapide en appel** est propre au navigateur. Après 200 ms de silence, le PC commence une transcription anticipée. Si la parole reprend, cette première lecture est écartée. Le navigateur attend 560 ms de silence en conversation libre, 680 ms sans réponse rapide. Une fin de mot atténuée peut prolonger la prise de parole. Si Dot te coupe pendant tes hésitations, cocher **Attendre 0,9 seconde de silence avant de répondre** ou utiliser **Maintenir pour parler**. Aucune hypothèse de transcription n’est transmise au modèle de discussion avant la fin. Dot peut lire progressivement les cinq premières phrases simples. Les blocs de code et longues réponses détaillées restent consultables à l’écran.
 
-Le moteur facultatif [Whisper Base](https://huggingface.co/Systran/faster-whisper-base) fonctionne sur le processeur. Quand il reconnaît une confirmation, une demande de rappel ou une phrase peu sûre, Dot peut demander une seconde transcription à Whisper Small. La reconnaissance reste faillible, notamment sur les noms et horaires. Pour privilégier la précision dans le navigateur, décocher l’option rapide. Sans Base, Small reste disponible. Les compagnons demandent le mode rapide quand il est installé. La durée dépend aussi du réseau, du modèle de conversation et du démarrage à froid.
+**Dictée sur le PC** et **Réponse rapide en appel** sont indépendantes dans le navigateur. La dictée **Précise** utilise par défaut Whisper Small sur deux fils du processeur, sans carte graphique. Elle peut être plus lente. La dictée **Légère** commence avec le moteur facultatif [Whisper Base](https://huggingface.co/Systran/faster-whisper-base) sur processeur. Quand il reconnaît une confirmation, une demande de rappel ou une phrase peu sûre, Dot peut demander une seconde transcription à Whisper Small. La reconnaissance reste faillible, notamment sur les noms et horaires. Sans Base, Small reste disponible. Les compagnons demandent le mode rapide quand il est installé. La durée dépend aussi du réseau, du modèle de conversation et du démarrage à froid.
+
+Pour une question vocale courte en hybride, Dot peut choisir Luna avec l’effort faible. Si les conditions le permettent, le processus Codex peut être réutilisé dans le même appel, jusqu’à huit tours, avec 45 secondes d’inactivité au maximum. Chaque question garde son propre fil éphémère. Le compte et les limites sont revérifiés. Raccrocher demande la libération de cette connexion.
+
+**Réglages → Appel → Délai avant la voix** sépare le silence de détection, la transcription restante, l’arrivée du premier texte, l’attente de la fin de phrase et la préparation du son. Le chronomètre s’arrête au lancement du son par le navigateur. Les 40 dernières mesures restent dans ce navigateur, sans texte, son ni identifiant. La médiane et, à partir de dix réponses du même type, le délai couvrant 90 % des cas permettent de comparer les essais. **Effacer les mesures** réinitialise ces chiffres.
 
 ### Compagnon Windows
 
@@ -210,7 +269,7 @@ Le compagnon utilise [RegisterHotKey de Windows](https://learn.microsoft.com/en-
 
 Le [projet Xcode](compagnons/iphone/GUIDE.md) vise iOS 17 ou ultérieur. Compiler avec Xcode sur Mac, puis signer pour l’appareil avec Xcode ou utiliser un paquet non signé et AltStore Classic. L’appel est déclenché volontairement par **Appeler**. Le projet prévoit une [session audio d’enregistrement et de lecture](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playandrecord) et le [mode audio en arrière-plan](https://developer.apple.com/documentation/xcode/configuring-background-execution-modes). Le maintien écran verrouillé doit être essayé sur l’appareil cible.
 
-Utiliser l’adresse HTTPS du PC Tailscale du propriétaire, sans chemin. La discussion est générale. Le compagnon ne reçoit aucun historique de projet, aucune commande T3 et aucun droit de modifier les réglages. Le micro est coupé en fin d’appel, lors d’une interruption audio prise en charge ou en cas de perte durable de la liaison. L’application n’essaie jamais de rétablir automatiquement le micro après une interruption système.
+Utiliser l’adresse HTTPS du PC Tailscale du propriétaire, sans chemin. La discussion est générale. Les profils et le bilan réduit suivent les droits accordés par le PC. Le compagnon ne reçoit aucun historique de projet, aucune commande T3 et aucun droit de modifier les autorisations. Le micro est coupé en fin d’appel, lors d’une interruption audio prise en charge ou en cas de perte durable de la liaison. L’application n’essaie jamais de rétablir automatiquement le micro après une interruption système.
 
 ### Notifications mobiles
 
