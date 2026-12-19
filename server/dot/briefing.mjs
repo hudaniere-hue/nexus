@@ -99,7 +99,7 @@ export function watchWork(before, a, delay, now) {
       const key = token(w.key);
       const prev = before?.waiting.find((p) => p.key === key);
       const at = w.at || prev?.at || +now;
-      return { key, at, notified: !!prev?.notified && prev.at === at };
+      return { key, at, kind: w.kind, notified: !!prev?.notified && prev.at === at };
     })
     .sort((a, b) => a.key.localeCompare(b.key));
   const finished = before?.active.filter((key) => !active.includes(key)).length || 0;
@@ -112,7 +112,11 @@ export function watchWork(before, a, delay, now) {
   if (due.length) {
     notes.push(
       (due.length === 1 ? 'Une demande attend' : due.length + ' demandes attendent') +
-        ' ton accord' +
+        (due.every((w) => w.kind === 'approval')
+          ? ' ton accord'
+          : due.every((w) => w.kind === 'input')
+            ? ' ta réponse'
+            : ' ton intervention') +
         (delay ? ' depuis au moins ' + delay + ' min' : '') +
         '.',
     );

@@ -1,10 +1,11 @@
+import { isAstra } from './consent.mjs';
 // Une consigne utilisateur donne un brouillon, jamais une autorisation.
 // Les appels et publications sont réservés en base AVANT le premier effet externe.
 import { randomUUID, createHash } from 'node:crypto';
 import { fail } from './codex.mjs';
 import { scope, line, validate } from './policy.mjs';
 import { allowance } from './budget.mjs';
-import { event, usage, missionUsage, releaseCall } from './store.mjs';
+import { event, usage, dailyUsage, missionUsage, releaseCall } from './store.mjs';
 import { forProject, snapshot } from './context.mjs';
 import { reviewProjects } from './briefing.mjs';
 import { createApercu } from '../apercus.mjs';
@@ -134,7 +135,7 @@ export function coordination({
     if (!p.projectId || r.confidential || r.level < 2)
       denied('Choisis un projet non confidentiel avec le niveau Avis ou supérieur.');
     if (p.steps.some((t) => t.agent !== 'local') || p.writer === 'codex' || p.planner === 'gpt') {
-      if (!r.share || r.localOnly || s().mode === 'eco')
+      if (!r.share || r.localOnly || s().mode === 'eco' || s().savingUntil > +now())
         denied('Le partage de ce projet et un mode autorisant les comptes distants sont nécessaires.');
     }
     if (p.steps.some((t) => t.agent === 'local') || p.writer === 'local') {
@@ -163,6 +164,9 @@ export function coordination({
   }
   function budget(steps) {
     const b = counts();
+    const online = steps.filter((x) => x.agent !== 'local').length;
+    if (s().dailyCloud > 0 && online && dailyUsage(store.state, now()) + online > s().dailyCloud)
+      throw fail('Ce plan dépasserait le plafond quotidien des appels distants de Dot.', 409);
     validate(
       b.autoCount + steps.length <= s().maxAuto &&
         b.autoCloudCount + steps.filter((x) => x.agent !== 'local').length <= s().maxAutoCloud,
@@ -171,9 +175,11 @@ export function coordination({
   }
   async function invoke(p, t, instruction, job, { draft = false, index = -1 } = {}) {
     const signal = AbortSignal.any([job.ctrl.signal, AbortSignal.timeout(240000)]);
+    if (isAstra(t.model)) denied('Astra nécessite un accord ponctuel dans la discussion.');
     const project = await permissions(p, signal, !draft);
     const local = t.agent === 'local',
       auto = !draft;
+    job.local = local;
     const r = await resources.read(s(), {
       projectId: p.projectId,
       force: true,
@@ -186,7 +192,13 @@ export function coordination({
       check(p, !draft);
     };
     checkNow();
-    if (local && (r.block || r.game || !r.localReady || scope(s(), p.projectId, now()).profile === 'gaming'))
+    if (
+      local &&
+      (r.block ||
+        r.game ||
+        !r.localReady ||
+        ['gaming', 'home'].includes(scope(s(), p.projectId, now()).profile))
+    )
       throw fail('Carte occupée ou modèle local indisponible.', 409);
     const limit = allowance(
       s(),
@@ -254,7 +266,13 @@ export function coordination({
         timer = setInterval(async () => {
           try {
             const g = await resources.gpu(s(), { running: true, force: true });
-            if (g.game || stopped() || scope(s(), p.projectId, now()).profile === 'gaming') job.ctrl.abort();
+            if (
+              g.game ||
+              g.block ||
+              stopped() ||
+              ['gaming', 'home'].includes(scope(s(), p.projectId, now()).profile)
+            )
+              job.ctrl.abort();
           } catch {
             job.ctrl.abort();
           }
@@ -347,6 +365,7 @@ export function coordination({
         : null;
       if (t.threadId && !prior) throw fail('Fil incompatible, occupé ou extérieur au projet.', 409);
       const model = prior?.model || modelFor(s(), t.agent);
+      if (isAstra(model)) denied('Choisis un fil hors Astra pour la coordination.');
       if (t.t3) validate(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/.test(model), 'Modèle T3 non pris en charge.');
       if (t.t3)
         validate(
@@ -717,6 +736,9 @@ export function coordination({
       list()
         .filter((p) => p.projectId === id)
         .map(({ binding, ...p }) => p),
+    yieldLocal: () => {
+      if (active?.local) active.ctrl.abort();
+    },
     busy: () => !!active,
     waiting: () => active?.done.catch(() => {}),
     close: () => {

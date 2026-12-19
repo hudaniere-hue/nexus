@@ -11,7 +11,7 @@ import { killTree } from '../proc.mjs';
 import { getCodexQuota } from '../codex-quota.mjs';
 import { getAgyQuota, agyQuietEnv } from '../quota.mjs';
 import { codexChat, subscriptionEnv, fail, remaining } from './codex.mjs';
-import { gpuReason, LOCAL, scope, onDevice } from './policy.mjs';
+import { gpuReason, cpuWorkload, LOCAL, scope, onDevice } from './policy.mjs';
 import { cpuStatus, cpuChat } from './cpu.mjs';
 
 export const modelsHere = async () => {
@@ -27,8 +27,23 @@ const gib = 1024 ** 3;
 export function resourceReader(dataDir) {
   let gameUntil = 0,
     lastGame = 0;
+  let pending = null;
   async function gpu(s, { running = false, ownSlot = false, force = false, size = 0 } = {}) {
-    const g = await gpuStatus({ force }).catch(() => null);
+    // Une réservation connue suffit à fermer la voie locale. Ne pas lancer
+    // plusieurs sondes PowerShell en parallèle pour les appels et la veille.
+    if (!busy()) {
+      if (force && pending && !pending.force) await pending.read;
+      if (!pending) {
+        const token = { force };
+        pending = token;
+        token.read = gpuStatus({ force })
+          .catch(() => null)
+          .finally(() => {
+            if (pending === token) pending = null;
+          });
+      }
+    }
+    const g = busy() ? null : await pending?.read;
     const now = Date.now();
     if (g?.jeu) lastGame = now;
     gameUntil = lastGame + s.cooldown * 1000;
@@ -37,10 +52,13 @@ export function resourceReader(dataDir) {
       busy(),
       !running && (localTextRunning() || (!ownSlot && wouldWait('local', 'low').wait)),
       running ? 0 : size + 1,
+      running,
     );
     const reason = !running && gameUntil > now && !block ? 'Après le jeu · carte au repos' : block;
     return {
       block: reason,
+      workload: cpuWorkload(g, busy(), localTextRunning()),
+      batch: busy() || !!g?.textBlockers?.length,
       game: Boolean(g?.jeu),
       until: gameUntil > now ? gameUntil : 0,
       free: g?.libreBytes ? Math.round((g.libreBytes / gib) * 10) / 10 : null,
@@ -53,15 +71,21 @@ export function resourceReader(dataDir) {
   ) {
     const localOnly = scope(s, projectId).localOnly || priv || mode === 'private' || onDevice(mode);
     const cpu = cpuStatus(dataDir);
-    if (mode === 'cpu' || s.mode === 'cpu')
+    if (mode === 'cpu' || s.mode === 'cpu') {
+      const status = await gpu(s, { force });
       return {
         ...cpu,
+        workload: status.workload,
+        game: status.game,
+        cpuReady: cpu.cpuReady && !status.workload,
+        cpuBlock: status.workload || cpu.cpuBlock,
         quota: null,
         localReady: false,
         ollama: false,
         models: [],
         block: 'Processeur uniquement',
       };
+    }
     const [list, quota, gemini, canStart] = await Promise.all([
       modelsHere(),
       localOnly ? null : getCodexQuota({ force }).catch(() => null),
@@ -92,7 +116,7 @@ export function resourceReader(dataDir) {
     ]);
     return { quota, gemini };
   };
-  return { gpu, read, quotas, imageBusy: busy };
+  return { gpu, read, quotas, codexQuota: () => getCodexQuota().catch(() => null), imageBusy: busy };
 }
 
 async function localFetch(route, body, signal) {
@@ -117,6 +141,10 @@ export async function localChat({ model, messages, signal, delta, remote, id, ch
   try {
     signal.throwIfAborted();
     if (busy() || localTextRunning()) throw fail('La carte vient d’être réservée.', 409);
+    const before = await checkGpu(0);
+    signal.throwIfAborted();
+    if (before.block || before.game || busy() || localTextRunning())
+      throw fail(before.block || 'Carte réservée.', 409);
     let list = await modelsHere();
     if (!list.available && !remote) {
       await startOllama();
@@ -136,7 +164,8 @@ export async function localChat({ model, messages, signal, delta, remote, id, ch
     }
     const gpu = await checkGpu(installed.sizeGo);
     signal.throwIfAborted();
-    if (gpu.block || busy() || localTextRunning()) throw fail(gpu.block || 'Carte graphique occupée.', 409);
+    if (gpu.block || gpu.game || busy() || localTextRunning())
+      throw fail(gpu.block || 'Carte graphique occupée.', 409);
     markLocalText(1);
     marked = true;
     sent = true;

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -47,6 +48,11 @@ export function voiceEngine(dataDir, fastDir = dataDir) {
         env: subscriptionEnv(),
         stdio: ['pipe', 'pipe', 'ignore'],
       }));
+      if (child.pid) {
+        try {
+          os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        } catch {}
+      }
       const down = () => {
         if (worker === child) close();
       };
@@ -94,6 +100,7 @@ export function voiceEngine(dataDir, fastDir = dataDir) {
         'Il faut un segment audio mono de 32 secondes au plus.',
       );
       params.pcm = pcm;
+      if (raw.dictionary) params.dictionary = String(raw.dictionary).slice(0, 300);
       params.fast = raw.fast === true;
     }
     return new Promise((resolve, reject) => {

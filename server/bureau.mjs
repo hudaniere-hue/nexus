@@ -57,7 +57,7 @@ let choosing = false;
 // Aucune donnée fournie par le navigateur n’entre dans le script AppleScript.
 const chooser = [
   'try',
-  '  return POSIX path of (choose folder with prompt "Choisis le dossier de ton projet NEXUS")',
+  '  return POSIX path of (choose folder with prompt "Choisis un dossier pour NEXUS")',
   'on error number -128',
   '  return ""',
   'end try',

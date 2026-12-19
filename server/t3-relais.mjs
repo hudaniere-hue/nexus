@@ -11,6 +11,48 @@ import { HOST } from './config.mjs';
 
 export const PONT_PATH = '/__nexus/pont.js';
 
+// Ce code vit dans le relais local de T3. Jamais de touche Entrée, de clic sur Envoyer ou de lecture du fil.
+// Le port de réponse renvoie un accusé, jamais le contenu du brouillon ou une sélection.
+function ajouterAuBrouillon(d,channel,projetDuBrouillon) {
+  if(!channel)return;
+  const reply=(ok,code)=>{channel.postMessage({ok,code});channel.close();};
+  try{
+    if(!/^\/draft\/[^/]+$/.test(location.pathname)||d.chemin!==location.pathname)return reply(false,'onglet');
+    const current=projetDuBrouillon(decodeURIComponent(location.pathname.slice(7)));
+    if(!current||current.projectId!==d.projetT3||!d.projetT3||current.promotedTo)return reply(false,'projet');
+    if(typeof d.texte!=='string'||!d.texte.trim()||d.texte.length>48000||d.texte.includes('\0'))return reply(false,'taille');
+    const editors=[...document.querySelectorAll('[data-testid="composer-editor"][contenteditable="true"][role="textbox"]')]
+      .filter(el=>el.getClientRects().length&&el.getAttribute('aria-disabled')!=='true');
+    if(editors.length!==1||[...document.querySelectorAll('[role=dialog],dialog[open]')].some(el=>el.getClientRects().length))return reply(false,'champ');
+    const field=editors[0];
+    const before=field.textContent;
+    const normalize=s=>s.replace(/\s+/gu,'');
+    const value=(before.trim()?'\n\n':'')+d.texte;
+    const clip=new DataTransfer();
+    // Le collage text/plain de T3 transforme le Markdown en titres et cases à cocher.
+    // Un paragraphe de nœuds texte et de sauts de ligne conserve la syntaxe, sans balise fournie par la note.
+    const paragraph=document.createElement('p');
+    value.split(/\r?\n/).forEach((line,i)=>{
+      if(i)paragraph.append(document.createElement('br'));
+      paragraph.append(document.createTextNode(line));
+    });
+    clip.setData('text/html',paragraph.outerHTML);
+    field.focus();
+    const range=document.createRange();
+    range.selectNodeContents(field.lastElementChild||field);range.collapse(false);
+    const selection=window.getSelection();
+    selection.removeAllRanges();selection.addRange(range);
+    // L'événement passe par le traitement de collage de l'éditeur de T3. Il ne touche pas au presse-papiers Windows.
+    field.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clip}));
+    setTimeout(()=>{
+      if(location.pathname!==d.chemin||!field.isConnected)return reply(false,'incertain');
+      const now=normalize(field.textContent);
+      const ok=now===normalize(before+value);
+      reply(ok,ok?'ajoute':field.textContent===before?'champ':'incertain');
+    },130);
+  }catch{reply(false,'incertain');}
+}
+
 /** Script ajouté à la page de T3. Il ne parle qu'aux adresses de NEXUS données ici, et ne lit aucun texte de conversation. */
 export function pontScript(origins) {
   return `(() => {
@@ -60,6 +102,7 @@ export function pontScript(origins) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== origine || !e.data) return;
     const d = e.data;
+    if(d.type==='nexus-notes-brouillon')return (${ajouterAuBrouillon.toString()})(d,e.ports[0],projetDuBrouillon);
     if (d.type === 'nexus-recharger') location.reload();
     if (d.type === 'nexus-dot-appel') appelDot = d.actif === true;
     if (d.type === 'nexus-theme' && (d.mode === 'light' || d.mode === 'dark')) suivreTheme(d.mode);
@@ -73,7 +116,10 @@ export function pontScript(origins) {
       if (!e.repeat) window.parent.postMessage({ type: 'nexus-dot-f8', appui: true }, origine);
     }
     if (e.key === 'F9' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-focus' }, origine); }
-    if (e.key === 'F10' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); window.parent.postMessage({ type: 'nexus-t3-apercu' }, origine); }
+    if (e.key === 'F10' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); if(!e.repeat)window.parent.postMessage({ type: 'nexus-t3-apercu' }, origine); }
+    if(e.key==='Escape'&&!e.repeat&&!e.target?.closest?.('input,textarea,[contenteditable=true],[role=dialog]')&&!document.querySelector('[role=dialog],[role=menu]')) {
+      setTimeout(()=>{if(!e.defaultPrevented)window.parent.postMessage({type:'nexus-t3-escape'},origine);},0);
+    }
   }, true);
   const relacher = () => { if (appelDot) window.parent.postMessage({ type: 'nexus-dot-f8', appui: false }, origine); };
   window.addEventListener('keyup', e => { if(e.key==='F8') relacher(); }, true);

@@ -1,3 +1,4 @@
+import { clearLatency } from './latency.mjs';
 import { escapeHtml as esc, bindMarkdownCopyButtons } from '../markdown.mjs';
 import { ouvrirApercuPanel } from '../views/t3-apercu.mjs';
 import { showAlert } from '../turn-watch.mjs';
@@ -28,6 +29,7 @@ import {
   hands,
   model,
   nav,
+  boardView,
   home,
   exchange,
   side,
@@ -60,7 +62,10 @@ async function request(path, body, signal) {
     body
       ? {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(path === 'astra' ? { 'X-Dot-Consent': 'interactive' } : {}),
+          },
           body: JSON.stringify(body),
           signal,
         }
@@ -71,10 +76,59 @@ async function request(path, body, signal) {
   return data;
 }
 
-function mount(root, { notify: appNotice, navigate }) {
+function mount(root, { notify: appNotice, navigate, openT3, openThread }) {
   const $ = (selector) => root.querySelector(selector);
   const post = request;
+  const client = crypto.randomUUID();
+  let pendingVoiceConsent = '';
+  function consentAstra(proposal, text, voiceId) {
+    const dialog = $('.dn-dialog');
+    if (dialog.open || !active() || (voiceId && voice.state().awaiting !== voiceId))
+      return Promise.resolve('cancel');
+    pendingVoiceConsent = voiceId;
+    modal(
+      'Demander un avis à Astra',
+      `<div class="dn-stack"><p>Seule la question ci-dessous sera envoyée à GPT-6.3 Astra. Aucun historique, fichier ou journal ne sera joint.</p><p>Un appel sur ton quota ChatGPT · ${esc(effortsLabel(proposal.effort))} · profil ${esc(profiles[proposal.profile] || 'actuel')}.</p><p>Quota restant avant envoi · ${esc(String(proposal.left))} % · réserve ${esc(String(proposal.reserve))} %.</p><blockquote class="dn-review">${esc(text)}</blockquote><small>Accord valable une seule fois, pendant deux minutes.</small><div class="dn-row dn-wrap"><button type="button" class="dn-btn" autofocus data-decision="cancel">Annuler</button><button type="button" class="dn-btn dn-primary" data-decision="astra">Autoriser Astra</button></div></div>`,
+    );
+    return new Promise((resolve) => {
+      let decision = 'cancel';
+      const finish = () => {
+        pendingVoiceConsent = '';
+        clearTimeout(timer);
+        dialog.removeEventListener('click', choose);
+        resolve(decision);
+      };
+      const choose = (e) => {
+        if (!e.isTrusted) return;
+        const b = e.target.closest('[data-decision]');
+        if (!b) return;
+        decision = b.dataset.decision;
+        dialog.close();
+      };
+      const timer = setTimeout(() => dialog.close(), (proposal.expiresIn - 10) * 1000);
+      dialog.addEventListener('close', finish, { once: true });
+      dialog.addEventListener('click', choose);
+    });
+  }
+  let lastReport = null,
+    boardRequest = 0,
+    reportTicket = 0;
   let pendingPlan = null;
+  async function loadBoard(waiting = false) {
+    const stamp = ++boardRequest;
+    const target = $('[data-board]');
+    if (!target) return;
+    target.setAttribute('aria-busy', 'true');
+    try {
+      const answer = await request(url('board') + (waiting ? '&waiting=1' : ''));
+      if (stamp === boardRequest && target.isConnected && tab === 'board')
+        target.innerHTML = boardView(answer);
+    } catch (e) {
+      if (stamp === boardRequest) target.textContent = e.message;
+    } finally {
+      if (stamp === boardRequest) target.removeAttribute('aria-busy');
+    }
+  }
   let flashTimer;
   const notify = (text, type = 'info') => {
     const box = $('.dn-flash');
@@ -356,7 +410,10 @@ function mount(root, { notify: appNotice, navigate }) {
     const d = await request(url('state') + '&known=' + encodeURIComponent(lastEvent));
     if (n !== revRequest) return;
     const last = d.notice;
-    const changedSettings = data && JSON.stringify(data.settings) !== JSON.stringify(d.settings);
+    const changedSettings =
+      data &&
+      (JSON.stringify(data.settings) !== JSON.stringify(d.settings) ||
+        data.rights.profile !== d.rights.profile);
     data = d;
     if (tab === 'tasks' && project && !data.remote && $('[data-plans]'))
       $('[data-plans]').outerHTML = plansCard(d);
@@ -372,6 +429,11 @@ function mount(root, { notify: appNotice, navigate }) {
         viewed.status + viewed.index + (viewed.interimAt || '') + (viewed.interimApercu || '');
     }
     if (!initialized && active()) shell();
+    if (changedSettings || d.settings.paused || !d.settings.enabled) {
+      lastReport = null;
+      reportTicket++;
+      if (tab === 'board') renderTab();
+    }
     if (d.settings.paused || !d.settings.enabled) {
       if (voice.state().live || voice.state().opening) voice.hangup();
     }
@@ -467,6 +529,9 @@ function mount(root, { notify: appNotice, navigate }) {
               ' · ' +
               (r.provider === 'local' ? 'sur le PC' : r.provider === 'cpu' ? 'CPU' : 'ChatGPT')
             : r?.reason || 'Vérification…';
+    if (data.remote || voice.state().live)
+      $('[data-route]').textContent =
+        (profiles[data.rights.profile] || 'Dot') + ' · ' + $('[data-route]').textContent;
     $('[data-project]').innerHTML = opts(
       Object.fromEntries([['', 'Discussion générale'], ...data.projects.map((p) => [p.id, p.name])]),
       project,
@@ -505,7 +570,7 @@ function mount(root, { notify: appNotice, navigate }) {
     phone.hidden = voice.state().live || voice.state().opening;
     const hint = $('.dn-hint');
     const overrides = [
-      modes[override.mode],
+      override.mode === 'astra' ? 'Astra · sur accord' : modes[override.mode],
       effortsLabel(override.effort),
       override.threadId ? 'Extrait T3 joint' : '',
       override.referenceId ? 'Référence NEXUS · Local' : '',
@@ -584,10 +649,16 @@ function mount(root, { notify: appNotice, navigate }) {
       main.innerHTML = list.length
         ? `<div class="dn-transcript">${data.earlier && !folded ? button('earlier', 'Messages précédents', '', 'dn-text') : ''}${list.map((t) => exchange(t, name, data.remote)).join('')}</div>`
         : home(name, projectName, data.remote);
+      if (lastReport && lastReport.project === project)
+        main.insertAdjacentHTML('beforeend', boardView(lastReport, true));
       bindMarkdownCopyButtons(main);
       if (stick) down();
       else pane.scrollTop = pos;
     } else {
+      if (tab === 'board') {
+        main.innerHTML = '<div data-board aria-live="polite">Lecture de l’activité…</div>';
+        loadBoard();
+      }
       if (tab === 'settings')
         main.innerHTML = settingsPage(data, resources, section, project, info, voice.state());
       if (tab === 'tasks') {
@@ -691,6 +762,7 @@ function mount(root, { notify: appNotice, navigate }) {
     syncVoice(voice.state());
   }
   function syncVoice(v) {
+    if (pendingVoiceConsent && v.awaiting !== pendingVoiceConsent) $('.dn-dialog')?.close();
     if (!v.live) {
       pendingAnnouncement = null;
       clearTimeout(announcementTimer);
@@ -735,12 +807,15 @@ function mount(root, { notify: appNotice, navigate }) {
       ) + mini('end', 'Raccrocher', 'end', 'dn-hang');
     if (bar.dataset.listenMode !== v.prefs.mode || !bar.firstChild) {
       bar.dataset.listenMode = v.prefs.mode;
-      bar.innerHTML = `<div class="dn-row dn-pack">${common}</div><div class="dn-row dn-pack">
+      bar.innerHTML = `${v.prefs.mode === 'test' ? '<output class="dn-dictation" aria-live="polite"></output>' : `<div class="dn-shortcuts">${button('brief', 'Point', '', 'dn-text')}${button('waiting-quick', 'Qui attend ?', '', 'dn-text')}${button('deeper', 'Précise', '', 'dn-text')}</div>`}
+        <div class="dn-row dn-pack">${common}</div><div class="dn-row dn-pack">
         <select data-listen aria-label="Mode d’écoute">${opts(hands, v.prefs.mode)}</select>
         ${v.prefs.mode === 'push' ? button('push', 'Parler', 'mic', 'dn-push') : ''}
         ${canFloat ? mini('pop', 'Garder une petite fenêtre d’appel au premier plan', 'expand') : ''}
         ${mini('cut', 'Interrompre Dot', 'stop')}<span data-buttons class="dn-row dn-pack"></span></div>`;
     }
+    const dictation = bar.querySelector('.dn-dictation');
+    if (dictation) dictation.textContent = v.heard || 'Dis une phrase pour voir la transcription.';
     bar.querySelector('[data-buttons]').innerHTML = actions;
     bar.querySelector('.dn-light').classList.toggle('is-muted', v.muted);
     bar.querySelector('.dn-phase').textContent = v.phase;
@@ -1091,14 +1166,18 @@ function mount(root, { notify: appNotice, navigate }) {
       ' » ou « annule la proposition ».'
     );
   }
-  async function send(text, spoken = false, id = crypto.randomUUID()) {
+  async function send(text, spoken = false, id = crypto.randomUUID(), boardOnly = false) {
     if (!data || !initialized || changing) throw new Error('Attends la fin du chargement des réglages.');
     if (busy) throw new Error('Un message est déjà en préparation.');
     busy = true;
     syncTop();
     const area = $('.dn-composer textarea');
     try {
-      const intent = commandIntent(addressed(text, data.settings.name) || text);
+      const raw = addressed(text, data.settings.name) || text;
+      const astra = raw.match(
+        /^(?:(?:peux.tu |tu peux )?(?:demande(?: un avis)? [àa] |consulte |appelle |utilise |\/avis )astra(?: de| sur)?[\s,:]+|astra[,:] +)([^]+)$/iu,
+      );
+      const intent = astra ? null : commandIntent(raw);
       let feedback;
       if (
         intent &&
@@ -1107,18 +1186,61 @@ function mount(root, { notify: appNotice, navigate }) {
         feedback = await act(intent);
         if (!spoken && !proposal && feedback && intent.type !== 'confirm') notify(feedback, 'info');
       } else {
-        await post('message', {
-          text,
+        const body = {
+          text: astra ? astra[1].trim() : text,
+          client,
           id,
           projectId: project,
           voice: spoken,
-          ...(intent ? {} : override),
+          callId: spoken ? voice.state().callId : undefined,
+          fastVoice: spoken && voice.state().prefs.fast === true,
+          ...(intent || boardOnly ? {} : override),
+          boardOnly,
           quick: intent?.action,
           private:
             !data.remote &&
             (data.rights.localOnly || !!override.referenceId || (!!override.threadId && !data.rights.share)),
-        });
-        if (!intent) override = {};
+        };
+        if (astra || body.mode === 'astra') {
+          if (
+            body.referenceId ||
+            body.threadId ||
+            body.private ||
+            (astra && body.mode && body.mode !== 'astra')
+          )
+            throw new Error('Choix incompatible avec Astra. Vérifie le mode et les pièces jointes.');
+          delete body.mode;
+          body.astra = 'ask';
+        }
+        let result = await post(body.astra ? 'astra' : 'message', body);
+        if (result.proposal) {
+          const decision = await consentAstra(result.proposal, body.text, spoken ? id : '');
+          body.authorization = {
+            ticket: result.proposal.ticket,
+            decision: spoken && voice.state().awaiting !== id ? 'cancel' : decision,
+          };
+          result = await post('astra', body);
+        }
+        if (result?.handled) {
+          feedback = result.reply;
+          if (result.report && body.projectId === project) {
+            const ticket = ++reportTicket;
+            lastReport = { ...result, project };
+            if (tab !== 'chat') setTab('chat');
+            else renderTab();
+            down();
+            if (voice.state().live && !spoken) voice.speak(feedback);
+            setTimeout(() => {
+              if (ticket === reportTicket) {
+                lastReport = null;
+                if (tab === 'chat' && active()) renderTab();
+              }
+            }, 300000);
+          }
+          if (!spoken && !result.report) notify(feedback, 'info');
+        }
+        if (!result.report) lastReport = null;
+        if (!intent && !boardOnly) override = {};
       }
       if (!spoken) {
         if (area.value.trim() === text) area.value = '';
@@ -1241,8 +1363,12 @@ function mount(root, { notify: appNotice, navigate }) {
           spokenEvents: on('spokenEvents'),
         });
       case 'voice':
+        if (!data.remote && (val('dictionary') || '').trim() !== (data.settings.dictionary || ''))
+          await patch({ dictionary: val('dictionary').trim() });
         voice.configure({
           fast: on('fast'),
+          dictation: val('dictation'),
+          longPause: on('longPause'),
           mode: val('mode'),
           voice: val('voice'),
           rate: num('rate'),
@@ -1261,13 +1387,15 @@ function mount(root, { notify: appNotice, navigate }) {
           power: val('power'),
           effort: val('effort'),
           smart: on('smart'),
-          expert: on('expert'),
+          expert: false,
         });
       case 'budget':
         return patch({
           reserve: num('reserve'),
           maxAuto: num('maxAuto'),
           maxAutoCloud: num('maxAutoCloud'),
+          scheduledCloud: on('scheduledCloud'),
+          dailyCloud: num('dailyCloud'),
           bands: {
             economy: num('economy'),
             limited: num('limited'),
@@ -1305,13 +1433,22 @@ function mount(root, { notify: appNotice, navigate }) {
         });
       }
       case 'rights': {
-        const changes = { autonomy: num('autonomy'), remote: on('remote') };
+        const changes = {
+          autonomy: num('autonomy'),
+          remote: on('remote'),
+          mobileProfiles: on('mobileProfiles'),
+          mobileAstra: on('mobileAstra'),
+          mobileReports: on('mobileReports'),
+          sessionNotes: on('sessionNotes'),
+        };
         if (project)
           changes.project = {
             id: project,
             private: on('private'),
             share: on('share'),
             t3: on('t3'),
+            readSessions: on('readSessions'),
+            mobileSummary: on('mobileSummary'),
             level: num('level'),
             actions: (info.actions || []).filter((a) => on('action-' + a.id)).map((a) => a.id),
           };
@@ -1354,6 +1491,7 @@ function mount(root, { notify: appNotice, navigate }) {
           priority: form.querySelector('[data-priority]').hidden ? 'normal' : val('priority'),
           targets: [...form.querySelectorAll('[name="targets"]:checked')].map((i) => i.value),
           delay: num('delay'),
+          watchAgent: val('when') === 'finish' ? val('watchAgent') : '',
           when: val('when'),
           clock: val('clock'),
           weekday: num('weekday'),
@@ -1606,8 +1744,36 @@ function mount(root, { notify: appNotice, navigate }) {
         return setTab('memory', {});
       case 'plan':
         return setTab('tasks', { kind: 'reminder', when: 'once', text: '', private: true });
+      case 'clear-report':
+        lastReport = null;
+        return renderTab();
+      case 'open-board-source': {
+        if (data.remote) return;
+        const view = project;
+        const source = await request(url('board-source') + '&key=' + encodeURIComponent(el.dataset.key));
+        if (view !== project || data.remote || data.settings.paused || !data.settings.enabled) return;
+        if (source.threadUrl) return openT3({ projectId: source.projectId, threadUrl: source.threadUrl });
+        if (source.threadId) return openThread(source.threadId);
+        return;
+      }
+      case 'refresh-board':
+        return loadBoard();
+      case 'since-work':
+        return send('Quoi de neuf depuis mon départ ?', false, undefined, true);
+      case 'advice-board':
+        return send('Que me conseilles-tu ?', false, undefined, true);
+      case 'waiting-board':
+        return loadBoard(true);
+      case 'changes':
+        return send('Quoi de neuf ?', false, undefined, true);
+      case 'deeper':
+        return send('Précise', false, undefined, true);
+      case 'next-report':
+        return send('Le suivant', false, undefined, true);
+      case 'waiting-quick':
+        return send('Qui attend ma réponse ?', false, undefined, true);
       case 'brief':
-        return send('Fais le point');
+        return send('Fais le point', false, undefined, true);
       case 'result': {
         const key = data.tasks.find((t) => t.id === id)?.turnId;
         setTab('chat');
@@ -1659,6 +1825,10 @@ function mount(root, { notify: appNotice, navigate }) {
         await ouvrirApercuPanel({ id: p.id });
         return;
       }
+      case 'clear-latency':
+        clearLatency();
+        renderTab();
+        return;
       case 'test-voice': {
         const f = $('[data-form="voice"]').elements;
         const result = await post('voice', {
@@ -1757,7 +1927,11 @@ function mount(root, { notify: appNotice, navigate }) {
         override = {};
         await patch({ mode: el.value });
       }
-      if (el.matches('[data-listen]')) voice.configure({ mode: el.value });
+      if (el.matches('[data-listen]')) {
+        const mode = $('[data-form="voice"] select[name="mode"]');
+        if (mode) mode.value = el.value;
+        voice.configure({ mode: el.value });
+      }
       if (el.matches('[data-project]')) {
         $('.dn-dialog').close();
         $('[data-dialog]').replaceChildren();
@@ -1770,6 +1944,9 @@ function mount(root, { notify: appNotice, navigate }) {
         connect();
         area.value = drafts.get(project) || '';
         area.style.height = '';
+        lastReport = null;
+        boardRequest++;
+        reportTicket++;
         previous = [];
         folded = false;
         info = {};

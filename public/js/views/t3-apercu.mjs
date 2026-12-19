@@ -1,3 +1,4 @@
+import { previewChanged, revealReports, readingNotes, notesEvent } from './notes/atelier.mjs';
 /**
  * Panneau « Aperçu » (IA -> Humain) à droite de l'Atelier T3.
  *
@@ -75,7 +76,9 @@ function formatBadgeLabel(fmt) {
 function visibleItems() {
   const q = ($('ap-hist-search')?.value || '').trim().toLowerCase();
   return state.items.filter((it) => {
-    if (state.scope === 'project' && state.projectId && it.projectId !== state.projectId) return false;
+    const filter=$('nc-filter')?.hidden?'all':$('nc-filter')?.value;
+    if (filter==='none' ? !!it.projectId : state.scope === 'project' && state.projectId && it.projectId !== state.projectId) return false;
+    if (filter==='pinned'&&!it.epingle || filter==='unread'&&it.lu) return false;
     if (q && !`${it.titre} ${it.auteur} ${it.resume} ${it.sourcePath}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -111,6 +114,7 @@ function syncPanelVisibility() {
   const resizer = $('t3-apercu-resizer');
   if (!panel) return;
   panel.hidden = !state.open;
+  previewChanged(state);
   if (resizer) resizer.hidden = !state.open || state.fullscreen;
   panel.classList.toggle('ap-fullscreen', state.open && state.fullscreen);
   $('ap-full-btn')?.classList.toggle('active', state.fullscreen);
@@ -174,6 +178,8 @@ function renderHistoryList() {
       ev.stopPropagation();
       const id = btn.getAttribute('data-ap-del');
       try {
+        const item = state.items.find((x) => x.id === id);
+        if (item?.lieAuCoffre && !window.confirm('Supprimer cet original et ses annotations ? La note restera dans le coffre, mais son lien vers cet aperçu ne fonctionnera plus.')) return;
         await api.deleteApercu(id);
         state.items = state.items.filter((x) => x.id !== id);
         if (state.activeId === id) {
@@ -292,12 +298,22 @@ function updateDocBar() {
   const doc = state.activeDoc;
   if (!bar) return;
   bar.hidden = !doc;
+  previewChanged(state);
   if (!doc) return;
   $('ap-doc-fmt').textContent = formatBadgeLabel(doc.format);
   $('ap-doc-fmt').className = `ap-fmt-pill ${doc.format}`;
   $('ap-doc-title').textContent = doc.titre;
   $('ap-doc-title').title = doc.resume || doc.sourcePath || doc.titre;
   $('ap-doc-sub').textContent = `${doc.auteur || 'IA'} · ${formatDateShort(doc.creeLe)}`;
+  if (state.ctx?.state?.obsidian?.linked?.length) {
+    const owner=state.getProjects().find(p=>p.id===doc.projectId);
+    $('ap-doc-sub').textContent+=' · '+(owner?.name||(doc.projectId?'Autre projet':'Sans projet'));
+  }
+  const pin = $('ap-pin-btn');
+  if (pin) {
+    pin.disabled = !!doc.lieAuCoffre;
+    pin.title = doc.lieAuCoffre ? 'Original conservé pour une note du coffre' : 'Épingler (protégé contre la purge)';
+  }
   $('ap-pin-btn')?.classList.toggle('active', Boolean(doc.epingle));
   $('ap-pin-btn')?.setAttribute('aria-pressed', doc.epingle ? 'true' : 'false');
   $('ap-search-btn').hidden = !['markdown', 'text', 'code'].includes(doc.format);
@@ -350,7 +366,18 @@ async function selectApercu(id, { closeHistory = false } = {}) {
   if (!id) { renderEmpty(); return; }
   if (closeHistory) state.historyOpen = false;
   closeSaveMenu();
+  if(state.activeId && state.activeId!==id){
+    const area=$('ap-note-input');
+    state.annotationDrafts ||= new Map();
+    if(area.value||state.noteQuote)state.annotationDrafts.set(state.activeId,{text:area.value,quote:state.noteQuote});
+    else state.annotationDrafts.delete(state.activeId);
+    const draft=state.annotationDrafts.get(id);
+    area.value=draft?.text||'';state.noteQuote=draft?.quote||'';
+    state.notesOpen=Boolean(draft);
+  }
   state.activeId = id;
+  state.activeDoc = null;
+  updateDocBar();
   const stage = $('ap-stage');
   if (stage) stage.innerHTML = '<div class="loading-state">Chargement de l’aperçu…</div>';
   try {
@@ -449,14 +476,17 @@ async function refreshList({ autoSelect = false } = {}) {
 
 function handleSseEvent(ev) {
   if (!ev || !ev.type) return;
+  if (ev.type==='memoire-notes') { notesEvent(ev); return; }
   if (ev.type === 'created' && ev.apercu) {
     syncItemInList(ev.apercu);
     updateBadge();
     renderHistoryList();
     const isFromOther = ev.apercu.auteur !== 'Toi';
-    if (state.autoOpen) {
+    const busy = readingNotes() || Boolean($('ap-note-input')?.value.trim()) ||
+      Boolean(document.querySelector('dialog[open]')) || (state.ctx?.state?.obsidian?.linked?.length && ev.apercu.projectId!==state.projectId);
+    if (state.autoOpen && !busy) {
       ouvrirApercuPanel({ id: ev.apercu.id });
-    } else if (state.open && !state.activeId) {
+    } else if (!busy && state.open && !state.activeId) {
       selectApercu(ev.apercu.id);
     } else if (isFromOther) {
       playTone('done', Boolean(state.ctx?.state?.settings?.soundEnabled));
@@ -547,6 +577,7 @@ function wireOnce() {
     state.historyOpen = !state.historyOpen;
     renderHistoryList();
   });
+  $('nc-filter')?.addEventListener('change',()=>renderHistoryList());
   $('ap-hist-search')?.addEventListener('input', () => renderHistoryList());
   $('ap-scope-proj')?.addEventListener('click', () => { state.scope = 'project'; renderHistoryList(); });
   $('ap-scope-all')?.addEventListener('click', () => { state.scope = 'all'; renderHistoryList(); });
@@ -605,7 +636,7 @@ function wireOnce() {
       dragDepth = 0;
       panel.classList.remove('ap-dragover');
       const file = e.dataTransfer?.files?.[0];
-      if (file) importLocalFile(file);
+      if (file) {revealReports();importLocalFile(file);}
     });
   }
 
@@ -777,9 +808,11 @@ export async function ouvrirApercuPanel({ id = '' } = {}) {
   state.open = true;
   syncPanelVisibility();
   if (id) {
+    revealReports();
     await selectApercu(id, { closeHistory: true });
     return;
   }
+  if (readingNotes()) return;
   await refreshList({ autoSelect: true });
   if (state.activeId && !state.activeDoc) await selectApercu(state.activeId);
   else if (!state.items.length) renderEmpty();

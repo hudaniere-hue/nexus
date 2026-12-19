@@ -2,7 +2,7 @@ NEXUS · Première utilisation sur Mac Apple Silicon
 
 1. Glisse NEXUS dans Applications. Éjecte le disque, puis ouvre NEXUS depuis Applications.
 2. La page s’ouvre dans ton navigateur. Le menu NEXUS reste disponible en haut de l’écran. Fermer l’onglet laisse le serveur en marche. Utilise « Quitter NEXUS » pour l’arrêter.
-3. Dans Projets, clique sur « Ajouter un dossier », puis « Choisir un dossier… ». Pour copier son chemin dans le Finder, sélectionne-le puis presse ⌥⌘C. Tu peux commencer avec une copie d’un coffre Obsidian, en lecture seule. La mémoire des projets fonctionne sans compte.
+3. Dans Projets, clique sur « Ajouter un dossier », puis « Choisir un dossier… ». Pour copier son chemin dans le Finder, sélectionne-le puis presse ⌥⌘C. Garde tes anciens coffres en lecture seule. Pour essayer les notes, crée un projet de démonstration autorisé en écriture et choisis Relier à Obsidian. Utilise un dossier vide distinct. Le guide est dans la vue Obsidian. La mémoire des projets fonctionne sans compte.
 4. Pour utiliser les IA, connecte les outils de ton choix sur ce Mac. Lance le diagnostic avant de confier des documents à un assistant. Ne colle aucun mot de passe dans le chat.
 5. Pour l’Atelier, choisis « Installer l’Atelier T3 » dans le menu. Le téléchargement est facultatif. Une fois terminé, ferme les tâches en cours puis quitte et rouvre NEXUS.
 6. Si le navigateur demande le microphone ou les notifications, accepte uniquement les fonctions que tu souhaites utiliser.

@@ -46,9 +46,60 @@ const flags = [
   'multi_agent',
   'memories',
 ];
-function connect(cwd, signal, notify) {
+// Seul le processus peut rester prêt entre deux phrases. Aucun fil, historique ou
+// résultat de contrôle ne passe au tour suivant. Un autre appel ferme la place.
+export function voiceProcess({ idleMs = 45000, maxTurns = 8 } = {}) {
+  let slot = null,
+    generation = 0,
+    owner = null;
+  function clear(callId, remote) {
+    if (callId && (!owner || owner.callId !== callId || owner.remote !== remote)) return;
+    generation++;
+    owner = null;
+    if (slot) {
+      clearTimeout(slot.timer);
+      slot.connection.end();
+      slot = null;
+    }
+  }
+  function take({ callId, remote, key }) {
+    if (!callId || !key) throw fail('Appel non identifié.');
+    let taken = null;
+    if (
+      slot &&
+      owner?.key === key &&
+      owner.callId === callId &&
+      owner.remote === remote &&
+      !slot.connection.closed
+    ) {
+      taken = slot;
+      clearTimeout(slot.timer);
+      slot = null;
+    } else clear();
+    const ticket = ++generation;
+    owner = { callId, remote, key };
+    return {
+      connection: taken?.connection,
+      keep(connection) {
+        const turns = (taken?.turns || 0) + 1;
+        if (generation !== ticket || connection.closed || turns >= maxTurns) return false;
+        slot = {
+          connection,
+          turns,
+          timer: setTimeout(() => {
+            if (generation === ticket) clear();
+          }, idleMs),
+        };
+        slot.timer.unref();
+        return true;
+      },
+    };
+  }
+  return { take, clear };
+}
+function connect(cwd, launch) {
   const [file, ...prefix] = codexCommand();
-  const child = spawn(
+  const child = launch(
     file,
     [
       ...prefix,
@@ -73,12 +124,15 @@ function connect(cwd, signal, notify) {
   let counter = 0,
     closed = false,
     finish,
-    failTurn;
+    failTurn,
+    signal,
+    threadId,
+    notify;
   const waiters = new Map();
   function end(error) {
     if (closed) return;
     closed = true;
-    signal.removeEventListener('abort', abort);
+    signal?.removeEventListener('abort', abort);
     reader.close();
     for (const w of waiters.values()) w.reject(error);
     waiters.clear();
@@ -98,7 +152,6 @@ function connect(cwd, signal, notify) {
     rmdir(cwd).catch(() => {});
   });
   child.stdin.on('error', disconnected);
-  signal.addEventListener('abort', abort, { once: true });
   reader.on('line', (line) => {
     if (closed) return;
     let msg;
@@ -118,6 +171,9 @@ function connect(cwd, signal, notify) {
       if (msg.error)
         w.reject(fail(`Codex a refusé ${w.method} (${Number(msg.error.code) || 'erreur'}).`, 503));
       else w.resolve(msg.result);
+    } else if (!threadId || msg.params?.threadId !== threadId) {
+      // Ignore les événements asynchrones d’un tour déjà fermé.
+      return;
     } else if (msg.method === 'turn/completed') {
       if (msg.params?.turn?.status === 'completed') finish?.();
       else failTurn?.(fail('Codex a interrompu sa réponse. Vérifie la connexion et les quotas.', 503));
@@ -133,6 +189,23 @@ function connect(cwd, signal, notify) {
   return {
     end,
     send,
+    cwd,
+    get closed() {
+      return closed;
+    },
+    attach(nextSignal, listener) {
+      nextSignal.throwIfAborted();
+      signal = nextSignal;
+      notify = listener;
+      signal.addEventListener('abort', abort, { once: true });
+    },
+    select(id) {
+      threadId = id;
+    },
+    detach() {
+      signal?.removeEventListener('abort', abort);
+      signal = notify = finish = failTurn = threadId = undefined;
+    },
     wait() {
       return new Promise((resolve, reject) => {
         finish = resolve;
@@ -140,7 +213,7 @@ function connect(cwd, signal, notify) {
       });
     },
     rpc(method, params) {
-      if (closed || signal.aborted) return Promise.reject(fail('Connexion Codex interrompue.', 503));
+      if (closed || signal?.aborted) return Promise.reject(fail('Connexion Codex interrompue.', 503));
       const id = ++counter;
       return new Promise((resolve, reject) => {
         waiters.set(id, { resolve, reject, method });
@@ -160,27 +233,38 @@ export async function codexChat({
   catalog = false,
   verifyOnly = false,
   measured,
+  voiceSession,
+  launch = spawn,
 }) {
   signal = AbortSignal.any([
     signal || new AbortController().signal,
     AbortSignal.timeout(catalog ? 18000 : 240000),
   ]);
   signal.throwIfAborted();
-  const cwd = await mkdtemp(path.join(tmpdir(), 'nexus-dot-'));
+  const lease =
+    !catalog && !verifyOnly && model === 'gpt-6-luna' && voiceSession
+      ? voiceSession.pool.take(voiceSession)
+      : null;
+  const cwd = lease?.connection?.cwd ?? (await mkdtemp(path.join(tmpdir(), 'nexus-dot-')));
+  let c,
+    kept = false;
   let text = '',
     final = '',
     tokens = null;
-  const c = connect(cwd, signal, (method, p) => {
-    if (method === 'item/agentMessage/delta') {
-      text += p.delta;
-      delta(p.delta);
-    }
-    if (method === 'item/completed' && p.item?.type === 'agentMessage') final = p.item.text;
-    if (method === 'thread/tokenUsage/updated') tokens = p.tokenUsage?.total?.totalTokens;
-  });
   try {
-    await c.rpc('initialize', { clientInfo: { name: 'nexus_dot', version: '1.0' } });
-    c.send({ method: 'initialized' });
+    c = lease?.connection ?? connect(cwd, launch);
+    c.attach(signal, (method, p) => {
+      if (method === 'item/agentMessage/delta') {
+        text += p.delta;
+        delta(p.delta);
+      }
+      if (method === 'item/completed' && p.item?.type === 'agentMessage') final = p.item.text;
+      if (method === 'thread/tokenUsage/updated') tokens = p.tokenUsage?.total?.totalTokens;
+    });
+    if (!lease?.connection) {
+      await c.rpc('initialize', { clientInfo: { name: 'nexus_dot', version: '1.0' } });
+      c.send({ method: 'initialized' });
+    }
     const account = await c.rpc('account/read', { refreshToken: false });
     if (account?.account?.type !== 'chatgpt')
       throw fail('Dot exige une connexion Codex par ChatGPT, sans clé API.', 403);
@@ -221,6 +305,7 @@ export async function codexChat({
       developerInstructions: messages[0].content,
     });
     if (
+      !thread?.id ||
       modelProvider !== 'openai' ||
       chosen !== model ||
       sandbox?.type !== 'readOnly' ||
@@ -228,6 +313,7 @@ export async function codexChat({
     ) {
       throw fail('Environnement Codex inattendu. Demande suspendue.', 403);
     }
+    c.select(thread.id);
     const input = messages
       .slice(1)
       .map((m) => (m.role === 'assistant' ? 'Assistant' : 'Utilisateur') + ' : ' + m.content)
@@ -242,9 +328,29 @@ export async function codexChat({
       }),
     ]);
     if (!(final || text).trim()) throw fail('Réponse vide de Codex.', 503);
+    c.select(null);
+    if (lease && !signal.aborted) {
+      // Si cette version de Codex ne sait pas détacher un fil, fermer le
+      // processus. Ne jamais rejouer une question pour regagner du temps.
+      let timer;
+      const reply = await Promise.race([
+        c.rpc('thread/unsubscribe', { threadId: thread.id }).catch(() => null),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), 300);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (!signal.aborted && ['unsubscribed', 'notLoaded', 'notSubscribed'].includes(reply?.status)) {
+        c.detach();
+        kept = lease.keep(c);
+      }
+    }
+    signal.throwIfAborted();
     return { text: (final || text).trim(), tokens };
   } finally {
-    c.end();
-    await rmdir(cwd).catch(() => {});
+    if (!kept) {
+      c?.end();
+      await rmdir(cwd).catch(() => {});
+    }
   }
 }

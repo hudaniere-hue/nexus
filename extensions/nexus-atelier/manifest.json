@@ -1,0 +1,9 @@
+{
+  "id": "nexus-atelier",
+  "name": "NEXUS · Atelier",
+  "version": "1.0.0",
+  "minAppVersion": "1.12.3",
+  "description": "Consulter la mémoire du projet relié et préparer un passage dans NEXUS sur ce PC.",
+  "author": "NEXUS",
+  "isDesktopOnly": true
+}

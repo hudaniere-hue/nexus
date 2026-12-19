@@ -1,3 +1,4 @@
+import { passage } from './notes/passage.mjs';
 /**
  * Atelier T3 intégré dans NEXUS :
  * - Garde T3 Code ouvert quand on navigue entre les onglets NEXUS.
@@ -218,7 +219,7 @@ function toggleDrawer(open) {
   const btn = $('t3-compose-btn');
   if (!drawer) return;
   const next = open === undefined ? drawer.hidden : Boolean(open);
-  if (next) toggleNotesDrawer(false);
+  if (next) { toggleNotesDrawer(false); $('nc-passage').hidden=true; }
   drawer.hidden = !next;
   btn?.classList.toggle('active', next);
   if (next) {
@@ -313,7 +314,7 @@ function toggleNotesDrawer(open) {
   const btn = $('t3-notes-btn');
   if (!drawer) return;
   const next = open === undefined ? drawer.hidden : Boolean(open);
-  if (next) toggleDrawer(false);
+  if (next) { toggleDrawer(false); $('nc-passage').hidden=true; }
   drawer.hidden = !next;
   btn?.classList.toggle('active', next);
   if (next) loadNotesDrawer();
@@ -375,6 +376,7 @@ async function suivreT3({ chemin, projetT3 }) {
   cadre.vivant = true;
   const avant = cadre.chemin;
   cadre.chemin = String(chemin || '');
+  cadre.projetT3 = projetT3 || '';
   if (cadre.chemin.startsWith('/pair')) {
     // T3 affiche un instant la page demandée avant de réclamer la connexion : on y reviendra après.
     if (!cadre.voulu && avant !== '/' && !avant.startsWith('/pair')) cadre.voulu = avant;
@@ -410,7 +412,8 @@ async function allerAuProjet(projectId) {
   const turn = ++affiche.demande;
   setProjetAffiche(projectId);
   try {
-    if (!await surveiller()) return;
+    if (!await surveiller()) throw Error('T3 indisponible. Le projet précédent reste sélectionné.');
+    if (turn !== affiche.demande) return;
     const r = await api.t3OuvrirProjet(projectId);
     if (turn !== affiche.demande) return;
     if (r.dernier?.page) allerDansT3(new URL(r.dernier.page).pathname);
@@ -613,6 +616,9 @@ function wireOnce() {
 
   $('t3-projet')?.addEventListener('change', () => allerAuProjet($('t3-projet').value));
 
+  $('nc-resume')?.addEventListener('click',()=>{
+    toggleNotesDrawer(false);toggleDrawer(false);$('nc-passage').hidden=!$('nc-passage').hidden;
+  });
   $('t3-compose-btn')?.addEventListener('click', () => toggleDrawer());
   $('t3-drawer-close')?.addEventListener('click', () => toggleDrawer(false));
   $('t3-drawer-cancel')?.addEventListener('click', () => toggleDrawer(false));
@@ -638,7 +644,9 @@ function wireOnce() {
     if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); direAppel(); }
     if (e.data?.type === 'nexus-dot-f8' && typeof e.data.appui === 'boolean') window.dispatchEvent(new CustomEvent('nexus-dot-f8', { detail:e.data.appui }));
     if (e.data?.type === 'nexus-t3-focus') lastCtx?.toggleFocusMode?.();
-    if (e.data?.type === 'nexus-t3-apercu') toggleApercuPanel();
+    if (e.data?.type === 'nexus-t3-apercu' && !document.querySelector('dialog[open]')) toggleApercuPanel();
+    if (e.data?.type === 'nexus-t3-escape' && !$('t3-apercu-panel').hidden &&
+      $('t3-apercu-panel').classList.contains('nc-integrated') && !document.querySelector('dialog[open],.nv-editor,#ap-notes-drawer:not([hidden])')) toggleApercuPanel();
   });
 
   document.querySelectorAll('[data-t3-provider]').forEach((btn) => {
@@ -745,7 +753,7 @@ export async function ouvrirDansT3({ projectId = '', threadUrl = '', compose = f
   initApercu({ ctx: lastCtx, getProjects: () => localProjects(lastState) });
 
   if (apercuId) {
-    if (projectId) setProjetAffiche(projectId);
+    if (projectId && currentProject()?.id !== projectId && !threadUrl) await allerAuProjet(projectId);
     await ouvrirApercuPanel({ id: apercuId });
     if (!threadUrl && !compose && !text) return;
   }
@@ -801,4 +809,9 @@ export function afficherPillsNav(home) {
       thPill.hidden = true;
     }
   }
+}
+
+export function preparerPassage(id,text) {
+  toggleNotesDrawer(false);toggleDrawer(false);
+  return passage(id,text,{ctx:lastCtx,cadre,currentProject,visit:allerAuProjet});
 }

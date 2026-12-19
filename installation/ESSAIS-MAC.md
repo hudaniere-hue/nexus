@@ -4,7 +4,7 @@ La branche `macos` part du tag public `v1.23.1`. Toutes les modifications et arc
 
 ## Contrôles sur machine éphémère
 
-Le workflow [NEXUS Mac](../.github/workflows/macos.yml) est limité aux envois sur la branche Mac. Il utilise un Mac Apple Silicon, en lecture seule sur le dépôt, sans secrets de publication.
+Le workflow [NEXUS Mac](../.github/workflows/macos.yml) accepte la branche Mac et la candidate isolée `validation/mac-1.24.0-alpha.1`. Il utilise un Mac Apple Silicon, en lecture seule sur le dépôt, sans secrets de publication.
 
 - Compiler le menu Swift, intégrer Node arm64 avec sa licence, contrôler la signature locale et créer le DMG avec les fichiers suivis autorisés.
 - Monter le DMG en lecture seule, lancer son serveur sans Node du système, vérifier le dossier de données externe, la page Projets sur Chrome et le formulaire et le raccourci ⌘K avec WebKit. Copier l’application, ouvrir son exécutable Swift sur un port distinct et vérifier le serveur enfant, le stockage et la signature après lancement.
@@ -20,6 +20,8 @@ Pour reproduire une compilation sur Mac, utiliser un clone propre avec Xcode, No
 - [ ] Noter la puce et la version de macOS. Vérifier la somme de contrôle du téléchargement et consigner le comportement de Gatekeeper sans désactiver les protections.
 - [ ] Placer NEXUS dans Applications. Vérifier le menu, la fermeture, la réouverture et l’option d’ouverture à la connexion.
 - [ ] Sur Safari puis Chrome, ouvrir un projet fictif en lecture seule. Tester les accents, les espaces, le Finder, ⌘K et l’aperçu d’une note Markdown.
+- [ ] Relier un projet d’essai autorisé à un nouveau dossier vide via Finder. Ouvrir le guide, créer deux notes liées et afficher la carte. Vérifier la coédition et les conflits avec Obsidian en mode restreint. Tester séparément le module facultatif et la déconnexion.
+- [ ] Vérifier F10, un rapport conservé en note et la protection du brouillon T3 sans envoi. Tester le refus sur un autre projet.
 - [ ] Tester le collage de deux images de démonstration et la réception des notifications avec autorisation. Ne pas envoyer de documents privés.
 - [ ] Avec un compte volontaire, tester une demande, un refus d’écriture, une autorisation, la reprise d’un fil et les quotas. Ne jamais joindre les identifiants aux retours.
 - [ ] Selon les options installées, tester la voix de Dot avec un micro, la transcription, Ollama puis une recette ComfyUI. Surveiller la pression mémoire.

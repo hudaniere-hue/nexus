@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/css/soft-ui.css">
   <link rel="stylesheet" href="/css/mise-a-jour.css">
   <link rel="stylesheet" href="/css/apercu.css">
+  <link rel="stylesheet" href="/css/obsidian.css">
   <link rel="stylesheet" href="/css/dot.css">
   <script>
     // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
@@ -84,6 +85,11 @@
         <button class="nav-item" data-view="projects" type="button" title="Projets">
           <span class="icon-slot" data-icon="folder"></span>
           <span>Projets</span>
+        </button>
+        <button class="nav-item" data-view="obsidian" id="nc-nav" type="button" title="Obsidian · Notes et mémoire du projet" hidden>
+          <span class="icon-slot" id="nc-mark"></span>
+          <span>Obsidian</span>
+          <span class="nav-pill" id="nc-badge" hidden></span>
         </button>
         <button class="nav-item" data-view="images" type="button" title="Studio — Images et vidéos locales">
           <span class="icon-slot" data-icon="camera"></span>
@@ -230,6 +236,7 @@
               <span class="t3-apercu-label">Aperçu</span>
               <span class="t3-apercu-badge" id="t3-apercu-badge" hidden>0</span>
             </button>
+            <button class="t3-bar-btn" id="nc-resume" type="button" hidden>Passage</button>
             <button class="t3-bar-btn primary" id="t3-compose-btn" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
               <span class="icon-slot" data-icon="plus"></span>
               <span>Nouveau fil avec contexte</span>
@@ -243,6 +250,7 @@
           </div>
         </header>
 
+        <section id="nc-passage" class="t3-drawer" aria-label="Vers T3" hidden></section>
         <form id="t3-drawer" class="t3-drawer" hidden>
           <div class="t3-drawer-head">
             <div class="t3-drawer-title">
@@ -330,6 +338,7 @@
             <input type="file" id="ap-file-input" hidden accept=".md,.markdown,.html,.htm,.svg,.png,.jpg,.jpeg,.webp,.gif,.txt,.json,.csv,.log,.js,.mjs,.ts,.py,.ps1,.css,.yml,.yaml">
             <header class="ap-head">
               <div class="ap-head-left">
+                <div id="nc-tabs" class="nv-segments" role="group" aria-label="Aperçus et notes" hidden></div>
                 <span class="ap-brand-title"><span class="icon-slot" data-icon="eye"></span> Aperçu</span>
                 <button type="button" class="ap-icon-btn" id="ap-history-btn" title="Liste des aperçus récents">
                   <span class="icon-slot" data-icon="list"></span>
@@ -348,12 +357,14 @@
               </div>
             </header>
 
+            <section id="nc-panel" class="nv-panel" aria-label="Notes du projet" hidden></section>
             <div id="ap-history" class="ap-history" hidden>
               <div class="ap-history-top">
                 <div class="segmented" role="group" aria-label="Filtre d’aperçus">
                   <button type="button" id="ap-scope-proj">Ce projet</button>
                   <button type="button" id="ap-scope-all" class="active">Tous</button>
                 </div>
+                <select id="nc-filter" aria-label="Afficher les aperçus" hidden><option value="all">Tous les documents</option><option value="unread">Non lus</option><option value="pinned">Épinglés</option><option value="none">Sans projet</option></select>
                 <input type="search" id="ap-hist-search" placeholder="Filtrer par titre ou auteur…">
               </div>
               <div id="ap-history-list" class="ap-history-list"></div>
@@ -375,6 +386,7 @@
                   <span class="icon-slot" data-icon="note"></span>
                   <span data-ap-notes-label>Annoter</span>
                 </button>
+                <button type="button" class="ap-icon-btn" id="nc-archive" hidden>Garder en note</button>
                 <div class="ap-save-wrap">
                   <button type="button" class="ap-icon-btn ap-only-icon" id="ap-save-btn" title="Enregistrer / Exporter">
                     <span class="icon-slot" data-icon="save"></span>

@@ -1,6 +1,6 @@
 # NEXUS pour Mac · Alpha
 
-NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette édition indépendante part de la version publique 1.23.1. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
+NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version publique 1.24.0. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
 
 ## Premier essai
 
@@ -12,6 +12,12 @@ Consulte le [guide Mac](INSTALLER.md) pour l’application ou les sources. La pa
 4. Si tu as déjà des comptes IA, connecte les outils de ton choix sur ce Mac. Les demandes classiques utilisent Claude Code ou Antigravity. Codex permet notamment d’utiliser GPT dans Dot. L’Atelier T3 intègre un terminal et ses propres demandes d’accord.
 
 **Raccourcis** · ⌘K ouvre la palette. ⌘Entrée envoie la demande dans les champs compatibles. F9 et F10 contrôlent les panneaux de l’Atelier. Selon le clavier, maintiens aussi la touche fn.
+
+## Notes Obsidian et Dot V5
+
+Pour essayer les notes, crée un projet de démonstration local autorisé en écriture et ouvre **Projets → Relier à Obsidian**. Choisis un nouveau dossier vide hors des projets. Un coffre déjà ajouté pour consultation peut rester en lecture seule. La liaison commence en mode Autonome. Dans **Mémoire**, choisis Assisté pour relire les propositions ou Manuel pour garder la rédaction en main. [Guide Obsidian](OBSIDIAN.md).
+
+Dans **Mon assistant**, essaie le bilan de projets ou la dictée facultative. Le mode CPU de Dot reste disponible avec son modèle installé et suffisamment de mémoire. La mesure de mémoire vidéo dédiée est indisponible sur Mac. [Limites et réglages de Dot](DOT.md).
 
 ## Ce qui reste sur le Mac
 

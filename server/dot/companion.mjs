@@ -77,9 +77,11 @@ export async function companion(dot, request, remote = false) {
       text,
       voice: request.voice === true,
       projectId: '',
+      companion: true,
       quick: intent?.action,
       remote,
     });
+    if (result.handled) return result;
     return { id: result.id, duplicate: !!result.duplicate };
   }
   const current = dot.active(remote),

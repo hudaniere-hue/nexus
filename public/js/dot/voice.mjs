@@ -1,3 +1,4 @@
+import { startLatency } from './latency.mjs';
 // Les périodes de silence et la pré-écoute restent dans le navigateur.
 // Le mot d'appel est vérifié sur le texte obtenu sur le PC NEXUS, avant tout envoi au cerveau.
 export function addressed(text, name) {
@@ -18,11 +19,26 @@ export function addressed(text, name) {
 }
 
 export function speechChunks(text) {
+  // Limiter le filtrage à la synthèse. Garder les chiffres ordinaires et les symboles métier.
   const spoken = text
+    .replace(
+      /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0E\uFE0F\u200D\u{E0020}-\u{E007F}]+/gu,
+      ' ',
+    )
     .replace(/```[^]*?```/g, ' (code à l’écran) ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/https?:\/\/\S+/g, 'lien à l’écran')
     .replace(/[*#_`>|]/g, ' ')
+    .replace(
+      /\b(?:GPT|GPU|CPU|VRAM|TTS|STT|SSD|USB|HTTP|HTTPS|T3|Qwen|NEXUS)\b/g,
+      (word) =>
+        ({ Qwen: 'Quène', NEXUS: 'Nexus', VRAM: 'vé rame', T3: 'té trois' })[word] ||
+        word.split('').join(' '),
+    )
+    .replace(
+      /\b([01]?\d|2[0-3]):([0-5]\d)(?![:\d])/g,
+      (_match, h, m) => Number(h) + ' heures' + (+m ? ' ' + Number(m) : ''),
+    )
     .replace(/\s+/g, ' ')
     .trim();
   const chunks = [];
@@ -39,12 +55,16 @@ export function speechChunks(text) {
 
 // La première phrase de prose peut être lue pendant que la suite arrive.
 // Attendre le texte complet pour le Markdown, les liens, le code et les titres.
-export function firstSentence(text) {
-  const first = text
-    .trimStart()
-    .slice(0, 200)
-    .match(/^([^\n]{20,185}?[.!?…])\s+(?=[\p{Lu}«“])/u)?.[1];
-  if (!first || /[\[\]*`#<>_]|https?:|(?:\bM|\bMme|\bDr|\bPr)\.$/iu.test(first)) return '';
+export function firstSentence(text, fast = false) {
+  const sample = text.trimStart().slice(0, 200);
+  const first =
+    sample.match(/^([^\n]{5,185}?[.!?…])\s+(?=[\p{Lu}«“])/u)?.[1] ||
+    (fast && text.trimStart().length <= 200 && sample.match(/^([^\n]{5,185}?[.!?…])\s*$/u)?.[1]);
+  if (
+    !first ||
+    /[\[\]*`#<>_]|https?:|(?:^|\s)(?:M|Mme|Dr|Pr|Mlle|etc|St|env|ex|p|réf|cf|[A-Z]|[0-9]+)\.$/iu.test(first)
+  )
+    return '';
   return first;
 }
 
@@ -62,22 +82,24 @@ export function detector(onStart, onEnd, onLevel, preview) {
     quiet = 0,
     loud = 0,
     speech = 0,
+    tailAge = 0,
     floor = 0.004;
   function reset() {
     probe = null;
     tried = false;
     ring = [];
     recording = false;
-    quiet = loud = speech = 0;
+    quiet = loud = speech = tailAge = 0;
   }
   function finish() {
     const good = recording && speech > 6;
     const saved = ring,
       ready = probe;
+    const pause = quiet * 20;
     reset();
-    if (good) onEnd(saved, ready);
+    if (good) onEnd(saved, ready, pause);
   }
-  function frame(pcm, mode, holding, playing, fast = false) {
+  function frame(pcm, mode, holding, playing, fast = false, longPause = false) {
     let energy = 0;
     for (const v of pcm) energy += v * v;
     const rms = Math.sqrt(energy / pcm.length) / 32768;
@@ -94,17 +116,26 @@ export function detector(onStart, onEnd, onLevel, preview) {
       onStart();
     }
     if (!recording) return;
-    if (high || mode === 'push') {
+    // Garder les syllabes faibles après un vrai départ. Elles ne peuvent ni ouvrir
+    // le micro, ni interrompre la synthèse, ni entretenir seules un bruit constant.
+    const strong = high || mode === 'push';
+    const pauseFrames = longPause ? 45 : fast ? 28 : 34;
+    const tail = !playing && rms > Math.max(0.008, floor * 1.7);
+    // Fenêtre de 240 ms dès la première syllabe faible. Du bruit intermittent
+    // ne doit pas reculer sans cesse le moment où la phrase est terminée.
+    if (strong) tailAge = 0;
+    else if (tail || tailAge) tailAge++;
+    if (strong || (tail && tailAge <= 12)) {
       // Une reprise de parole invalide la copie anticipée, même si Whisper a déjà répondu.
       probe = null;
       quiet = 0;
-      speech++;
+      if (strong) speech++;
     } else quiet++;
     if (fast && preview && !tried && speech > 6 && quiet === 10 && mode !== 'push') {
       tried = true;
       probe = preview(ring.slice());
     }
-    if (quiet >= (fast ? 28 : 34) || ring.length >= 1500) finish();
+    if (quiet >= pauseFrames || ring.length >= 1500) finish();
   }
   return {
     frame,
@@ -116,12 +147,25 @@ export function detector(onStart, onEnd, onLevel, preview) {
   };
 }
 
-const defaults = { mode: 'free', voice: 'siwis', volume: 0.85, rate: 1, mic: '', output: '', fast: true };
+const defaults = {
+  mode: 'free',
+  voice: 'tom',
+  volume: 0.85,
+  rate: 1,
+  mic: '',
+  output: '',
+  fast: true,
+  dictation: 'precise',
+  longPause: false,
+};
 export function voiceCall({ post, name, changed, level, send, interrupt, error }) {
   let prefs = { ...defaults };
   try {
     Object.assign(prefs, JSON.parse(localStorage.getItem('nexus.dot.audio') || '{}'));
   } catch {}
+  // Choix du moteur indépendant de l’anticipation, du débit et de l’effort du modèle de conversation.
+  const light = () => prefs.dictation === 'light';
+  let heard = '';
   let live = false,
     muted = false,
     holding = false,
@@ -134,22 +178,27 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
     phase = '',
     begin = 0,
     opening = false;
-  let revision = 0,
+  let callId = '',
+    revision = 0,
     audioEpoch = 0,
     speechEpoch = 0,
     awaiting = '',
     ready = false,
+    timing = null,
     lead = null;
   const aborters = new Set();
   const state = () => ({
     live,
+    callId,
     muted,
     holding,
     phase,
     begin,
     opening,
     speaking: !!playing,
+    heard,
     canAnnounce:
+      prefs.mode !== 'test' &&
       live &&
       ready &&
       !muted &&
@@ -175,11 +224,13 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
           ? 'Préparation de la voix…'
           : awaiting
             ? 'Réflexion…'
-            : prefs.mode === 'push'
-              ? 'Maintiens pour parler'
-              : prefs.mode === 'wake'
-                ? 'Dis « ' + name() + ' » puis ta demande'
-                : 'Je t’écoute',
+            : prefs.mode === 'test'
+              ? 'Essai sans envoi'
+              : prefs.mode === 'push'
+                ? 'Maintiens pour parler'
+                : prefs.mode === 'wake'
+                  ? 'Dis « ' + name() + ' » puis ta demande'
+                  : 'Je t’écoute',
     );
   async function audio(params) {
     const c = new AbortController();
@@ -200,7 +251,7 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       playing = null;
     }
   }
-  async function speak(text, appendEpoch) {
+  async function speak(text, appendEpoch, sample) {
     if (!live || !ctx) return;
     if (appendEpoch === undefined) stopSpeech();
     else if (appendEpoch !== speechEpoch) return false;
@@ -215,6 +266,7 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       const chunks = speechChunks(text);
       if (!chunks.length) return;
       update('Préparation de la réponse…');
+      sample?.prepared();
       let next = prepare(chunks.shift());
       while (next && live && speechEpoch === epoch) {
         const buffer = await next;
@@ -228,6 +280,7 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
         await new Promise((resolve) => {
           node.onended = resolve;
           node.start();
+          sample?.playing();
         });
         if (playing === node) playing = null;
       }
@@ -239,6 +292,7 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
     }
   }
   function cut(cancelInput = false) {
+    timing = null;
     if (cancelInput) {
       audioEpoch++;
       vad.reset();
@@ -258,7 +312,8 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       if (prefs.mode !== 'wake') cut();
       update('Parle maintenant');
     },
-    async (frames, probe) => {
+    async (frames, probe, pause) => {
+      const sample = startLatency(pause);
       const seq = ++audioEpoch;
       update('Transcription sur le PC…');
       try {
@@ -266,8 +321,23 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
         if (!live || muted || seq !== audioEpoch) return;
         const result = early?.text?.trim()
           ? early
-          : await audio({ op: 'listen', pcm: encode(frames), fast: prefs.fast && !probe });
+          : await audio({ op: 'listen', pcm: encode(frames), fast: light() && !probe });
         if (!live || muted || seq !== audioEpoch) return;
+        // En essai, aucun accès au parseur de commandes ni au modèle de conversation.
+        if (prefs.mode === 'test') {
+          const label = result.checked
+            ? 'Base puis Small'
+            : result.engine === 'base'
+              ? 'Base'
+              : result.engine === 'small'
+                ? 'Small'
+                : 'Dictée';
+          heard = result.text.trim()
+            ? label + ' · ' + result.text.trim()
+            : 'Aucune parole reconnue. Réessaie.';
+          idle();
+          return;
+        }
         const text = prefs.mode === 'wake' ? addressed(result.text, name()) : result.text.trim();
         if (!text) {
           idle();
@@ -276,12 +346,16 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
         if (prefs.mode === 'wake') cut();
         const id = (awaiting = crypto.randomUUID());
         update('Réflexion…');
+        timing = sample;
+        sample.asked();
         const answer = await send(text, id);
         if (answer?.handled) {
           if (awaiting === id) awaiting = '';
           if (live && seq === audioEpoch) {
-            if (answer.feedback) speak(answer.feedback);
-            else idle();
+            if (answer.feedback) {
+              sample.first();
+              speak(answer.feedback, undefined, sample);
+            } else idle();
           }
         } else if (!live || seq !== audioEpoch) interrupt(id);
       } catch (e) {
@@ -293,17 +367,19 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       }
     },
     level,
-    (frames) => audio({ op: 'listen', pcm: encode(frames), fast: true }).catch(() => null),
+    (frames) => audio({ op: 'listen', pcm: encode(frames), fast: light() }).catch(() => null),
   );
   function progress(turn) {
     if (!live || !awaiting || awaiting !== turn.id || !turn.voice || turn.status !== 'running') return;
     const body = turn.reply.trimStart();
+    const sample = timing;
+    if (body) sample?.first(turn.provider);
     if (lead && !body.startsWith(lead.text)) return;
     const max = prefs.fast ? 5 : 1;
     while (!lead || lead.count < max) {
       const start = lead?.text.length || 0;
       const tail = body.slice(start);
-      const next = firstSentence(tail);
+      const next = firstSentence(tail, prefs.fast);
       if (!next) return;
       if (!lead) {
         stopSpeech();
@@ -312,7 +388,7 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       const piece = lead;
       piece.text = body.slice(0, start + tail.length - tail.trimStart().length + next.length);
       piece.count++;
-      piece.played = piece.played.then((ok) => ok && speak(next, piece.epoch));
+      piece.played = piece.played.then((ok) => ok && speak(next, piece.epoch, sample));
     }
   }
   async function received(turn) {
@@ -326,19 +402,25 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       idle();
       return;
     }
+    const sample = timing;
+    sample?.first(turn.provider);
     let reply = turn.reply.trimStart();
     if (prefix?.id === turn.id) {
       const read = await prefix.played;
       if (!live || prefix.epoch !== speechEpoch || awaiting) return;
       if (read && reply.startsWith(prefix.text)) reply = reply.slice(prefix.text.length).trim();
     }
-    if (reply) await speak(reply);
+    if (reply) await speak(reply, undefined, sample);
     else idle();
   }
   function hangup() {
     revision++;
     audioEpoch++;
+    timing = null;
     const pending = awaiting;
+    if (callId) post('voice', { op: 'release', callId }).catch(() => {});
+    callId = '';
+    heard = '';
     live = false;
     opening = false;
     holding = false;
@@ -400,15 +482,16 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
       worklet = new AudioWorkletNode(context, 'nexus-dot-microphone');
       worklet.port.onmessage = (e) => {
         if (live && !muted && revision === token)
-          vad.frame(e.data, prefs.mode, holding, !!playing, prefs.fast);
+          vad.frame(e.data, prefs.mode, holding, !!playing, prefs.fast, prefs.longPause);
       };
       source.connect(worklet);
       worklet.connect(context.destination);
+      callId = crypto.randomUUID();
       live = true;
       opening = false;
       begin = Date.now();
       idle();
-      await audio({ op: 'warm', voice: prefs.voice, fast: prefs.fast });
+      await audio({ op: 'warm', voice: prefs.voice, fast: light() });
       if (revision === token) {
         ready = true;
         if (!awaiting && !playing) idle();
@@ -445,7 +528,9 @@ export function voiceCall({ post, name, changed, level, send, interrupt, error }
     changed(state());
   }
   function configure(patch) {
-    if (patch.mode) {
+    if (patch.mode || patch.dictation || patch.longPause !== undefined) {
+      if (live && patch.mode === 'test' && prefs.mode !== 'test') cut(true);
+      heard = '';
       vad.reset();
       audioEpoch++;
       holding = false;

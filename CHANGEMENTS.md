@@ -1,5 +1,13 @@
 # Changements
 
+## 1.24.0-mac.alpha.1 · Obsidian et Dot V5 sur Mac
+
+- Notes Markdown, liens, carte, recherche ⌘K et guide interactif. La première liaison utilise un dossier vide distinct. Aucun import automatique. Le module Obsidian reste facultatif.
+- Dans T3, F10 ou fn + F10 réunit Aperçus, Notes et Carte. Garde un rapport annoté ou prépare une sélection dans un brouillon du même projet. L’envoi reste manuel.
+- Mémoire par projet en mode Autonome, Assisté ou Manuel. Les outils de notes n’accèdent à tes notes personnelles qu’après partage d’une version.
+- Dot V5 ajoute le bilan détaillé, les profils et la dictée. Les anciens accords permanents Astra et expert sont désactivés et conservés à part. Astra demande une confirmation par question. Sur Apple Silicon, la sonde GPU indisponible ne bloque plus à elle seule le modèle CPU.
+- Sauvegarde tes données et ton coffre avant la mise à jour. Garde la même méthode d’installation et conserve T3. Voir [le guide Mac](INSTALLER.md).
+
 ## 1.23.1-mac.alpha.1 · Canal Mac
 
 - Application autonome Apple Silicon, lanceur Terminal, Finder et presse-papiers.

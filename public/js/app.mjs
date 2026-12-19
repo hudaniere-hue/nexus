@@ -21,11 +21,13 @@ import { gaugeHtml, QUOTA_LOW_PCT, t3QuotasHtml } from './dial.mjs';
 import { playTone } from './sound.mjs';
 import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs';
 
-import { afficherPillsNav, montrerT3, ouvrirDansT3 } from './views/t3.mjs';
+import { notesConfiguration, attachNotes, manageNotes, noteCreated, renderNotes, notesPalette, refreshNotesPalette } from './views/notes/atelier.mjs';
+import { afficherPillsNav, montrerT3, ouvrirDansT3, preparerPassage } from './views/t3.mjs';
 import { initApercu, toggleApercuPanel } from './views/t3-apercu.mjs';
 import { initDot, showDotView } from './dot/ui.mjs';
 
 const VIEW_META = {
+  obsidian: { title: 'Obsidian', subtitle: 'Notes, liens et mémoire des projets' },
   dot: { title: 'Mon assistant', subtitle: 'Conversation, mémoire et missions' },
   dashboard: { title: 'Accueil', subtitle: 'Ce qui t’attend, tes fils T3 et l’état de chaque projet' },
   t3: { title: 'Atelier (T3)', subtitle: 'Ton poste de travail quotidien dans T3 Code, relié à NEXUS' },
@@ -42,7 +44,7 @@ const VIEW_META = {
 };
 
 /** Adresse de chaque écran (après le #) : recharger la page ou revenir en arrière garde l'écran. */
-const ROUTES = { dashboard: 'cockpit', dot: 'dot', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
+const ROUTES = { obsidian: 'connaissances', dashboard: 'cockpit', dot: 'dot', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
 
 const appState = {
   data: null,
@@ -445,6 +447,12 @@ async function openSnapshotRestoreModal(project, snapId) {
 function currentHash() {
   const ui = appState.ui;
   const view = appState.activeView;
+  if (view === 'obsidian' || view === 'projects') {
+    const id = ui.selectedProjectId;
+    const file = view === 'obsidian' && id && ui.noteRoute;
+    return `#/${ROUTES[view]}${id ? '/'+encodeURIComponent(id) : ''}${file ? '/'+encodeURIComponent(file) : ''}`;
+  }
+  if (view === 't3' && ui.reportId && ui.reportProject) return `#/discussion/${encodeURIComponent(ui.reportProject)}/${encodeURIComponent(ui.reportId)}`;
   const sub = view === 'threads' ? (ui.threadId === 'new' ? 'nouveau' : ui.threadId || '')
     : view === 'library' ? (ui.selectedHistoryRunId || '')
       : view === 'demande' ? (ui.demande?.projectId || '')
@@ -471,6 +479,18 @@ function applyHash() {
     sub = m[2] ? decodeURIComponent(m[2]) : '';
   } catch {
     sub = '';
+  }
+  const ui=appState.ui;
+  if (['t3','obsidian','projects'].includes(view)) {
+    const [id,part]=String(m[2]||'').split('/');
+    if(id&&!/^[\w-]{1,80}$/.test(id))return false;
+    ui.noteRoute='';ui.reportId='';ui.reportProject='';
+    if(view==='obsidian'||view==='projects'){
+      if(id)ui.selectedProjectId=id;
+      if(part&&view==='obsidian')try{ui.noteRoute=decodeURIComponent(part);}catch{return false;}
+    }else if(id&&part&&/^ap-[\w-]+$/.test(part)){
+      ui.reportProject=id;ui.reportId=part;ui.openReport=true;
+    }
   }
   appState.activeView = view;
   if (view === 'threads') appState.ui.threadId = sub === 'nouveau' ? 'new' : sub;
@@ -579,6 +599,9 @@ function buildContext() {
     get codexQuota() { return appState.codexQuota; },
     get health() { return appState.health; },
     activeView: () => appState.activeView,
+    manageNotes,
+    onNoteCreated: noteCreated,
+    prepareT3: preparerPassage,
     notify,
     refreshState,
     navigate,
@@ -623,6 +646,9 @@ function buildContext() {
       navigate('threads');
     },
     openT3: (opts = {}) => {
+      appState.ui.reportId=opts.apercuId||'';
+      appState.ui.reportProject=opts.projectId||'';
+      appState.ui.openReport=false;
       navigate('t3');
       ouvrirDansT3(opts, appState.data, buildContext());
     },
@@ -667,6 +693,12 @@ function renderCurrentView() {
   container.style.display = inT3 || inDot ? 'none' : '';
   montrerT3(inT3, appState.data, ctx);
   showDotView(inDot);
+  renderNotes(container,ctx);
+  if(inT3 && appState.ui.openReport && appState.ui.reportId){
+    const {reportProject:projectId,reportId:apercuId}=appState.ui;
+    appState.ui.openReport=false;
+    ouvrirDansT3({projectId,apercuId},appState.data,ctx).catch(e=>notify(e.message,'err'));
+  }
   if (inT3 || inDot) return;
   if (appState.activeView === 'dashboard') renderDashboard(container, ctx);
   else if (appState.activeView === 'demande') renderDemande(container, ctx);
@@ -682,13 +714,20 @@ function renderCurrentView() {
 }
 
 function navigate(viewName) {
+  // Un lien profond ne doit pas choisir une note homonyme dans le projet suivant.
+  if (viewName !== 'obsidian' || !appState.ui.vaultSelection) appState.ui.noteRoute = '';
+  if (viewName !== 'obsidian') appState.ui.vaultSelection = null;
   appState.activeView = VIEW_META[viewName] ? viewName : 'dashboard';
   document.getElementById('sidebar').classList.remove('open');
   renderCurrentView();
 }
 
 async function refreshState({ silent = false, force = false } = {}) {
-  appState.data = await api.getState(force);
+  const [data,config]=await Promise.all([api.getState(force),notesConfiguration()]);
+  appState.data=data;
+  appState.data.obsidian=config;
+  document.getElementById('nc-nav').hidden=!config;
+  attachNotes(buildContext());
   if (appState.data.modelesLocaux) setLocalModels(appState.data.modelesLocaux);
   updateSidebarHealth();
   // Une demande vient peut-être de finir : la jauge de quota est relue (le serveur la garde 90 s).
@@ -724,7 +763,7 @@ function setupPalette() {
           toggleApercuPanel();
         },
       },
-      ...Object.entries(VIEW_META).map(([key, val]) => ({
+      ...Object.entries(VIEW_META).filter(([id])=>id!=='obsidian'||!!appState.data?.obsidian).map(([key, val]) => ({
         label: `Page : ${val.title}`,
         badge: 'Navigation',
         action: () => navigate(key),
@@ -758,6 +797,7 @@ function setupPalette() {
         });
       }
     }
+    items.push(...notesPalette());
     return items;
   };
 
@@ -784,16 +824,30 @@ function setupPalette() {
     input.value = '';
     renderList();
     input.focus();
+    refreshNotesPalette().then(()=>{if(!modal.classList.contains('hidden')) renderList();}).catch(()=>{});
+
   };
 
   document.getElementById('open-palette-btn').addEventListener('click', open);
   input.addEventListener('input', renderList);
+  input.addEventListener('keydown', e=>{
+    if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+    const entries=[...list.querySelectorAll('.palette-item')];
+    if(!entries.length)return;
+    e.preventDefault();
+    const current=entries.findIndex(btn=>btn.classList.contains('active'));
+    if(e.key==='Enter'){entries[Math.max(0,current)]?.click();return;}
+    const next=(current+(e.key==='ArrowDown'?1:-1)+entries.length)%entries.length;
+    entries.forEach((btn,i)=>btn.classList.toggle('active',i===next));
+    entries[next].scrollIntoView({block:'nearest'});
+  });
   modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
   document.getElementById('generic-modal').addEventListener('click', (e) => {
     if (e.target.id === 'generic-modal') e.target.classList.add('hidden');
   });
 
   window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (modal.classList.contains('hidden')) open();
@@ -804,7 +858,7 @@ function setupPalette() {
       toggleFocusMode();
     } else if (e.key === 'F10' && appState.activeView === 't3') {
       e.preventDefault();
-      toggleApercuPanel();
+      if (!e.repeat) toggleApercuPanel();
     } else if (e.key === 'Escape') {
       modal.classList.add('hidden');
       document.getElementById('generic-modal').classList.add('hidden');
@@ -879,7 +933,7 @@ async function boot() {
   });
 
   startPermissionDock();
-  initDot({ navigate, notify });
+  initDot({ navigate, notify, openT3: (opts) => buildContext().openT3(opts), openThread: (id) => buildContext().openThread(id) });
   initApercu({
     ctx: buildContext(),
     getProjects: () => (appState.data?.projects || []).filter((p) => !p.nodeId || p.nodeId === 'local'),

@@ -21,6 +21,14 @@ root="$app/Contents/Resources/nexus"
 codesign --verify --deep --strict --verbose=2 "$app"
 test -f "$app/Contents/Resources/Node-LICENSE.txt"
 test -f "$root/LICENSE"
+test -s "$root/OBSIDIAN.md"
+test -s "$root/public/guide-obsidian.html"
+for file in main.js styles.css manifest.json; do
+  cmp "$root/extensions/nexus-atelier/$file" "$mount/Obsidian facultatif/extensions/nexus-atelier/$file"
+done
+short="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+version="$("$node" -p 'require(process.argv[1]).version' "$root/package.json")"
+[[ "$version" = "$short"-mac.* ]]
 test -f "$root/outils/dot-cpu-mac.cmake"
 test -x "$app/Contents/MacOS/NEXUS"
 test ! -e "$root/data"
@@ -45,4 +53,5 @@ test -f "$NEXUS_DATA_DIR/projects.json"
 echo "Démarrage et stockage externe vérifiés depuis le DMG."
 cd ..
 bash installation/mac/essai-web.sh
+PATH=/usr/bin:/bin:/usr/sbin:/sbin "$node" installation/mac/essai-notes.mjs "$root"
 bash installation/mac/essai-application.sh "$app"

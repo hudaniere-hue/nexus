@@ -485,7 +485,7 @@ describe('D4 / A7 : statuts justes', () => {
 describe('D1 : santé légère', () => {
   it('/api/health : pas de détection d’outils, date du gardien quand il a donné signe de vie', async () => {
     let h = await apiJson('/api/health');
-    assert.deepEqual(Object.keys(h.body).sort(), ['app', 'guardianSeenAt', 'ok', 'pid', 't3', 'uptime', 'version']);
+    assert.deepEqual(Object.keys(h.body).sort(), ['app', 'guardianSeenAt', 'notes', 'ok', 'pid', 't3', 'uptime', 'version']);
     assert.equal(h.body.guardianSeenAt, null);
     await fs.mkdir(file('logs'), { recursive: true });
     await fs.writeFile(file('logs/gardien.vivant'), 'x', 'utf8');

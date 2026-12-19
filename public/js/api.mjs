@@ -25,6 +25,10 @@ async function requestJson(url, options = {}) {
 }
 
 export const api = {
+  workshop: (route,body,signal) => requestJson('/api/notes/'+route, body
+    ? {method:'POST',body:JSON.stringify(body)} : {signal}),
+  obsidianNotes: (id, params = {}) => requestJson('/api/projects/' + encodeURIComponent(id) + '/obsidian?' + new URLSearchParams(params)),
+  obsidianWrite: (id, payload) => requestJson('/api/projects/' + encodeURIComponent(id) + '/obsidian', { method: 'POST', body: JSON.stringify(payload) }),
   getState: (force = false) => requestJson(force ? '/api/state?force=1' : '/api/state'),
   getQuota: (force = false) => requestJson(force ? '/api/quota?force=1' : '/api/quota'),
   getHealth: () => requestJson('/api/health'),

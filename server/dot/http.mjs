@@ -90,6 +90,17 @@ export function dotHost(helpers, options = {}) {
             url.searchParams.get('known') || '',
           ),
         );
+      if (action === 'board-source' && !remote)
+        return reply(await dot.board.locate(projectId, url.searchParams.get('key') || ''));
+      if (action === 'board') {
+        const result = await dot.board.report(
+          { projectId, remote },
+          { kind: url.searchParams.has('waiting') ? 'waiting' : 'all' },
+          { preview: true },
+        );
+        dot.access(remote, projectId);
+        return reply(result);
+      }
       if (action === 'stream') return listen(req, res, dot, remote, projectId);
       if (action === 'resources')
         return reply(await dot.resourcesView(projectId, remote, url.searchParams.has('refresh')));
@@ -139,7 +150,7 @@ export function dotHost(helpers, options = {}) {
       dot.access(remote, projectId);
       return reply(result);
     }
-    if (remote && !['message', 'voice', 'stop', 'push'].includes(action))
+    if (remote && !['astra', 'message', 'voice', 'stop', 'push'].includes(action))
       throw fail('Cette commande se règle sur le PC NEXUS.', 403);
     if (action === 'settings') return reply(await dot.configure(b.patch, b.rev));
     if (action === 'push') return reply(dot.alerts.register(b, remote));
@@ -154,13 +165,28 @@ export function dotHost(helpers, options = {}) {
     if (action === 'voice') {
       const s = dot.store.state.settings;
       if (!s.enabled || s.paused) throw fail('Dot est en pause.', 409);
-      const response = await dot.voice.request(b);
+      if (b.op === 'release') return reply(dot.endCall(b.callId, remote));
+      const response = await dot.voice.request({ ...b, dictionary: !remote ? s.dictionary : '' });
       dot.access(remote, projectId);
       const current = dot.store.state.settings;
       if (!current.enabled || current.paused) throw fail('Dot est en pause.', 409);
       return reply(response);
     }
-    if (action === 'message') {
+    if (action === 'astra' || action === 'message') {
+      if (action === 'astra' || b.astra || b.authorization) {
+        // Les clients de commande et les intégrations ne valident pas des décisions dans Dot.
+        const host = req.headers.host.toLowerCase().replace(/:443$/, '');
+        const origin = (remote ? 'https://' : 'http://') + host;
+        if (
+          req.headers.origin !== origin ||
+          req.headers['sec-fetch-site'] !== 'same-origin' ||
+          req.headers['x-dot-consent'] !== 'interactive' ||
+          action !== 'astra' ||
+          b.astra !== 'ask' ||
+          typeof b.client !== 'string'
+        )
+          throw fail('Accord Astra réservé à l’interface de Dot.', 403);
+      }
       return reply(
         await dot.start({
           id: b.id,
@@ -168,12 +194,18 @@ export function dotHost(helpers, options = {}) {
           mode: b.mode,
           effort: b.effort,
           voice: b.voice,
+          client: b.client,
+          callId: b.callId,
+          astra: b.astra,
+          authorization: b.authorization,
+          fastVoice: b.voice === true && b.fastVoice === true,
           remote,
           private: b.private,
           projectId: b.projectId,
           threadId: b.threadId,
           referenceId: b.referenceId,
           quick: b.quick,
+          boardOnly: b.boardOnly === true,
         }),
       );
     }

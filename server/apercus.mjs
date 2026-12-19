@@ -204,6 +204,7 @@ function sanitizeMeta(item) {
     majLe: item.majLe || item.creeLe,
     lu: Boolean(item.lu),
     epingle: Boolean(item.epingle),
+    ...(item.lieAuCoffre ? {lieAuCoffre:true} : {}),
     gardes: Array.isArray(item.gardes) ? item.gardes : [],
     notes: Array.isArray(item.notes) ? item.notes : [],
   };
@@ -396,7 +397,7 @@ export async function createApercu({
     let unpinnedSeen = 0;
     const kept = [];
     for (const entry of all) {
-      const protectedItem = Boolean(entry.epingle) || (Array.isArray(entry.gardes) && entry.gardes.length > 0);
+      const protectedItem = entry.lieAuCoffre === true || Boolean(entry.epingle) || (Array.isArray(entry.gardes) && entry.gardes.length > 0);
       if (protectedItem) {
         kept.push(entry);
       } else if (unpinnedSeen < MAX_UNPINNED_APERCUS) {
@@ -421,20 +422,28 @@ export async function createApercu({
 /**
  * Modifie les métadonnées d'un aperçu (titre, épinglage, lu, projet).
  */
-export async function updateApercu(id, patch = {}) {
+export async function updateApercu(id, patch = {}, expected = null) {
   const safeId = assertSafeApercuId(id);
   const updated = await serialized(async () => {
     const all = await readIndex();
     const item = all.find((x) => x.id === safeId);
     if (!item) throw bad('Aperçu introuvable.', 404);
+    if (expected && ((item.majLe || item.creeLe) !== expected.version || (item.projectId || '') !== expected.projectId)) {
+      throw bad('Le document a changé. Vérifie le projet et les annotations.', 409);
+    }
     if (patch.titre !== undefined) {
       const t = String(patch.titre).replace(/\s+/g, ' ').trim().slice(0, 140);
       if (!t) throw bad('Le titre ne peut pas être vide.');
       item.titre = t;
     }
+    if (patch.lieAuCoffre === true) item.lieAuCoffre = true;
+    if (item.lieAuCoffre && patch.epingle !== undefined && !patch.epingle) {
+      throw bad('Cet original est conservé avec une note. Il doit rester épinglé.', 409);
+    }
     if (patch.epingle !== undefined) item.epingle = Boolean(patch.epingle);
     if (patch.lu !== undefined) item.lu = Boolean(patch.lu);
     if (patch.projectId !== undefined) {
+      if (item.lieAuCoffre && item.projectId !== patch.projectId) throw bad('Cet aperçu est lié à une note de ce projet.', 409);
       item.projectId = patch.projectId ? assertSafeId(String(patch.projectId)) : '';
     }
     item.majLe = new Date().toISOString();

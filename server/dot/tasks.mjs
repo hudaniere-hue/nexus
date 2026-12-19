@@ -13,6 +13,7 @@ import { listFonds } from '../fonds.mjs';
 import { fail } from './codex.mjs';
 import { validate, line, CLOCK, scope } from './policy.mjs';
 import { activity, forProject } from './context.mjs';
+import { activityRows } from './board.mjs';
 import { journalDate } from './briefing.mjs';
 import { allowance, PRIORITIES } from './budget.mjs';
 
@@ -28,6 +29,8 @@ const WHEN = [
   'gemini',
   'after',
   'finish',
+  'return',
+  'studio',
   'waiting',
   'idle',
 ];
@@ -56,7 +59,7 @@ export async function projectActions(project) {
     }));
 }
 
-export async function makeTask(raw, state, now = new Date()) {
+export async function makeTask(raw, state, now = new Date(), resources = {}) {
   const { settings: s, tasks } = state;
   const projectId = raw.projectId || '';
   const project = await forProject(projectId);
@@ -132,14 +135,46 @@ export async function makeTask(raw, state, now = new Date()) {
       data.useResult = true;
     }
   }
+  if (['return', 'studio'].includes(when) || (when === 'finish' && raw.watchAgent)) {
+    validate(
+      ['reminder', 'brief'].includes(kind),
+      'Choisis un rappel ou un bilan sans IA pour cette alerte.',
+    );
+    if (when === 'return') {
+      data.returnToken = state.returnToken || '';
+      data.private = true;
+    }
+    if (when === 'studio') {
+      const gpu = await resources.gpu?.(s, { force: true });
+      validate(gpu?.batch, 'Aucun calcul d’image ou entraînement détecté à surveiller.');
+    }
+  }
   if (when === 'finish') {
-    const a = await activity(projectId);
-    data.waitIds = [
-      ...a.fils.filter((f) => f.enCours).map((f) => f.id),
-      ...a.other.filter((f) => f.status === 'running').map((f) => f.id),
-    ];
-    data.waitRuns = a.running.map((r) => r.id);
-    validate(data.waitIds.length || data.waitRuns.length, 'Aucun fil en cours à surveiller.');
+    const a = await (resources.activity || activity)(projectId, { force: true });
+    const who = raw.watchAgent || '';
+    validate(['', 'Claude', 'Codex', 'Gemini', 'Qwen', 'Astra', 'Luna'].includes(who), 'Agent inconnu.');
+    data.watchAgent = who;
+    const matches = (r) => !who || who === r.agent || who.toLowerCase() === r.family;
+    const permitted = (p) => (projectId ? projectId === p : !!p && !scope(s, p, now).confidential);
+    const watched = activityRows(a).filter(
+      (r) => permitted(r.project) && matches(r) && ['running', 'queued'].includes(r.status),
+    );
+    data.monitored = watched.map((r) => ({
+      id: r.id,
+      project: r.project,
+      source: r.source,
+      run: r.source === 'T3' ? a.fils.find((f) => f.id === r.id)?.runId || '' : '',
+    }));
+    data.waitIds = watched.filter((r) => r.source !== 'Mission').map((r) => r.id);
+    data.waitRuns = (a.running || [])
+      .filter((r) =>
+        watched.some((w) =>
+          w.source === 'Mission' ? w.id === r.id : w.source === 'NEXUS' && r.threadId === w.id,
+        ),
+      )
+      .map((r) => r.id);
+    validate(data.monitored.length, 'Aucun fil correspondant en cours à surveiller.');
+    if (a.configured && !a.available) throw fail('T3 indisponible. Recommence après son retour.', 409);
   }
   if (when === 'idle') {
     data.days = Number(raw.days);
@@ -179,6 +214,9 @@ export async function makeTask(raw, state, now = new Date()) {
     data.private,
     data.targets,
     data.delay,
+    data.watchAgent,
+    data.monitored,
+    data.waitRuns,
   ]);
   return data;
 }
@@ -199,8 +237,11 @@ export function assertTask(t, s, now = new Date()) {
       throw fail('Action non autorisée pour ce projet ou ce profil.', 403);
     }
   }
+  if (t.monitored?.some((w) => !t.projectId && scope(s, w.project, now).confidential))
+    throw fail('Le périmètre a changé. Vérifie les projets surveillés.', 403);
   if (DELEGATES.includes(t.kind)) {
-    if (s.mode === 'eco') throw fail('Les avis cloud sont suspendus en mode Économie.', 403);
+    if (s.mode === 'eco' || s.savingUntil > +now)
+      throw fail('Les avis cloud sont suspendus en mode Économie.', 403);
     if (rights.level < 2 || !t.projectId)
       throw fail('Choisis un projet et le niveau 2 au minimum pour demander un avis.', 403);
     if (!rights.share || rights.localOnly || t.private)
@@ -216,11 +257,21 @@ export async function condition(t, state, resources, now = new Date()) {
       if (!parent) throw fail('La mission précédente a été retirée.', 403);
       return parent.status === 'done' || (parent.runs > 0 && parent.status === 'pending' && !parent.note);
     }
-    case 'gpu':
+    case 'return':
+      return !!state.returnToken && t.returnToken !== state.returnToken;
+    case 'studio':
+    case 'gpu': {
+      if (scope(state.settings, t.projectId, now).profile === 'gaming') return false;
+      const gpu = await resources.gpu(state.settings);
       return (
-        !(await resources.gpu(state.settings)).block &&
-        scope(state.settings, t.projectId, now).profile !== 'gaming'
+        !!gpu &&
+        !gpu.game &&
+        !gpu.block &&
+        !gpu.workload &&
+        !gpu.batch &&
+        (t.when !== 'studio' || gpu.batch === false)
       );
+    }
     case 'quota':
     case 'gemini': {
       if (scope(state.settings, t.projectId, now).localOnly) return false;
@@ -243,8 +294,21 @@ export async function condition(t, state, resources, now = new Date()) {
     case 'waiting':
     case 'idle': {
       const a = await (resources.activity || activity)(t.projectId);
-      if (t.when === 'waiting')
-        return a.waits.some((w) => +now - (w.at || Date.parse(t.at)) >= (t.delay || 0) * 60000);
+      if (t.when === 'waiting') {
+        if (a.configured && !a.available) return false;
+        const waits = a.waits.filter(
+          (w) =>
+            t.projectId ||
+            !state.settings ||
+            (w.projectId && !scope(state.settings, w.projectId, now).confidential),
+        );
+        const first = Object.fromEntries(
+          waits.map((w) => [digest(w.key), w.at || t.firstSeen?.[digest(w.key)] || +now]),
+        );
+        if (t.delay && JSON.stringify(t.firstSeen || {}) !== JSON.stringify(first))
+          resources.observed?.(t.id, first);
+        return Object.values(first).some((at) => +now - at >= (t.delay || 0) * 60000);
+      }
       if (t.when === 'idle') {
         const dates = [...a.allT3.map((f) => f.maj), ...a.other.map((f) => f.updatedAt)];
         const { readProjectState } = await import('../project-context.mjs');
@@ -259,6 +323,41 @@ export async function condition(t, state, resources, now = new Date()) {
           !a.runs &&
           !a.waiting &&
           +now - latest > t.days * 86400000
+        );
+      }
+      if (a.configured && !a.available) return false;
+      if (t.monitored) {
+        const all = a.allT3 || a.fils || [];
+        const ended = [
+          'completed',
+          'done',
+          'success',
+          'succeeded',
+          'failed',
+          'error',
+          'stopped',
+          'canceled',
+          'cancelled',
+          'interrupted',
+          'idle',
+        ];
+        return (
+          t.monitored.length > 0 &&
+          t.monitored.every((w) => {
+            if (w.source === 'T3') {
+              const f = all.find((f) => f.id === w.id && f.projetId === w.project);
+              if (!f || f.enCours || f.attend) return false;
+              if (w.run && f.runId !== w.run)
+                throw fail('Le tour surveillé a changé. Vérifie ce fil avant de poursuivre.', 409);
+              return ended.includes(f.statut);
+            }
+            if (w.source === 'NEXUS')
+              return a.other.some(
+                (r) => r.id === w.id && r.projectId === w.project && !r.queued && ended.includes(r.status),
+              );
+            return a.jobs.some((r) => r.id === w.id && r.projectId === w.project && ended.includes(r.status));
+          }) &&
+          (t.waitRuns || []).every((k) => a.jobs.some((r) => r.id === k && ended.includes(r.status)))
         );
       }
       return (

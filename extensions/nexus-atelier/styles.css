@@ -1,0 +1,37 @@
+.workspace-leaf-content .nexus-atelier {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  color: var(--text-normal);
+}
+.nexus-atelier :is(h3, p, h4) {
+  margin: 0 0 0.45em;
+}
+.nexus-atelier :is(input[type='text'], button) {
+  width: 100%;
+  min-height: 34px;
+  height: auto;
+  white-space: normal;
+  padding: 8px;
+}
+.nexus-atelier :is(small, p, label) {
+  font-size: var(--font-ui-small);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.nexus-atelier small {
+  color: var(--text-muted);
+}
+.nexus-atelier label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.nexus-atelier section div:not(:empty) {
+  padding-top: 16px;
+}
+.nexus-atelier section p {
+  white-space: pre-wrap;
+}
