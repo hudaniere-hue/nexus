@@ -7,9 +7,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { createDisk } from '../server/coffre.mjs';
 
+// Le dossier temporaire de macOS peut passer par /var → /private/var.
+// Créer les données de test au chemin physique, sans assouplir les contrôles du coffre.
+const tempRoot = await fs.realpath(os.tmpdir());
+
 for (const stage of ['prepared', 'held', 'installed']) {
   test('Arrêt forcé en cours d’écriture puis reprise · ' + stage, async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nx-reprise-'));
+    const root = await fs.mkdtemp(path.join(tempRoot, 'nx-reprise-'));
     const meta = path.join(root, 'registre');
     const folder = path.join(root, 'Projet');
     const uid = randomUUID();
@@ -43,7 +47,7 @@ for (const stage of ['prepared', 'held', 'installed']) {
       assert.equal((await disk.history(ctx, uid, versions[0])).text, 'Avant');
       assert.deepEqual(await fs.readdir(folder), ['Test.md']);
     } finally {
-      if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('nx-reprise-'))
+      if (path.dirname(root) === tempRoot && path.basename(root).startsWith('nx-reprise-'))
         await fs.rm(root, { recursive: true, force: true });
     }
   });

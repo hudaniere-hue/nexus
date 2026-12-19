@@ -10,6 +10,10 @@ import { getProjects, saveProjects } from '../server/store.mjs';
 import { splitNexusNote, noteBody } from '../public/js/obsidian-format.mjs';
 import { resolveLink } from '../public/js/coffre.mjs';
 
+// Le dossier temporaire de macOS peut passer par /var → /private/var.
+// Créer les données de test au chemin physique, sans assouplir les contrôles du coffre.
+const tempRoot = await fs.realpath(os.tmpdir());
+
 let root, base, server, folder, vault, meta, initial;
 const paths = {};
 const human = () => ({ 'Sec-Fetch-Site': 'same-origin', Origin: base });
@@ -67,7 +71,7 @@ const config = () => w('configuration');
 const connect = async (projectId) => w('relier', { projectId, vault, revision: (await config()).revision });
 const disconnect = async (projectId) => w('deconnecter', { projectId, revision: (await config()).revision });
 before(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'nx-notes-'));
+  root = await fs.mkdtemp(path.join(tempRoot, 'nx-notes-'));
   vault = path.join(root, 'Coffre');
   folder = path.join(vault, 'Studio');
   process.env.NEXUS_NO_DRIVE_WATCH = '1';
@@ -93,7 +97,7 @@ after(async () => {
     if (originalEnv[name] === undefined) delete process.env[name];
     else process.env[name] = originalEnv[name];
   }
-  if (root && path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('nx-notes-'))
+  if (root && path.dirname(root) === tempRoot && path.basename(root).startsWith('nx-notes-'))
     await fs.rm(root, { recursive: true, force: true });
 });
 test('Aucune migration, aucun import et liaison explicite, même pour un ancien projet sans nodeId', async () => {
@@ -106,6 +110,12 @@ test('Aucune migration, aucun import et liaison explicite, même pour un ancien 
   assert.doesNotMatch((await api('/api/projects/studio/context')).preview, /Mémoire Obsidian/);
   for (const id of ['distant', 'prive', 'ferme']) await reject(connect(id), 403);
   await reject(w('relier', { vault: paths.autre, revision: 0, projectId: stub }), 409);
+  const destination = path.join(root, 'Destination');
+  const redirect = path.join(root, 'Raccourci');
+  await fs.mkdir(destination);
+  await fs.symlink(destination, redirect, process.platform === 'win32' ? 'junction' : 'dir');
+  await reject(w('relier', { vault: redirect, revision: 0, projectId: stub }), 409);
+  assert.deepEqual(await fs.readdir(destination), []);
   await fs.mkdir(vault);
   await fs.writeFile(path.join(vault, 'Personnel.md'), 'aucun import');
   await reject(connect(stub), 409);

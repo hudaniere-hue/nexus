@@ -57,7 +57,17 @@ try {
     if (result?.value === true) break;
     assert.ok(i < 79, 'Page Projets ou raccourci Mac absent.');
   }
-  console.log('Chrome : page Projets et raccourci Mac vérifiés.');
+  await call('Runtime.evaluate', { expression: 'document.querySelector("#nc-nav").click()' }, sessionId);
+  for (let i = 0; i < 40; i++) {
+    await wait(200);
+    const { result } = await call('Runtime.evaluate', {
+      expression: `!!document.querySelector('.nc-start a[href="/guide-obsidian.html#coffre"]')`,
+      returnByValue: true
+    }, sessionId);
+    if (result?.value === true) break;
+    assert.ok(i < 39, 'Vue Obsidian ou guide absent avant la première liaison.');
+  }
+  console.log('Chrome : Projets, raccourci Mac, vue Obsidian et accès au guide vérifiés.');
 } finally {
   clearTimeout(watchdog);
   if (chrome.exitCode === null && chrome.signalCode === null) {

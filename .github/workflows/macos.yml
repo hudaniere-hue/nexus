@@ -55,7 +55,6 @@ jobs:
           deps['environment'](Path(os.environ['RUNNER_TEMP']) / 'voix', False, True)
           PY
       - name: Secours CPU de Dot sans accélération graphique
-        if: ${{ !cancelled() }}
         run: |
           python -I -B - <<'PY'
           from pathlib import Path
