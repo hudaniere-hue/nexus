@@ -2,6 +2,7 @@
 
 ## 1.24.1-mac.alpha.1 (20/12/2026) — Gemini Helium, quotas Claude Code et menu simplifié
 
+- **Aperçus HTML dans les fils T3.** Les pages intégrées aux messages peuvent de nouveau s’afficher dans l’Atelier. Elles restent isolées de la conversation et ne reçoivent pas le script de navigation de NEXUS.
 - **Échanges IA** rejoint le menu principal au-dessus d’**Historique**. Pour retrouver **Nouvelle demande**, **Missions** ou **Duel & Relais**, ouvre la palette avec **⌘K** et saisis le nom de la page. Les liens existants fonctionnent toujours.
 - L’accueil, le bandeau, l’Atelier T3, la file et `nexus quota` affichent les pourcentages restants de Claude Code sur 5 h et 7 j quand son relevé local est disponible. « ≈ » signale une mesure de 15 minutes ou plus. Dans **File et quota**, « Relire » consulte le dernier relevé enregistré par Claude Code. Les périodes échues et les relevés de 24 h ou plus sont masqués.
 - Helium remplace Hydrogen dans les menus et pour les anciens choix enregistrés. Les conversations passées restent intactes.

@@ -154,6 +154,19 @@ describe('Relais et pont', () => {
     assert.equal(r.headers['content-security-policy'], `default-src 'self'; frame-ancestors http://127.0.0.1:${port} http://localhost:${port}`);
     assert.match(r.body, /<head><script src="\/__nexus\/pont\.js">/);
   });
+  it('autorise les deux parents d’un aperçu HTML T3 sans lui ajouter le pont', async () => {
+    const port = server.address().port;
+    const asset = '/api/assets/fixture.A-a_01/Mon%20apercu.html?inline';
+    const headers = { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' };
+    const r = await get(ports.relais, asset, headers);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['content-security-policy'], `default-src 'self'; frame-ancestors 'self' http://127.0.0.1:${port} http://localhost:${port}`);
+    assert.equal(r.body, (await get(ports.t3, asset, headers)).body);
+    assert.doesNotMatch(r.body, /__nexus/);
+    const page = await get(ports.relais, '/draft/essai?next=' + asset, headers);
+    assert.match(page.body, /__nexus/);
+    assert.doesNotMatch(page.headers['content-security-policy'], /frame-ancestors 'self'/);
+  });
   it('refuse un autre nom d’hôte, une autre origine, et une écriture sans origine', async () => {
     assert.equal((await get(ports.relais, '/', { host: 'mechant.example' })).status, 403);
     assert.equal((await get(ports.relais, '/', { origin: 'http://mechant.example' })).status, 403);
