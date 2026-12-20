@@ -147,7 +147,7 @@ nexus fil tour <id> --modifier --texte "…" --attendre
 
 ### Dot et Codex
 
-`nexus quota` affiche les périodes connues de Gemini et de Codex, avec une lecture en cache pendant 90 secondes. En JSON les champs Gemini restent à la racine et `codex` porte les jauges GPT. Une valeur indisponible ne donne aucune autorisation de dépense.
+`nexus quota` affiche les périodes connues de Gemini et de Codex (cache de 90 secondes) et le dernier relevé local de Claude Code. En JSON les champs Gemini restent à la racine, `codex` porte les jauges GPT et `claude` indique les valeurs restantes et l’heure de mesure (`measuredAt`). Une mesure Claude de 15 minutes ou plus est signalée par `stale`. Vérifie dans `/usage` en cas de doute. Une valeur indisponible ne donne aucune autorisation de dépense.
 
 Pour le dialogue GPT, utiliser **Mon assistant** avec Codex connecté au compte ChatGPT. Les commandes de mission classiques gardent leurs propres agents. Vérifier les règles du projet avant de partager un contexte. Voir [DOT.md](DOT.md) pour les modes, l’autonomie et les droits. Le contrôle `GET /api/dot/status` ne lance aucune question. Une mise à jour attend la fin des réponses et des travaux de Dot.
 

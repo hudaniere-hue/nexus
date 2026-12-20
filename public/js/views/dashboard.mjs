@@ -287,10 +287,12 @@ function drawDial(ctx) {
   const cards = [
     ['Gemini', ctx.quota, 'quotaPeriode'],
     ['Codex', ctx.codexQuota, 'codexPeriode'],
+    ['Claude', ctx.claudeQuota, 'claudePeriode'],
   ].filter(([, q]) => q?.known);
   box.hidden = !cards.length;
   box.parentElement.classList.toggle('sans-quota', !cards.length);
   box.parentElement.classList.toggle('deux-quotas', cards.length === 2);
+  box.parentElement.classList.toggle('trois-quotas', cards.length === 3);
   box.innerHTML = cards.map(([name, q, key]) =>
     `<section class="card home-quota">${dialHtml(q, ctx.ui[key], name)}</section>`).join('');
   cards.forEach(([, , key], i) => {

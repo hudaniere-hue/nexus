@@ -1,3 +1,4 @@
+import { quotaStamp } from '../dial.mjs';
 import { api } from '../api.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { hydrateIcons } from '../icons.mjs';
@@ -21,10 +22,13 @@ const agentName = (agent) => (agent === 'claude' ? 'Claude' : agent === 'agy' ? 
 const who = (it) => `${agentName(it.agent)}${it.effort ? ` · ${EFFORT_SHORT[it.effort].toLowerCase()}` : ''}`;
 const ordinal = (n) => (n === 1 ? '1re' : `${n}e`);
 
-export function quotaCardHtml(q, provider = 'agy') {
+export function quotaCardHtml(q, provider = 'agy', activity) {
+  const claude = provider === 'claude';
   const codex = provider === 'codex';
-  const title = codex ? 'Codex (GPT)' : 'Gemini (Antigravity)';
-  const note = codex
+  const title = claude ? 'Claude Code' : codex ? 'Codex (GPT)' : 'Gemini (Antigravity)';
+  const note = claude
+    ? (q?.known ? `${quotaStamp(q)}. « Relire » consulte le cache local de Claude Code.` : 'Ouvre /usage dans Claude Code puis clique sur « Relire ».')
+    : codex
     ? 'Quota restant du compte connecté à Codex sur ce PC. Seules les périodes communiquées par Codex sont affichées.'
     : 'Quota restant indiqué par « agy usage », partagé avec l’appli Antigravity et le portable.';
   const line = (label, part) => {
@@ -39,18 +43,13 @@ export function quotaCardHtml(q, provider = 'agy') {
   if (!q) body = '<p class="muted q-small">Lecture du quota…</p>';
   else if (q.exhaustedUntil) body = `<p style="color:var(--danger);margin:0"><strong>Quota épuisé.</strong> Remise à zéro vers ${escapeHtml(formatClock(q.exhaustedUntil))}.</p>`;
   else if (q.known) body = line('Sur 5 heures', q.fiveHour) + line('Sur la semaine', q.weekly);
+  else if (claude) body = '<p class="muted q-small">Quota indisponible sur ce poste.</p>';
   else body = codex
     ? '<p class="muted q-small">Quota indisponible. Vérifie que Codex est installé et connecté sur ce PC.</p>'
     : '<p class="muted q-small">Antigravity n’a pas donné le quota (« agy usage » n’a pas répondu ou son format a changé).</p>';
   return `<article class="card q-card"><div class="card-header"><h3 class="card-title">${title}</h3><button class="btn btn-ghost btn-sm" type="button" data-refresh-quotas aria-label="Relire les quotas">Relire</button></div>
-    ${body}<p class="muted q-small">${note}</p></article>`;
-}
-
-function claudeCardHtml(view) {
-  const c = view.claude || { count: 0, totalMs: 0 };
-  return `<article class="card q-card"><div class="card-header"><h3 class="card-title">Claude</h3></div>
-    <p style="margin:0"><strong>${c.count}</strong> demande${c.count > 1 ? 's' : ''} aujourd’hui${c.count ? `, ${escapeHtml(formatDuration(c.totalMs))} au total` : ''}</p>
-    <p class="muted q-small">Claude n’a pas de compteur lisible : NEXUS compte ses propres demandes.</p></article>`;
+    ${body}<p class="muted q-small">${note}</p>
+    ${claude && activity ? `<p class="muted q-small">NEXUS aujourd’hui · ${Number(activity.count) || 0} demande${activity.count > 1 ? 's' : ''}${activity.count ? ` · ${escapeHtml(formatDuration(activity.totalMs))}` : ''}</p>` : ''}</article>`;
 }
 
 function nexusCardHtml(health) {
@@ -152,7 +151,7 @@ async function load(container, ctx) {
   if (view.error) {
     if (!container.querySelector('#q-page')) container.innerHTML = `<div class="card">${escapeHtml(view.error)}</div>`;
   } else {
-    const key = (v) => JSON.stringify({ ...v, at: '' }) + JSON.stringify([ctx.quota, ctx.codexQuota]) + (ctx.health?.guardianSeenAt ? '1' : '0');
+    const key = (v) => JSON.stringify({ ...v, at: '' }) + JSON.stringify([ctx.quota, ctx.codexQuota, ctx.claudeQuota]) + (ctx.health?.guardianSeenAt ? '1' : '0');
     const same = ui.queueView && ui.queueKey === key(view);
     ui.queueView = view;
     ui.queueKey = key(view);
@@ -176,7 +175,7 @@ function draw(container, ctx, view) {
 
   container.innerHTML = `
     <div id="q-page" class="home-page">
-      <section class="q-quotas">${quotaCardHtml(ctx.quota)}${quotaCardHtml(ctx.codexQuota, 'codex')}${claudeCardHtml(view)}${nexusCardHtml(ctx.health)}</section>
+      <section class="q-quotas">${quotaCardHtml(ctx.quota)}${quotaCardHtml(ctx.codexQuota, 'codex')}${quotaCardHtml(ctx.claudeQuota, 'claude', view.claude)}${nexusCardHtml(ctx.health)}</section>
 
       ${agy.pausedUntil ? `
       <section class="card q-pause" id="q-pause">

@@ -63,6 +63,7 @@ import { discoverTailscalePeers } from './tailscale.mjs';
 import { cleanupOldAttachments, deleteAttachments, referencedAttachmentIds, saveAttachments } from './attachments.mjs';
 import { getAgyQuota } from './quota.mjs';
 import { setFavorite, setHidden, setWarm, startUpscaleBatch } from './images.mjs';
+import { getClaudeQuota } from './claude-quota.mjs';
 import { getCodexQuota } from './codex-quota.mjs';
 import { cancelImageJob, copyImageToProject, deleteImage, gpuStatus, imageFilePath, imageJobRunning, imagesState, deleteLora, importImage, MAX_IMPORT_BYTES, openImagesFolder, startTraining, shareImage, startImageJob, startRetouche, validateImageSettings } from './images.mjs';
 import { knownLocalModels, localModels, ollamaLaunchInfo, rewriteImagePrompt, startOllama, stopOllama } from './local-ai.mjs';
@@ -539,11 +540,11 @@ async function handleApi(req, res, urlObj, dot, notes) {
     return sendError(res, 404, 'Route Aperçu inconnue.');
   }
 
-  // Les deux lecteurs ont chacun leur cache et ne lancent aucune génération.
+  // Les trois lecteurs fonctionnent sans lancer de génération.
   if (method === 'GET' && pathname === '/api/quota') {
     const force = urlObj.searchParams.get('force') === '1';
-    const [agy, codex] = await Promise.all([getAgyQuota({ force }), getCodexQuota({ force })]);
-    return sendJson(res, 200, { agy, codex });
+    const [agy, codex, claude] = await Promise.all([getAgyQuota({ force }), getCodexQuota({ force }), getClaudeQuota()]);
+    return sendJson(res, 200, { agy, codex, claude });
   }
 
   // Archives (lecture seule) : ce qui a quitté runs.json et threads.json, rangé par mois.

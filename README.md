@@ -4,7 +4,7 @@ NEXUS réunit tes IA et tes projets dans une page web locale sur ton PC Windows.
 
 - **[Obsidian](OBSIDIAN.md)** pour garder les rapports, les relier et préparer un brouillon dans l’Atelier. Le coffre Markdown se configure par projet.
 - **[Dot, ton assistant](DOT.md)** pour discuter par écrit ou à la voix, consulter un projet et préparer des missions. Dot peut utiliser GPT avec ton compte ChatGPT connecté à Codex, ou un modèle sur ton PC.
-- **Les quotas Gemini et Codex** dans l’accueil, la file et l’Atelier T3, avec les périodes réellement fournies par chaque compte.
+- **Les quotas Gemini, Codex et Claude Code** dans l’accueil, la file et l’Atelier T3, avec les périodes réellement fournies par chaque compte.
 
 - **Claude Code** et **Antigravity (Gemini)** : demandes, conversations, duel de réponses, relecture de l'une par l'autre. Ces fonctions demandent au moins une des deux IA.
 - **tes projets**, avec une mémoire que les IA lisent et tiennent à jour (état, journal, consignes) ;

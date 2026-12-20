@@ -37,7 +37,7 @@
   #t3-compose-btn > span:last-child { display: none; }
   #t3-compose-btn { padding-inline: 0.52rem; }
 }
-@container atelier (max-width: 990px) {
+@container atelier (max-width: 1200px) {
   .t3-quotas { padding: 0.2rem 0.55rem; font-size: 0.71rem; }
   .t3-quota { display: grid; grid-template-columns: auto auto; gap: 1px 0.45rem; }
   .t3-quota strong { grid-row: 1 / span 2; }
@@ -45,14 +45,16 @@
   .t3-quota .gauge-bar { display: none; }
   .t3-quota .gauge.mid .gauge-pct { color: var(--amber); }
 }
-@container atelier (max-width: 845px) {
+@container atelier (max-width: 980px) {
   .t3-quotas { order: 1; flex-basis: 100%; min-height: 34px; }
 }
 @container atelier (max-width: 400px) {
   .t3-bar-left, .t3-bar-right { gap: 0.25rem; }
   .t3-status-pill.ok { display: none; }
   .t3-proj-select { min-width: 0 !important; }
-  .t3-quotas { padding-inline: 0; gap: 0.35rem; }
+  .t3-quotas { padding-inline: 0; gap: 0.35rem; flex-wrap: wrap; }
+  .t3-quota { grid-template-columns: auto; }
+  .t3-quota strong { grid-row: auto; }
   .t3-quota + .t3-quota { padding-left: 0.35rem; }
 }
 

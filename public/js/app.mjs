@@ -17,7 +17,7 @@ import { renderProjects } from './views/projects.mjs';
 import { renderThreads } from './views/threads.mjs';
 import { startPermissionDock } from './permission-dock.mjs';
 import { formatClock } from './format.mjs';
-import { gaugeHtml, QUOTA_LOW_PCT, t3QuotasHtml } from './dial.mjs';
+import { gaugeHtml, QUOTA_LOW_PCT, quotaStamp, t3QuotasHtml } from './dial.mjs';
 import { playTone } from './sound.mjs';
 import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs';
 
@@ -50,6 +50,7 @@ const appState = {
   data: null,
   quota: null,
   codexQuota: null,
+  claudeQuota: null,
   health: null,
   activeView: 'dashboard',
   ui: {
@@ -514,6 +515,10 @@ function renderStatusStrip() {
       : 'Quota Codex indisponible';
     parts.push(`<button class="strip-item" type="button" title="Cliquer pour relire le quota">${gauges}</button>`);
   }
+  const claude = appState.claudeQuota;
+  if (claude?.known) {
+    parts.push(`<button class="strip-item" type="button" title="${quotaStamp(claude)} · Relire le relevé local"><span class="strip-title">Claude${claude.stale ? ' ≈' : ''}</span>${gaugeHtml('5 h', claude.fiveHour, 'Claude')}${gaugeHtml('semaine', claude.weekly, 'Claude')}</button>`);
+  }
   strip.innerHTML = parts.join('');
   strip.hidden = parts.length === 0;
   strip.querySelectorAll('button.strip-item').forEach((btn) => btn.addEventListener('click', () => loadQuotas(true)));
@@ -523,10 +528,11 @@ let quotaTimer = null;
 async function loadQuotas(force = false) {
   const quota = await api.getQuota(force).catch(() => null);
   const t3Quotas = document.getElementById('t3-quotas');
-  if (t3Quotas) t3Quotas.innerHTML = t3QuotasHtml(quota?.agy, quota?.codex);
+  if (t3Quotas) t3Quotas.innerHTML = t3QuotasHtml(quota?.agy, quota?.codex, quota?.claude);
   if (quota?.agy) {
     appState.quota = quota.agy;
     appState.codexQuota = quota.codex;
+    appState.claudeQuota = quota.claude;
     renderStatusStrip();
     document.dispatchEvent(new CustomEvent('nexus:quota'));
   }
@@ -577,6 +583,7 @@ function buildContext() {
     // Jauge de quota de Gemini lue par le bandeau (null tant qu'elle n'est pas arrivée).
     get quota() { return appState.quota; },
     get codexQuota() { return appState.codexQuota; },
+    get claudeQuota() { return appState.claudeQuota; },
     get health() { return appState.health; },
     activeView: () => appState.activeView,
     manageNotes,

@@ -26,7 +26,7 @@ Où en est-on
   notes completer <projet> --version <id> --texte "..." proposer un ajout
   ici [--dossier <chemin>]        détecte le projet NEXUS du dossier courant et affiche son contexte + commandes
   accueil                         ce qui attend l'utilisateur, ce qui tourne, l'état des projets
-  quota                           quotas de Gemini (Antigravity) et Codex (GPT), sans lancer d'IA
+  quota                           quotas de Gemini, Codex et Claude Code, sans lancer d'IA
   file                            file d'attente : ce qui tourne, ce qui attend, pause éventuelle
   projets                         liste des projets (id, nom, état en une ligne)
 
@@ -316,14 +316,15 @@ async function main() {
     return;
   }
   if (cmd === 'quota') {
-    const { agy, codex } = await call('/api/quota');
+    const { agy, codex, claude } = await call('/api/quota');
     // Garder les champs Gemini à la racine pour les scripts utilisant --json.
-    if (show({ ...agy, codex }) === undefined) return;
-    for (const [name, q] of [['Gemini', agy], ['Codex', codex]]) {
+    if (show({ ...agy, codex, claude }) === undefined) return;
+    for (const [name, q] of [['Gemini', agy], ['Codex', codex], ['Claude', claude]]) {
       if (!q) continue;
       if (q.exhaustedUntil) out(`Quota ${name} épuisé jusqu'à ${day(q.exhaustedUntil)}.`);
       else if (!q.known) out(`Quota ${name} indisponible.`);
       else {
+        if (q.measuredAt) out(`Relevé Claude Code du ${day(q.measuredAt)}${q.stale ? ' · à actualiser dans Claude Code' : ''}.`);
         const parts = [[q.fiveHour, '5 h'], [q.weekly, 'la semaine']].filter(([w]) => w);
         out(`Quota ${name} restant : ${parts.map(([w, label]) =>
           `${w.remainingPct} % sur ${label}${w.resetAt ? ` (remise à zéro le ${day(w.resetAt)})` : ''}`).join(', ')}.`);

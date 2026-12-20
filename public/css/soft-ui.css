@@ -224,7 +224,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 
 /* ---------- Accueil : pastilles et jauge ---------- */
 .home-bento { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(250px, 0.8fr); gap: 1.1rem; align-items: stretch; }
-.home-bento.sans-quota { grid-template-columns: minmax(0, 1fr); }
+.home-bento.trois-quotas, .home-bento.sans-quota { grid-template-columns: minmax(0, 1fr); }
 .home-now { display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .home-now:has(> .home-quiet-bar) { align-content: stretch; }
 .home-quiet-bar > .flex-gap { flex: 1 1 240px; flex-wrap: nowrap; }
