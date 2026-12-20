@@ -47,6 +47,7 @@ const assistant = Boolean(r.claude || r.agy || (r.codex && !process.env.NEXUS_NO
 r.pret = (r.windows || r.mac) && r.node.ok && (r.mac || assistant);
 r.assistant = assistant;
 
+r.dotHub = { guide: 'SETUP-DOT.md', configurationSeparee: true, verifie: false, message: 'La mise à jour installe le code. Dot Hub nécessite un setup séparé. Lis SETUP-DOT.md et contrôle les fonctions avec la personne.' };
 if (drapeau('json')) console.log(JSON.stringify(r, null, 2));
 else {
   const l = (ok, t) => console.log(`${ok === null ? '  --  ' : ok ? '  OK  ' : 'MANQUE'}  ${t}`);
@@ -66,6 +67,7 @@ else {
   else l(null, `Carte graphique : ${r.cartes.map((c) => `${c.nom}${c.memoireGo ? ` (${c.memoireGo} Go)` : ''}`).join(', ') || 'non reconnue'}`);
   l(null, `Mémoire du PC : ${r.memoireGo} Go · place libre : ${disque ?? '?'} Go`);
   for (const [p, pris] of Object.entries(r.ports)) if (pris) l(null, `Le port ${p} est déjà occupé (NEXUS tourne peut-être déjà)`);
+  l(null, r.dotHub.message);
   console.log(r.pret ? '\nL’essentiel est là : NEXUS peut être lancé.' : '\nIl manque l’essentiel : voir les lignes MANQUE.');
 }
 process.exitCode = r.pret ? 0 : 1;

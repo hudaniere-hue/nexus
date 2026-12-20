@@ -1,5 +1,7 @@
 NEXUS · Première utilisation sur Mac Apple Silicon
 
+Configuration supplémentaire pour Dot. Avant d’éjecter le disque, copie Dot facultatif/dot-voix dans un dossier permanent si tu veux les touches globales. Lis Dot facultatif/SETUP-DOT.md avec ton IA. Voir aussi Configurer Dot dans NEXUS.
+
 1. Glisse NEXUS dans Applications. Éjecte le disque, puis ouvre NEXUS depuis Applications.
 2. La page s’ouvre dans ton navigateur. Le menu NEXUS reste disponible en haut de l’écran. Fermer l’onglet laisse le serveur en marche. Utilise « Quitter NEXUS » pour l’arrêter.
 3. Dans Projets, clique sur « Ajouter un dossier », puis « Choisir un dossier… ». Pour copier son chemin dans le Finder, sélectionne-le puis presse ⌥⌘C. Garde tes anciens coffres en lecture seule. Pour essayer les notes, crée un projet de démonstration autorisé en écriture et choisis Relier à Obsidian. Utilise un dossier vide distinct. Le guide est dans la vue Obsidian. La mémoire des projets fonctionne sans compte.

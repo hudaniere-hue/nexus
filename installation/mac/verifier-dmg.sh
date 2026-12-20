@@ -22,6 +22,11 @@ codesign --verify --deep --strict --verbose=2 "$app"
 test -f "$app/Contents/Resources/Node-LICENSE.txt"
 test -f "$root/LICENSE"
 test -s "$root/OBSIDIAN.md"
+test -s "$root/SETUP-DOT.md"
+test -s "$root/dot-hub/GUIDE-DOT.md"
+test -x "$app/Contents/MacOS/DotVoiceKeys"
+"$node" "$root/installation/dot-hub.mjs" --modules
+cmp "$root/extensions/dot-voix/voice.js" "$mount/Dot facultatif/dot-voix/voice.js"
 test -s "$root/public/guide-obsidian.html"
 for file in main.js styles.css manifest.json; do
   cmp "$root/extensions/nexus-atelier/$file" "$mount/Obsidian facultatif/extensions/nexus-atelier/$file"

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Dot · Voix dans NEXUS",
+  "version": "1.0.0",
+  "description": "Trois commandes vocales dans le Hub local de NEXUS. Aucun accès au microphone, aux onglets ou à l’historique.",
+  "content_scripts": [
+    { "matches": ["http://localhost/*"], "all_frames": true, "js": ["voice.js"], "run_at": "document_start" }
+  ]
+}

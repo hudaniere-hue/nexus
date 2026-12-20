@@ -1,5 +1,9 @@
 # Consignes pour les IA dans le dossier de NEXUS
 
+> **Mise à jour particulière · Dot 1.25.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
+
 - **Installer, brancher ou mettre à jour NEXUS** : lis `INSTALLER.md` en entier et suis ses règles.
 - Pour travailler sur NEXUS, lis une fois le [guide court](GUIDE-IA.md) à la reprise. Respecte les consignes et les fichiers systématiques de la fiche du projet. Consulte le mode d’emploi et l’historique selon le sujet. Avant de déléguer, consulte [la référence technique](REFERENCE-IA.md).
 - **Confidentiel** : ne lis, ne liste et ne résume jamais `data/images` (images et descriptions), ni `t3/home`. Le dossier `data/partage-ia` est permis : la personne y met ce qu'elle veut te montrer.

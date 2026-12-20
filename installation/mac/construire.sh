@@ -21,7 +21,7 @@ cp installation/mac/Demarrage.txt "$res/"
 cp installation/mac/Demarrage.txt "$disk/À lire.txt"
 ln -s /Applications "$disk/Applications"
 # Aucune inclusion du dossier de travail, des comptes, des journaux ou des installations T3.
-git archive HEAD -- LICENSE package.json OBSIDIAN.md extensions/nexus-atelier server public recettes outils moteurs installation/*.mjs installation/presse-papiers.js installation/REGLE-MEMOIRE.md GUIDE-IA.md INSTALLER.md README.md DOT.md REFERENCE-IA.md CHANGEMENTS.md AGENTS.md | tar -xf - -C "$root"
+git archive HEAD -- LICENSE SETUP-DOT.md dot-hub extensions/dot-voix package.json OBSIDIAN.md extensions/nexus-atelier server public recettes outils moteurs installation/*.mjs installation/presse-papiers.js installation/REGLE-MEMOIRE.md GUIDE-IA.md INSTALLER.md README.md DOT.md REFERENCE-IA.md CHANGEMENTS.md AGENTS.md CLAUDE.md GEMINI.md | tar -xf - -C "$root"
 test ! -e "$root/data" && test ! -e "$root/t3"
 mkdir -p "$disk/Obsidian facultatif/extensions" "$disk/Obsidian facultatif/public"
 cp "$root/public/guide-obsidian.html" "$disk/Obsidian facultatif/public/"
@@ -31,6 +31,23 @@ nodebin="$(node -p 'process.execPath')"
 cp "$nodebin" "$mac/node"
 cp "$(dirname "$nodebin")/../LICENSE" "$res/Node-LICENSE.txt"
 chmod 755 "$mac/node"
+# Dépendances facultatives figées, sans scripts npm ni profil utilisateur.
+npm ci --prefix "$root/dot-hub" --ignore-scripts --no-audit --no-fund --omit=dev
+pre="$root/dot-hub/node_modules/node-pty/prebuilds/darwin-arm64"
+test -f "$pre/pty.node"
+# Conserver uniquement les exécutables de la cible dans cette copie de préparation.
+for arch in darwin-x64 win32-x64 win32-arm64; do
+  rm -rf -- "$root/dot-hub/node_modules/node-pty/prebuilds/$arch"
+done
+chmod 755 "$pre/spawn-helper"
+codesign --force --sign - "$pre/spawn-helper"
+codesign --force --sign - "$pre/pty.node"
+xcrun clang -arch arm64 -mmacosx-version-min=14.0 -framework Carbon -Wno-deprecated-declarations "$root/dot-hub/integration/nexus/VoiceKeys.c" -o "$mac/DotVoiceKeys"
+codesign --force --sign - "$mac/DotVoiceKeys"
+mkdir -p "$disk/Dot facultatif"
+cp -R "$root/extensions/dot-voix" "$disk/Dot facultatif/"
+cp "$root/SETUP-DOT.md" "$root/dot-hub/GUIDE-DOT.md" "$disk/Dot facultatif/"
+
 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -framework AppKit -framework ServiceManagement installation/mac/Nexus.swift -o "$mac/NEXUS"
 icons="$tmp/Nexus.iconset"
 mkdir -p "$icons"

@@ -1,5 +1,9 @@
 # Dot dans NEXUS · V5
 
+> **Mise à jour particulière · Dot 1.25.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> Ouvre **Configurer Dot · 1.25** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément. Avec le Hub, le texte, la voix et les éléments de contexte utilisés peuvent être transmis à Google. Les règles de voix locale de Dot classique ne couvrent pas les appels Antigravity. La suite de ce fichier décrit Dot classique.
+
 Dot est l’assistant de **Mon assistant**. L’orbe dans la barre principale et celle de l’Atelier T3 ouvrent un panneau rapide. Ouvrir ou fermer ce panneau conserve la discussion. La pause générale arrête la réponse en cours, coupe la voix et suspend le traitement des missions de Dot. Les travaux déjà confiés à un fil T3 restent sous le contrôle de T3.
 
 ## Avant de commencer

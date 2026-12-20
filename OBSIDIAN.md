@@ -1,5 +1,9 @@
 # Obsidian dans NEXUS
 
+> **Mise à jour particulière · Dot 1.25.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> Ouvre **Configurer Dot · 1.25** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément.
+
 **[Ouvrir le guide interactif](http://127.0.0.1:4242/guide-obsidian.html)** · [Version hors ligne](public/guide-obsidian.html)
 
 Dans NEXUS, ouvre **Obsidian → Guide** pour suivre les étapes à côté de tes notes. Sur un petit écran, cherche le **?** près de **Coffre**. La simulation « Garder en note » utilise un exemple fictif.

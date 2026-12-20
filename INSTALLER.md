@@ -1,5 +1,9 @@
 # Installer NEXUS sur Mac
 
+> **Mise à jour particulière · Dot 1.25.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
+
 Cette préversion cible macOS 14 ou plus récent sur Apple Silicon. Les deux modes d’installation ont chacun leurs données. Choisis-en un seul pour éviter de les confondre.
 
 ## Si une IA t’aide

@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Configuration de Dot · NEXUS</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        color-scheme: light dark;
+        --accent: light-dark(#006452, #7de3ca);
+        --panel: light-dark(#edf7f4, #18312f);
+        background: light-dark(#f8fafb, #0d151c);
+        color: light-dark(#202c39, #e0e8ef);
+        font:
+          17px/1.65 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 52rem;
+        margin: auto;
+        padding: 3rem clamp(1rem, 4vw, 3rem) 5rem;
+        overflow-wrap: anywhere;
+      }
+      header {
+        font-weight: 750;
+        letter-spacing: 0.13em;
+        color: var(--accent);
+        font-size: 0.77rem;
+      }
+      h1,
+      h2 {
+        line-height: 1.2;
+        letter-spacing: -0.03em;
+        text-wrap: balance;
+      }
+      h1 {
+        font-size: clamp(2rem, 4vw, 2.9rem);
+      }
+      h2 {
+        font-size: 1.45rem;
+        border-top: 1px solid #8796a452;
+        padding-top: 1.6rem;
+        margin-top: 2.5rem;
+      }
+      blockquote,
+      pre,
+      main > p:first-of-type {
+        background: var(--panel);
+        padding: 1.2rem;
+        margin: 1.3rem 0;
+        border-radius: 0.7rem;
+        border-left: 4px solid var(--accent);
+      }
+      blockquote,
+      pre {
+        user-select: all;
+      }
+      code {
+        color: var(--accent);
+        font-size: 0.9em;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      li + li {
+        margin-top: 0.65rem;
+      }
+      li::marker {
+        font-weight: 700;
+        color: var(--accent);
+      }
+      @media print {
+        html {
+          font-size: 11pt;
+          color-scheme: light;
+        }
+        h2 {
+          break-after: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>NEXUS &nbsp; / &nbsp; CONFIGURATION</header>
+      <h1>NEXUS 1.25.0-mac.alpha.1 · Activer Dot après la mise à jour</h1>
+      <p>
+        <strong>Mise à jour particulière.</strong> Le bouton « Mettre à jour » ou le remplacement de
+        l’application installe le code. Pour profiter du nouveau Dot, il reste à préparer un coffre, le profil
+        Antigravity et les droits voulus. Les raccourcis demandent aussi une extension Edge. Tu peux conserver
+        l’assistant classique et faire cette configuration plus tard.
+      </p>
+      <h2>À donner à ton IA</h2>
+      <blockquote>
+        Lis INSTALLER.md et SETUP-DOT.md dans cette copie de NEXUS. Identifie mon système, ma version, mon
+        dossier de données et les fonctions que je veux. Présente les téléchargements, leurs sources, leur
+        taille et les données qui deviendraient accessibles. Attends mon accord pour chaque installation,
+        partage et redémarrage. Laisse-moi gérer les connexions et le micro. Termine par un bilan séparé pour
+        le code, le coffre, le Hub, la voix, les raccourcis, T3 et chaque connecteur. Indique pour chacun «
+        non demandé », « à configurer », « configuré, à tester », « vérifié » ou « bloqué », avec la preuve et
+        l’étape restante.
+      </blockquote>
+      <p>
+        IA chargée du setup, annonce cette étape même si la mise à jour est déjà terminée. Ne déduis aucun
+        accord de la mise à jour. Ne lance jamais un appel ou un envoi de test de ta propre initiative. Ne
+        colle pas de secrets, de journaux privés ou de liens de session dans le bilan.
+      </p>
+      <h2>1. Choisir les fonctions et protéger ses données</h2>
+      <ul>
+        <li>
+          Termine les travaux et les appels, enregistre les brouillons, sauvegarde les données NEXUS et le
+          coffre complet, dossiers cachés compris. Garde la même copie et le même dossier de données lors
+          d’une mise à jour. Évite de mélanger deux installations.
+        </li>
+        <li>
+          Le Hub s’utilise sur la machine hôte à <code>http://127.0.0.1:4242</code>. Utilise un seul onglet et
+          un port local libre. Le panneau de suivis utilise aussi le port 4266. Sur téléphone ou à distance,
+          le parcours classique reste disponible.
+        </li>
+        <li>
+          <strong>Avant d’accepter le Hub</strong>, décide si tu autorises Google à recevoir à la demande les
+          noms, états et trois dernières entrées du journal de tous tes projets, y compris privés. Les
+          préférences sont fournies à Dot et les souvenirs recherchés peuvent entrer dans son contexte. Si un
+          projet doit rester exclu, garde le Hub désactivé sur cette installation. Relier une note de projet à
+          Obsidian est un choix indépendant.
+        </li>
+        <li>
+          Les outils de projet lisent les états et journaux. Ne donne jamais accès aux images locales non
+          partagées, à leurs aperçus ou dossiers. Les règles du profil bloquent le chemin configuré. Les
+          commandes et connecteurs restent soumis aux droits de ton système et d’Antigravity. Garde les
+          confirmations actives. Une commande libre ou une autre copie de fichier peut dépasser ces
+          protections.
+        </li>
+        <li>
+          Chaque option est indépendante du bouton de mise à jour. Pour parler et écrire avec le Hub, tu peux
+          laisser T3, les raccourcis et les connecteurs désactivés.
+        </li>
+      </ul>
+      <h2>2. Préparer Obsidian</h2>
+      <p>
+        Crée un dossier local vide hors du code, des projets et des données NEXUS, ou reprends le coffre déjà
+        relié à cette même installation. Remplace le chemin d’exemple dans les commandes. Évite les liens
+        symboliques. Le format Markdown fonctionne sans l’application Obsidian.
+      </p>
+      <p>
+        Pour les notes de projet, ouvre Projets → Relier à Obsidian, choisis le coffre et confirme chaque
+        projet souhaité. Dans l’Atelier, F10 → Notes ouvre les fiches. Le guide OBSIDIAN.md détaille les
+        droits, la sauvegarde et le module facultatif NEXUS · Atelier. Pour celui-ci uniquement, copie
+        <code>extensions/nexus-atelier</code> dans <code>.obsidian/plugins/</code> du coffre puis active-le
+        dans Obsidian si tu lui fais confiance.
+      </p>
+      <p>
+        Dot crée son propre dossier <code>Dot personnel</code> dans le coffre, avec Accueil de Dot, Guide de
+        Dot, préférences et six fiches thématiques. Il refuse un dossier homonyme qu’il ne reconnaît pas.
+        N’écrase rien et choisis alors un autre coffre. Pour le bouton Mémoire, ouvre le dossier comme coffre
+        dans l’application Obsidian.
+      </p>
+      <h2>3. Préparer le poste Mac Apple Silicon</h2>
+      <p>
+        Préversion pour macOS 14 ou plus récent, Apple Silicon. Les tests natifs du Hub et des touches restent
+        nécessaires sur ton Mac.
+      </p>
+      <p>
+        <strong>Application installée dans Applications</strong>. Les modules sont inclus. Ne lance pas npm
+        dans l’application. Ouvre Terminal et exécute ces deux lignes pour utiliser le Node fourni dans toutes
+        les commandes suivantes de cette session.
+      </p>
+      <pre><code>cd /Applications/NEXUS.app/Contents/Resources/nexus
+export PATH="/Applications/NEXUS.app/Contents/MacOS:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"</code></pre>
+      <p>
+        Les données de l’application se trouvent dans
+        <code>~/Library/Application Support/NEXUS Mac/data</code>. Place agy dans le PATH du lanceur, par
+        exemple dans ~/.local/bin.
+      </p>
+      <p>
+        <strong>Sources uniquement</strong>. Depuis les sources, ouvre un terminal à la racine de NEXUS.
+        Utilise Node.js 24.11 ou plus récent avec npm pour le Hub. Les cinq paquets du registre npm sont figés
+        par dot-hub/package-lock.json. Prévois environ 70 Mo sur disque hors cache. Réinstalle-les si ce
+        verrou ou ton architecture change.
+      </p>
+      <pre><code>node --version
+npm ci --prefix dot-hub --ignore-scripts --omit=dev --no-audit --no-fund</code></pre>
+      <p>
+        Installe la CLI officielle Antigravity pour ton compte si nécessaire et vérifie
+        <code>agy --version</code>. Le Hub de cette livraison attend exactement <strong>1.6.1</strong>. S’il
+        manque ou si la version diffère, garde le parcours classique en attendant une version compatible. Ne
+        rétrograde pas automatiquement une installation partagée. Le Hub utilise le compte et les quotas
+        Google. La voix et les échanges du Hub peuvent être transmis à Google. Le contrôle refuse notamment
+        les clés API, les crédits supplémentaires et les scripts externes dans les réglages CLI vérifiés. Ne
+        modifie pas un profil partagé pour contourner ce refus. L’application graphique seule ne suffit pas.
+      </p>
+      <p>
+        Pour T3, installe d’abord l’Atelier 0.1.16 selon INSTALLER.md et vérifie son ouverture dans NEXUS.
+        Dans l’application, utilise le menu Installer l’Atelier T3. Depuis les sources seulement, utilise
+        <code>node installation/installer-t3.mjs --oui</code> après accord. Ne lance pas de mise à jour
+        indépendante de T3.
+      </p>
+      <h2>4. Activer uniquement les droits souhaités</h2>
+      <p>
+        La commande minimale suivante vaut accord pour le partage de tous les projets décrit à l’étape 1.
+        Exécute-la seulement après cet accord, dans un terminal ouvert à la racine indiquée. Respecte la
+        variable NEXUS_DATA_DIR du lanceur si elle est personnalisée.
+      </p>
+      <pre><code>node installation/dot-hub.mjs --coffre "$HOME/Documents/Coffre NEXUS" --partager-projets --oui</code></pre>
+      <p>
+        Ajoute à la fin de cette même ligne les options choisies. Relancer la commande remplace les options
+        précédentes. Pour une configuration complète, ajoute <code>--raccourcis --t3 --reponses</code> après
+        validation de chaque droit.
+      </p>
+      <ul>
+        <li>
+          <code>--raccourcis</code> prépare les trois touches globales. Depuis les sources, le compilateur
+          clang des outils de développement Apple est nécessaire. Le DMG prévoit le programme compilé.
+          L’extension de l’étape 6 reste nécessaire.
+        </li>
+        <li>
+          <code>--t3</code> permet de consulter et afficher les fils. Les messages récents et questions lus
+          par Dot peuvent être transmis à Google.
+        </li>
+        <li>
+          <code>--reponses</code> exige aussi <code>--t3</code>. Dot peut transmettre à un agent un brouillon
+          relu et confirmé. Cette action peut déclencher son travail. Elle ne sert jamais à accepter une
+          permission.
+        </li>
+      </ul>
+      <h2>5. Connecter Antigravity</h2>
+      <p>
+        Ferme le volet avec Fermer Dot avant d’ouvrir son profil dans un terminal interactif. Les deux
+        commandes suivantes ouvrent d’abord le profil dédié puis contrôlent le poste après la sortie de la
+        CLI.
+      </p>
+      <pre><code>node installation/dot-hub.mjs --connexion
+node installation/dot-hub.mjs --verifier</code></pre>
+      <p>
+        Effectue toi-même la connexion, le choix du thème et l’acceptation éventuelle des conditions, puis
+        quitte la CLI. Les réglages du profil sont conservés dans <code>.local/dot-hub</code> sous les données
+        NEXUS. Ne copie aucun profil personnel dans Git. Le diagnostic local vérifie les prérequis, le profil,
+        le guide et les programmes demandés. Il ne valide ni le compte en ligne, ni les permissions du
+        navigateur.
+      </p>
+      <p>
+        Redémarre NEXUS une fois le poste libre et l’accord obtenu. Ouvre Dot → Antigravity dans le navigateur
+        habituel. Choisis <strong>This Computer → No Project</strong>. Si Remote revient, rétablis ce choix
+        avant chaque appel. Choisis ton modèle et envoie un texte anodin si tu souhaites utiliser du quota.
+        Réduis le volet, change de projet et retrouve la conversation.
+      </p>
+      <h2>6. Configurer la voix et Edge</h2>
+      <p>
+        Pour la voix à l’écran, vérifie le micro dans le système et dans Edge. Vide le champ de saisie, clique
+        toi-même sur Start Voice mode et accorde seulement les permissions locales nécessaires au micro, à
+        l’audio et au réseau local si demandées. Raccroche et contrôle le voyant du micro.
+      </p>
+      <p>
+        Pour les touches en arrière-plan, garde NEXUS et le Hub ouverts. L’extension se charge une fois dans
+        le profil Edge où NEXUS est ouvert.
+      </p>
+      <ol>
+        <li>
+          Avec le DMG, copie Dot facultatif/dot-voix dans un dossier permanent avant d’éjecter le disque.
+          Depuis les sources, utilise <code>extensions/dot-voix</code>. Le dossier doit contenir directement
+          manifest.json et voice.js.
+        </li>
+        <li>
+          Ouvre <code>edge://extensions</code>, active Mode développeur, puis Charger l’extension
+          décompressée. Sélectionne le dossier dot-voix et vérifie que Dot · Voix dans NEXUS est activée. Si
+          une politique bloque les extensions, utilise les commandes à l’écran.
+        </li>
+        <li>
+          Hors appel, recharge NEXUS, rouvre le Hub et lis le statut des touches. Après mise à jour des
+          fichiers, recharge aussi l’extension dans Edge. Ne déplace pas son dossier.
+        </li>
+        <li>
+          Appuie sur Contrôle + Option + Espace pour appeler, Contrôle + Option + M pour couper ou rétablir le
+          micro et Contrôle + Option + Fin pour raccrocher. Teste hors jeu puis en arrière-plan. En cas de
+          conflit, garde les boutons du Hub. Sur certains claviers, Fin correspond à Fn + flèche droite.
+          Vérifie les conflits avec VoiceOver.
+        </li>
+      </ol>
+      <h2>7. Activer ses sources</h2>
+      <p>
+        Dans le profil Antigravity de Dot, choisis et autorise séparément les outils de recherche web et les
+        connecteurs disponibles pour Gmail, Drive, Agenda ou les autres services voulus. Vérifie le bon
+        compte, les droits de lecture et les quotas. Une connexion Google ou un connecteur installé ailleurs
+        ne garantit pas cet accès. Ferme puis rouvre Dot après avoir ajouté les plugins.
+      </p>
+      <p>
+        Si une commande comme <code>gmail --help</code> est refusée, contrôle le plugin, sa politique et ses
+        droits dans ce profil. Les règles ajoutent certaines lectures reconnues pour Gmail et Drive lorsque
+        leurs plugins sont détectés. N’accorde pas un accès général pour corriger un refus. Le panneau
+        Contexte et suivis a ses propres sources à configurer séparément.
+      </p>
+      <p>
+        <strong>Lecteurs Google indépendants, facultatifs.</strong> Ignore cette procédure si tu utilises
+        seulement les plugins du Hub. Dans Contexte et suivis → Sources → Vérifier mes accès, la détection de
+        plugins dans le profil CLI habituel ne valide pas les comptes du Hub.
+      </p>
+      <ol>
+        <li>
+          Pour ces lecteurs seulement, utilise un projet Google Cloud que tu contrôles. Active uniquement les
+          API utiles parmi Gmail, Google Calendar, Tasks et Drive. Configure le consentement et le compte de
+          test si nécessaire. Respecte les règles de ton organisation et n’active pas de facturation pour ce
+          test.
+        </li>
+        <li>
+          Crée un client OAuth 2.0 de type application de bureau. Conserve son JSON exclusivement sous
+          <code>.local/dot-hub/google-client.json</code> dans le dossier de données de cette installation,
+          jamais dans le code ou le chat.
+        </li>
+        <li>
+          Choisis une source puis Lire avec Google et vérifie le compte et le périmètre demandé. Les lectures
+          utilisent les métadonnées Gmail et Drive ou la lecture seule pour Agenda et Tasks. Déconnecter ferme
+          les sessions locales. Retire aussi l’autorisation dans le compte Google si nécessaire.
+        </li>
+      </ol>
+      <h2>8. Vérifier avant de dire que tout fonctionne</h2>
+      <ul>
+        <li>
+          Demande « Rappelle-moi tes raccourcis » puis « Préfère des réponses courtes ». Vérifie Préférences
+          de dialogue dans le coffre et la préférence à la prochaine ouverture.
+        </li>
+        <li>
+          Sur un projet de test, vérifie le résumé et la navigation. Dans T3, demande « Montre-moi ce fil ».
+          Contrôle le titre du fil affiché. Pour l’envoi, Dot doit relire le texte et préciser le
+          destinataire. Seul un nouveau tour « Oui, envoie » dans le même échange sous deux minutes confirme
+          le brouillon. Sans confirmation vérifiable, aucun envoi par cet outil.
+        </li>
+        <li>
+          Pour chaque source autorisée, demande une lecture non sensible dont tu connais la réponse. Vérifie
+          la source et la date. Note séparément les commandes refusées, les fonctions non demandées et les
+          essais à faire sur matériel réel.
+        </li>
+        <li>
+          Si le Hub ne s’ouvre pas, vérifie le port, les autres onglets, les modules, la version CLI, la
+          connexion et les permissions. Consulte aussi le guide dot-hub/GUIDE-DOT.md. Une ancienne fenêtre ou
+          un appel actif peut empêcher une deuxième ouverture.
+        </li>
+      </ul>
+      <h2>Revenir à l’assistant classique</h2>
+      <p>
+        Hors appel, exécute la commande suivante puis redémarre NEXUS avec accord. Le profil et le coffre
+        restent sur disque. Désactive l’extension Edge et révoque séparément les autorisations Google si tu
+        n’en as plus besoin. Le retour à une version précédente du code n’annule pas les droits externes.
+      </p>
+      <pre><code>node installation/dot-hub.mjs --desactiver
+</code></pre>
+      <p>## Guide de Dot</p>
+      <p>
+        Ouvre Dot dans la barre du haut pour discuter tout en changeant de page. Le volet peut rester réduit.
+        L’onglet Assistant offre plus de place. Garde l’onglet NEXUS ouvert. Pour retrouver ces indications,
+        demande « Dot, rappelle-moi tes raccourcis » ou « Comment fonctionne ta mémoire ? ».
+      </p>
+      <h2>Raccourcis pour la voix</h2>
+      <p>
+        Dans Antigravity, choisis This Computer puis No Project. Laisse la zone de saisie vide. Commence par
+        Start Voice mode pour tester le micro. Lors d’une reprise, vérifie que Remote n’est pas sélectionné.
+        Le texte et le choix du modèle se trouvent dans le même panneau.
+      </p>
+      <p>
+        Avec le programme de touches et l’extension Edge Dot activés, maintiens Ctrl + Alt sous Windows ou
+        Contrôle + Option sur Mac, puis appuie sur une touche.
+      </p>
+      <ul>
+        <li>Espace démarre un appel.</li>
+        <li>M coupe ou réactive le micro pendant l’appel.</li>
+        <li>Fin raccroche. Sur certains claviers Mac, essaie Fn + flèche droite pour Fin.</li>
+      </ul>
+      <p>
+        Vérifie le statut dans Dot et le voyant micro. En cas de conflit, de brouillon ou d’action non
+        confirmée, utilise les commandes à l’écran. Un jeu peut intercepter les touches. Réduire garde le
+        volet en vie. Recharger la page ou fermer Dot peut interrompre l’appel et perdre un brouillon. Pas de
+        mot de réveil ni d’écoute permanente par le raccourci.
+      </p>
+      <h2>T3 et projets</h2>
+      <p>
+        « Où en est le projet affiché ? » demande l’état et jusqu’à trois entrées du journal. Les projets
+        privés sont aussi accessibles quand le Hub est activé. Les outils de projet de Dot sont en lecture
+        seule. Ne lui confie ni secrets ni images privées.
+      </p>
+      <p>
+        Si la lecture T3 est autorisée, demande « Quels agents attendent ma réponse ? » puis « Résume ce fil »
+        ou « Affiche le fil sur mon deuxième écran ». Place d’abord la fenêtre NEXUS sur cet écran. Dot
+        navigue dans cette fenêtre. Précise le titre ou le projet en cas d’homonyme. Afficher un fil n’envoie
+        rien.
+      </p>
+      <p>
+        Si les réponses sont aussi activées, demande « Réponds-lui de vérifier les tests ». Dot doit nommer le
+        destinataire et relire le brouillon exact, au maximum 600 caractères. Pour confirmer, dis ou écris
+        uniquement « Oui, envoie » dans un nouveau tour du même échange, sous deux minutes. Une correction
+        exige une nouvelle lecture. Une approbation reste à traiter dans T3. Si la confirmation manque, si le
+        fil a changé ou si un envoi est incertain, vérifie le fil avant toute autre tentative.
+      </p>
+      <h2>Mémoire personnelle</h2>
+      <p>
+        « Retiens que je préfère des réponses très brèves. » Les préférences de langue, ton, longueur, forme,
+        adresse et oral sont fournies à l’ouverture. Une demande ponctuelle ne change pas tes réglages. Le
+        reste est recherché par sujet. Demande « Que sais-tu de mes habitudes ? » ou « Oublie ce repère ».
+      </p>
+      <p>
+        Dans le coffre, ouvre Dot personnel puis Accueil de Dot. Chaque fiche thématique accepte 96 repères de
+        350 caractères, avertit à 88 et garde les 12 plus récents en tête. Les archives restent consultables.
+        Regroupe les anciens repères avec Dot si nécessaire. Pour conserver le format, demande à Dot de
+        modifier ses fiches. Le journal des projets et les notes reliées à NEXUS restent distincts.
+      </p>
+      <h2>Connecteurs et recherche</h2>
+      <p>
+        Demande « Cherche sur le web et cite tes sources », « Retrouve dans Gmail mon dernier reçu » ou « Quel
+        est mon prochain rendez-vous ? ». Les résultats dépendent du modèle, des outils disponibles dans le
+        profil Antigravity de Dot et des droits du compte. Demande quelle source a effectivement répondu. Un
+        compte Google connecté ne garantit ni Gmail, ni Drive, ni Agenda. Installe et autorise séparément
+        chaque connecteur souhaité. Ne partage jamais de jeton dans le chat. Toute écriture ou transmission
+        demande un accord précis.
+      </p>
+      <h2>Veille et suivis</h2>
+      <p>
+        Dans Contexte et suivis, consulte À suivre et Configurer. Sélectionne les sources souhaitées et teste
+        un rappel sans donnée sensible. Les suivis dépendent des sources configurées et de l’activité du
+        service local. Les comptes de cette vue et les connecteurs Antigravity ont des autorisations
+        distinctes. Ne compte pas sur une alerte quand NEXUS est fermé.
+      </p>
+    </main>
+  </body>
+</html>
