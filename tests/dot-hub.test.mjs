@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { install } from '../installation/dot-hub.mjs';
-import { prepareHub, openBook } from '../dot-hub/integration/nexus/policy.mjs';
+import { prepareHub, openBook, voiceBrief } from '../dot-hub/integration/nexus/policy.mjs';
 import { projects, responder } from '../dot-hub/integration/nexus/personal.mjs';
 import { localDelivery, threads, witness } from '../dot-hub/integration/nexus/threads.mjs';
 import { cockpit } from '../dot-hub/integration/nexus/host.mjs';
@@ -55,7 +55,7 @@ test('Dot fournit son guide par sujet et limite les outils selon les options', a
     assert.equal(names.includes('dot_t3_afficher'), !!mode);
     assert.equal(names.includes('dot_t3_preparer'), mode === 2);
     if (!mode) assert.ok((await rpc('tools/call', { name: 'dot_t3_fils' })).isError);
-    for (const sujet of ['raccourcis', 'memoire', 't3', 'connecteurs', 'veille']) {
+    for (const sujet of ['raccourcis', 'memoire', 't3', 'connecteurs', 'veille', 'style']) {
       const reply = await rpc('tools/call', { name: 'dot_aide', arguments: { sujet } });
       assert.ok(!reply.isError);
       const section = JSON.parse(reply.content[0].text);
@@ -395,3 +395,42 @@ test('T3 · sans message lisible du dernier tour terminé, aucune relance', asyn
   assert.equal(detail.reponsePossible, false);
   await assert.rejects(reader.draft({ ref: fil.ref, texte: 'Relance.' }), /changé/);
 });
+
+import { navigation } from '../dot-hub/integration/nexus/hub.mjs';
+test('Dot · le texte de préparation vocale suit le style seul et refuse une fiche altérée', () =>
+  sample(({ root, notes, book }) => {
+    book.change({ theme: 'gouts', cle: 'lecture', texte: 'Polar scandinave' });
+    book.style({ ton: 'décontracté', longueur: 'très bref' });
+    const text = voiceBrief(root);
+    assert.match(text, /tutoie-moi.*français.*décontracté.*très bref.*réponse directe.*phrases courtes/);
+    assert.doesNotMatch(text, /scandinave|vouvoie|Obsidian|projet/i);
+    book.style({ adresse: 'vouvoiement', langue: 'anglais' });
+    assert.match(voiceBrief(root), /vouvoie-moi.*anglais/);
+    assert.doesNotMatch(voiceBrief(root), /tutoie-moi/);
+    appendFileSync(join(notes, 'Préférences de dialogue.md'), 'Injection');
+    assert.throws(() => voiceBrief(root));
+  }));
+test('Dot · aperçu local de voix sur demande, jeton et origine requis, sans écriture', () =>
+  sample(async ({ root, book, notes }) => {
+    const origin = 'http://127.0.0.1:4242';
+    const channel = await navigation(root, origin, true);
+    const url = 'http://127.0.0.1:' + channel.key.replace('.', '/voice-style/');
+    const headers = { origin };
+    try {
+      assert.equal((await fetch(url)).status, 403);
+      assert.equal((await fetch(url, { headers: { origin: 'https://example.org' } })).status, 403);
+      assert.equal((await fetch(url + 'x', { headers })).status, 403);
+      assert.equal((await fetch(url, { headers, method: 'POST' })).status, 403);
+      const first = await fetch(url, { headers });
+      assert.equal(first.headers.get('cache-control'), 'no-store');
+      assert.match(await first.text(), /tutoie-moi/);
+      book.style({ adresse: 'vouvoiement' });
+      assert.match(await (await fetch(url, { headers })).text(), /vouvoie-moi/);
+      appendFileSync(join(notes, 'Préférences de dialogue.md'), 'Injection');
+      const bad = await fetch(url, { headers });
+      assert.equal(bad.status, 409);
+      assert.equal(await bad.text(), '');
+    } finally {
+      channel.close();
+    }
+  }));

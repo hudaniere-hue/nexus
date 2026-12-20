@@ -43,8 +43,7 @@
       for (let i = 0; i < 4 && bar && bar !== document.body; i++, bar = bar.parentElement) {
         hits = Array.from(bar.querySelectorAll('button')).filter(
           (el) =>
-            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim() === 'End' &&
-            enabled(el),
+            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim() === 'End' && enabled(el),
         );
         if (hits.length) break;
       }
@@ -52,11 +51,169 @@
     if (hits.length > 1) throw Error();
     return hits[0];
   }
-  async function apply(action) {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const selector = (id) => '[data-testid="' + id + '"]';
+  const visible = (id) => Array.from(document.querySelectorAll(selector(id))).filter(enabled);
+  const fields = () =>
+    Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(enabled);
+  const value = (el) => (el.value ?? el.textContent).replace(/\u200B/g, '').trim();
+  const chatPath = () => /^\/c\/[a-f0-9-]{36}$/i.test(location.pathname);
+  const blocked = () =>
+    [
+      'input-attachment',
+      'attached-context-pill',
+      'chat-mention-chip',
+      'queued-messages-card',
+      'pending-user-messages',
+      'input-cancel-button',
+      'send-button-loading',
+      'send-button-pending',
+    ].some((id) => visible(id).length);
+  let autoStyle = false,
+    preparing,
+    sequence = 0,
+    submitted = false;
+  function localHome() {
+    const project = new URLSearchParams(location.search).get('project');
+    return (
+      location.pathname === '/' &&
+      (!project || project === 'outside-of-project') &&
+      find('local') &&
+      find('project') &&
+      !find('end') &&
+      !visible('user-message-content').length
+    );
+  }
+  function safeEditor(editor) {
+    const inputs = fields();
+    return (
+      inputs.length === 1 &&
+      editor === inputs[0] &&
+      editor.closest(selector('agent-input-box')) &&
+      !blocked() &&
+      !editor.querySelector('img,video,audio,[contenteditable="false"],[data-lexical-decorator]')
+    );
+  }
+  function cancel() {
+    if (!preparing) return;
+    const pending = preparing;
+    preparing = null;
+    pending.resolve?.('');
+    channel.postMessage('cancelled');
+  }
+  // Only accept the six finite choices in the Dot profile. No free-form prompt channel.
+  const brief =
+    /^Dot, dès ta première phrase et pendant tout l’appel, (?:tutoie-moi \(tu, te, ton\)|vouvoie-moi \(vous, votre\))\. Réponds (?:en français|en anglais|dans la langue de mon message) sur un ton (?:naturel et direct|décontracté|professionnel|chaleureux|neutre)\. Format (?:court, développe sur demande|très bref|équilibré|détaillé), (?:réponse directe puis détails utiles|paragraphes|listes courtes|étape par étape)\. À l’oral, (?:phrases courtes, laisse la parole|conversation fluide|explications détaillées)\. Confirme en une phrase en utilisant ce style, sans outil\.$/u;
+  async function insert(editor, text, alive) {
+    if (editor instanceof HTMLTextAreaElement) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, text);
+      editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    } else if (editor.matches('[data-lexical-editor="true"]')) {
+      const sel = document.getSelection();
+      if (!sel || !sel.isCollapsed) throw Error();
+      if (!editor.contains(sel.anchorNode)) {
+        sel.collapse(editor.querySelector('p') || editor, 0);
+        await sleep(80);
+        if (
+          !alive() ||
+          !localHome() ||
+          !safeEditor(editor) ||
+          value(editor) ||
+          !sel.isCollapsed ||
+          !editor.contains(sel.anchorNode)
+        )
+          throw Error();
+      }
+      // Paste into the empty editor only. Never read or replace the system clipboard.
+      const data = new DataTransfer();
+      data.setData('text/plain', text);
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    } else throw Error();
+  }
+  async function prepare(editor) {
+    if (submitted) return 'styleBlocked';
+    if (!localHome() || !safeEditor(editor)) return 'draft';
+    const task = (preparing = { id: ++sequence });
+    const deadline = Date.now() + 35000;
+    const alive = () => preparing === task && Date.now() < deadline;
+    channel.postMessage('preparing');
+    try {
+      const text = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(''), 4000);
+        task.resolve = (s) => {
+          clearTimeout(timer);
+          resolve(s);
+        };
+        channel.postMessage({ action: 'style', id: task.id });
+      });
+      if (!alive()) return;
+      if (typeof text !== 'string' || text.length > 600 || !brief.test(text)) return 'styleFailed';
+      if (!localHome() || !safeEditor(editor) || value(editor) || !find('start')) return 'draft';
+      await insert(editor, text, alive);
+      for (let i = 0; i < 20; i++) {
+        await sleep(60);
+        if (!alive()) return;
+        if (!localHome() || !safeEditor(editor)) return 'styleFailed';
+        const current = value(editor);
+        if (current && current !== text) return 'draft';
+        const buttons = visible('send-button');
+        if (buttons.length !== 1 || current !== text) continue;
+        const send = buttons[0];
+        if (!send.matches('button') || !editor.closest(selector('agent-input-box')).contains(send))
+          return 'styleFailed';
+        // A send with uncertain outcome must never be retried automatically.
+        submitted = true;
+        send.click();
+        break;
+      }
+      if (!submitted) return 'styleFailed';
+      let path, readyAt;
+      while (alive()) {
+        await sleep(150);
+        if (!alive()) break;
+        if (find('end')) return 'active';
+        if (path && location.pathname !== path) return 'styleWait';
+        if (!chatPath()) continue;
+        path = location.pathname;
+        submitted = false;
+        const project = new URLSearchParams(location.search).get('project');
+        if (project && project !== 'outside-of-project') return 'styleWait';
+        const messages = visible('user-message-content');
+        if (messages.length > 1 || (messages.length && value(messages[0]) !== text)) return 'styleWait';
+        const ready =
+          messages.length === 1 &&
+          !blocked() &&
+          find('start') &&
+          visible('planner-response-text').some((el) => el.textContent.trim());
+        if (!ready) readyAt = null;
+        else if (!readyAt) readyAt = Date.now();
+        else if (Date.now() - readyAt >= 450) {
+          if (!safeEditor(fields()[0])) return 'draft';
+          return await apply('start', true);
+        }
+      }
+      if (preparing === task) return 'styleWait';
+    } catch {
+      return submitted || chatPath() ? 'styleWait' : 'styleFailed';
+    } finally {
+      if (preparing === task) preparing = null;
+    }
+  }
+  async function apply(action, prepared = false) {
+    if (preparing && !prepared) {
+      if (action === 'end') {
+        cancel();
+        if (!find('end')) return;
+      } else return 'preparing';
+    }
     const conversation = / - Antigravity CLI$/i.test(document.title.trim());
     if (!conversation && !/^Antigravity\b/i.test(document.title)) return 'absent';
     if (action === 'start') {
       if (find('end')) return 'active';
+      const inputs = fields();
+      if (inputs.length !== 1 || value(inputs[0]) || blocked()) return 'draft';
       // Les sélecteurs disparaissent dans une conversation déjà ouverte.
       // Aucun changement de cible. Utiliser uniquement le bouton d'appel du compositeur.
       const selector = Array.from(document.querySelectorAll('button,[role="button"]')).some(
@@ -74,15 +231,8 @@
         find('memo') &&
         find('start');
       if (!inChat && (!find('local') || !find('project'))) return 'local';
-      const fields = Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(
-        enabled,
-      );
-      if (
-        !find('start') ||
-        fields.length !== 1 ||
-        (fields[0].value ?? fields[0].textContent).replace(/\u200B/g, '').trim()
-      )
-        return 'draft';
+      if (!find('start')) return 'draft';
+      if (autoStyle && !prepared && !chatPath()) return prepare(inputs[0]);
     } else if (!find('end')) return 'inactive';
     const target = action === 'mute' && find('unmute') ? 'unmute' : action;
     const button = find(target);
@@ -99,6 +249,38 @@
     }
     return 'unconfirmed';
   }
+  async function run(action) {
+    try {
+      const result = await apply(action);
+      if (result) channel.postMessage(result);
+    } catch {
+      channel.postMessage('unknown');
+    }
+  }
+  // A real click and a shortcut share one transaction. Ignore our synthetic clicks.
+  addEventListener(
+    'click',
+    (e) => {
+      if (!autoStyle || !e.isTrusted) return;
+      const start = e.target.closest?.(selector('voice-start-button'));
+      if (!start) return cancel();
+      if (!preparing && (chatPath() || !localHome())) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!preparing) void run('start');
+    },
+    true,
+  );
+  for (const name of ['keydown', 'beforeinput', 'paste', 'drop']) {
+    addEventListener(
+      name,
+      (e) => {
+        if (e.isTrusted) cancel();
+      },
+      true,
+    );
+  }
+  addEventListener('pagehide', cancel);
   addEventListener('message', (e) => {
     if (
       e.source !== parent ||
@@ -110,6 +292,15 @@
       return;
     channel = e.ports[0];
     channel.onmessage = async ({ data }) => {
+      if (data?.action === 'enable-style' || data?.action === 'disable-style') {
+        autoStyle = data.action === 'enable-style';
+        if (!autoStyle) cancel();
+        return;
+      }
+      if (data?.action === 'style') {
+        if (preparing && preparing.id === data.id) preparing.resolve(data.text);
+        return;
+      }
       if (
         !['start', 'mute', 'end'].includes(data?.action) ||
         !Number.isSafeInteger(data.at) ||
@@ -119,13 +310,8 @@
         return;
       if (data.action !== 'end' && Date.now() - last < 500) return;
       last = Date.now();
-      try {
-        const result = await apply(data.action);
-        if (result) channel.postMessage(result);
-      } catch {
-        channel.postMessage('unknown');
-      }
+      await run(data.action);
     };
-    channel.postMessage('connected');
+    channel.postMessage('connected-style');
   });
 })();

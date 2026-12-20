@@ -1,5 +1,9 @@
 # Changements
 
+## Après la publication de la 1.25.0
+
+- **Style vocal facultatif** dans Dot. Recharge l’extension Edge 1.2.0 puis NEXUS hors appel. Après accord, un seul message à Google reprend les six préférences à jour avant le premier appel dans un fil neuf. Voir le [guide de configuration](SETUP-DOT.md#style-vocal-facultatif) pour le quota et les limites.
+
 ## 1.25.0-mac.alpha.1 (20/12/2026) — Dot et Obsidian · configuration supplémentaire requise
 
 **Mise à jour particulière · Dot 1.25.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.

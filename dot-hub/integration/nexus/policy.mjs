@@ -47,6 +47,18 @@ export function openBook(root) {
   exactDir(root);
   return notebook(bookPath(root), (style) => refreshRules(root, style));
 }
+// Texte pour la conversation qui précède un appel. Ne déclenche aucun envoi.
+export function voiceBrief(root) {
+  const s = readStyle(bookPath(root));
+  const address = s.adresse === 'tutoiement' ? 'tutoie-moi (tu, te, ton)' : 'vouvoie-moi (vous, votre)';
+  const language = s.langue === 'langue du message' ? 'dans la langue de mon message' : 'en ' + s.langue;
+  return [
+    'Dot, dès ta première phrase et pendant tout l’appel, ' + address + '.',
+    'Réponds ' + language + ' sur un ton ' + s.ton + '.',
+    'Format ' + s.longueur + ', ' + s.forme + '. À l’oral, ' + s.oral + '.',
+    'Confirme en une phrase en utilisant ce style, sans outil.',
+  ].join(' ');
+}
 function hookCommand(script, root) {
   const file = fileURLToPath(new URL(script, import.meta.url));
   check(!/[%!"$\x60\r\n]/.test(process.execPath + file + root), 'Chemin de hook invalide.');

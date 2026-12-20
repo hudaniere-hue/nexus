@@ -39,6 +39,10 @@ const voiceMessages = {
   unconfirmed: 'Action non confirmée. Vérifie l’appel dans Dot.',
   focus: 'Vérifie l’état de l’appel dans Dot.',
   offline: 'Raccourcis indisponibles.',
+  preparing: 'Préparation de la voix… Raccrocher annule le démarrage.',
+  styleFailed: 'Préparation interrompue. Vérifie le fil et le brouillon avant de réessayer.',
+  styleWait: 'Réponse au message de style non confirmée. Vérifie le fil avant de lancer la voix.',
+  styleBlocked: 'Préparation déjà tentée. Vérifie le fil avant de réessayer.',
 };
 function shortcutSummary(slot, status) {
   const list = slot.bindings || defaults;
@@ -141,6 +145,22 @@ function keyStatus(slot, status) {
   }
   render();
 }
+const styleKey = 'dot.voice.sendStyle.v1';
+function autoStyleEnabled() {
+  try {
+    return (localStorage.getItem(styleKey) ?? 'off') === 'on';
+  } catch {
+    return false;
+  }
+}
+function configureStyle(slot) {
+  const enabled = autoStyleEnabled();
+  slot.control.postMessage({ action: enabled ? 'enable-style' : 'disable-style' });
+  slot.note = enabled
+    ? 'Nouveau fil vocal · tes six préférences seront envoyées une fois avant l’appel.'
+    : 'Style vocal · envoi automatique désactivé.';
+  render();
+}
 function connectVoice(slot) {
   if (slots.get('hub') !== slot) return;
   slot.voice?.close();
@@ -154,10 +174,24 @@ function connectVoice(slot) {
   }, 4000);
   slot.control.onmessage = ({ data }) => {
     if (slots.get('hub') !== slot || slot.control !== channel.port1) return;
-    if (data !== 'connected') {
+    if (data?.action === 'style' && Number.isSafeInteger(data.id)) {
+      if (!slot.canStyle || !autoStyleEnabled()) return;
+      void readBrief(slot).then(
+        (text) => channel.port1.postMessage({ action: 'style', id: data.id, text }),
+        () => channel.port1.postMessage({ action: 'style', id: data.id, text: '' }),
+      );
+      return;
+    }
+    if (data !== 'connected' && data !== 'connected-style') {
       keyStatus(slot, data);
       return;
     }
+    slot.canStyle = data === 'connected-style';
+    if (!slot.canStyle) {
+      slot.note = 'Pour le style automatique, recharge l’extension Dot dans Edge puis NEXUS hors appel.';
+      render();
+    }
+    if (slot.canStyle) configureStyle(slot);
     clearTimeout(slot.guard);
     const voice = (slot.voice = new EventSource(slot.keysUrl));
     voice.addEventListener('bindings', (e) => {
@@ -188,6 +222,7 @@ function connectVoice(slot) {
 }
 function monitor(slot, key, keys) {
   const [port, token] = key.split('.');
+  if (keys) slot.styleUrl = 'http://127.0.0.1:' + port + '/voice-style/' + token;
   if (keys) slot.keysUrl = 'http://127.0.0.1:' + port + '/voice/' + token;
   const stream = (slot.stream = new EventSource('http://127.0.0.1:' + port + '/' + token));
 
@@ -210,6 +245,71 @@ function monitor(slot, key, keys) {
       render();
     }
   };
+}
+async function readBrief(slot) {
+  const res = await fetch(slot.styleUrl, {
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) throw Error();
+  const text = await res.text();
+  if (slots.get('hub') !== slot || !text || text.length > 600) throw Error();
+  return text;
+}
+async function previewVoiceStyle() {
+  const slot = slots.get('hub');
+  if (!slot?.styleUrl || slot.preview) return;
+  const dialog = (slot.preview = document.createElement('dialog'));
+  dialog.style.cssText =
+    'max-width:min(440px,93vw);padding:22px;border-radius:18px;border:1px solid #8796a450;background:var(--panel,Canvas);color:var(--ink,CanvasText)';
+  dialog.setAttribute('aria-label', 'Préparer la voix');
+  dialog.innerHTML = `<h3>Préparer la voix</h3>
+    <p>Au premier appel dans un fil local vide sans projet, Dot peut envoyer tes six préférences à Google puis attendre la réponse. Le message reste visible et utilise ton quota. Chaque nouveau fil reprend les derniers réglages.</p>
+    <label><input type="checkbox" data-auto-style disabled> Envoyer automatiquement avant l’appel dans ce navigateur</label>
+    <blockquote style="margin:14px 0;user-select:text;line-height:1.5"></blockquote>
+    <p role="status">Lecture des six préférences…</p>
+    <button class="dn-btn" type="button" data-cancel>Fermer</button>
+    <button class="dn-btn dn-selected" type="button" data-copy disabled>Copier le texte</button>`;
+  const status = dialog.querySelector('[role=status]');
+  const copy = dialog.querySelector('[data-copy]');
+  const auto = dialog.querySelector('[data-auto-style]');
+  auto.checked = autoStyleEnabled();
+  auto.disabled = !slot.canStyle;
+  auto.onchange = () => {
+    try {
+      localStorage.setItem(styleKey, auto.checked ? 'on' : 'off');
+      configureStyle(slot);
+    } catch {
+      auto.checked = autoStyleEnabled();
+      status.textContent = 'Réglage non enregistré. Vérifie le stockage local du navigateur.';
+    }
+  };
+  dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
+  dialog.onclose = () => {
+    slot.preview = null;
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const text = await readBrief(slot);
+    dialog.querySelector('blockquote').textContent = text;
+    status.textContent = slot.canStyle
+      ? 'Dans un fil existant, tu peux copier ce rappel toi-même.'
+      : 'Pour automatiser, recharge l’extension Dot 1.2.0 et NEXUS hors appel.';
+    copy.disabled = false;
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = 'Texte copié. Aucun message envoyé.';
+      } catch {
+        status.textContent = 'Sélectionne le texte pour le copier manuellement.';
+      }
+    };
+  } catch {
+    status.textContent = 'Préférences indisponibles. Vérifie la fiche de dialogue de Dot.';
+  }
 }
 function projectId() {
   return location.hash.match(/^#\/(?:projets|connaissances)\/([\w-]{1,80})(?:\/|$)/)?.[1] || '';
@@ -264,6 +364,7 @@ function render() {
     .filter(Boolean)
     .join(' ');
   root.querySelector('[data-keys]').hidden = !slots.get('hub')?.keysUrl;
+  root.querySelector('[data-style]').hidden = selected !== 'hub' || !slots.get('hub')?.styleUrl;
   root.querySelector('[data-close-hub]').hidden = selected !== 'hub' || !slots.get('hub')?.frame;
   if (copied && selected === 'hub' && slots.get('hub')?.frame)
     note.textContent = 'Bilan copié. Colle-le dans la zone de saisie avec ⌘ + V, puis vérifie avant envoi.';
@@ -377,6 +478,7 @@ export function initDot(ctx) {
     <i class="dn-orb" aria-hidden="true"></i>
     <button class="dn-btn" type="button" data-mode="hub">Antigravity</button>
     <button class="dn-btn" type="button" data-keys>Raccourcis</button>
+    <button class="dn-btn" type="button" data-style hidden>Style vocal</button>
     <button class="dn-btn" type="button" data-memory title="Ouvrir la mémoire personnelle dans Obsidian">Mémoire ↗</button>
     <button class="dn-btn" type="button" data-mode="dot">Contexte et suivis</button>
     <a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>
@@ -385,6 +487,7 @@ export function initDot(ctx) {
     <small role="status"></small>
   </header>`;
   root.querySelector('[data-keys]').onclick = chooseShortcuts;
+  root.querySelector('[data-style]').onclick = previewVoiceStyle;
   note = root.querySelector('small');
   memoryButton = root.querySelector('[data-memory]');
   memoryButton.onclick = async () => {
