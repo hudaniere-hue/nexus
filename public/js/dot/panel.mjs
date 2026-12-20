@@ -297,7 +297,7 @@ async function previewVoiceStyle() {
     dialog.querySelector('blockquote').textContent = text;
     status.textContent = slot.canStyle
       ? 'Dans un fil existant, tu peux copier ce rappel toi-même.'
-      : 'Pour automatiser, recharge l’extension Dot 1.2.0 et NEXUS hors appel.';
+      : 'Pour automatiser, recharge l’extension Dot 1.2.1 et NEXUS hors appel.';
     copy.disabled = false;
     copy.onclick = async () => {
       try {
