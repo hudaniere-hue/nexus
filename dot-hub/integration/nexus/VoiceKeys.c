@@ -73,7 +73,7 @@ int main(int argc,char **argv) {
   EventHotKeyRef refs[3]={0};
   EventLoopTimerRef timer=NULL;
   if(mouseCode[0] || mouseCode[1] || mouseCode[2]){
-    if(InstallEventLoopTimer(GetApplicationEventLoop(),0,0.01,pollButtons,NULL,&timer)!=noErr)return 1;
+    if(InstallEventLoopTimer(GetMainEventLoop(),0,0.01,pollButtons,NULL,&timer)!=noErr)return 1;
   }
   int count=0;
   printf("keys-");
@@ -85,6 +85,12 @@ int main(int argc,char **argv) {
   }
   puts("");
   if(!count)return 1;
-  RunApplicationEventLoop();
+  // The legacy application loop is unavailable on arm64. Dispatch queued
+  // events on the main thread without opening or activating a window.
+  EventRef event;
+  while(ReceiveNextEvent(0,NULL,kEventDurationForever,true,&event)==noErr){
+    SendEventToEventTarget(event,GetEventDispatcherTarget());
+    ReleaseEvent(event);
+  }
   return 0;
 }
