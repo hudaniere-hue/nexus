@@ -53,7 +53,7 @@ function chooseShortcuts() {
     'max-width:min(440px,93vw);padding:22px;border-radius:18px;border:1px solid #8796a450;background:var(--panel,Canvas);color:var(--ink,CanvasText);box-shadow:0 12px 50px #0004';
   dialog.setAttribute('aria-label', 'Raccourcis de Dot');
   dialog.innerHTML =
-    '<form><h3>Raccourcis de Dot</h3><p style="font-size:0.88rem;margin:10px 0">Ils fonctionnent aussi en arrière-plan quand le Hub est ouvert. Choisis des touches libres dans tes autres applications.</p><div data-rows></div><p data-result role="status" style="font-size:0.9rem;margin:12px 0"></p><footer style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="dn-btn" data-defaults>Par défaut</button><button type="button" class="dn-btn" data-cancel>Annuler</button><button type="submit" class="dn-btn dn-selected">Enregistrer</button></footer></form>';
+    '<form><h3>Raccourcis de Dot</h3><p style="font-size:0.88rem;margin:10px 0">Ils fonctionnent aussi en arrière-plan quand le Hub est ouvert. Souris 4 et 5 sont les boutons latéraux. Le jeu peut aussi recevoir ces clics. Choisis des boutons libres.</p><div data-rows></div><p data-result role="status" style="font-size:0.9rem;margin:12px 0"></p><footer style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="dn-btn" data-defaults>Par défaut</button><button type="button" class="dn-btn" data-cancel>Annuler</button><button type="submit" class="dn-btn dn-selected">Enregistrer</button></footer></form>';
   const form = dialog.querySelector('form');
   const result = form.querySelector('[data-result]');
   const save = form.querySelector('[type=submit]');

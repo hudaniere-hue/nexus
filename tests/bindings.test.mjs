@@ -25,6 +25,16 @@ test('Touches · valeurs admissibles et libellés natifs', () => {
   assert.match(describe(defaults, true), /Contrôle \+ Option \+ Espace/);
   assert.match(describe(['6.119', '5.65', '3.38']), /Ctrl \+ Maj \+ F8/);
 });
+test('Touches · boutons latéraux distincts du clavier, avec modificateur obligatoire', () => {
+  const mouse = ['2.5', '2.32', '2.6'];
+  assert.ok(validBindings(mouse));
+  assert.ok(validBindings(['2.6', '3.6', '1.5']));
+  assert.match(describe(mouse), /Appeler · Ctrl \+ Souris 4 .*Raccrocher · Ctrl \+ Souris 5/);
+  assert.match(describe(mouse, true), /Contrôle \+ Souris 4/);
+  assert.match(describe(['2.33', '2.32', '2.34']), /PgUp \(clavier\).*PgDn \(clavier\)/);
+  for (const bad of ['2.1', '2.2', '2.4', '2.7', '2.05', '0.5', '4.6', '2.6'])
+    assert.equal(validBindings([bad, '2.32', '2.6']), false);
+});
 test('Touches · enregistrement atomique et reprise après conflit sans ouvrir de micro', async (t) => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dot-keys-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -61,7 +71,7 @@ test('Touches · enregistrement atomique et reprise après conflit sans ouvrir d
     );
     return status;
   }
-  const keys = ['3.65', '3.66', '3.67'];
+  const keys = ['2.5', '2.32', '2.6'];
   assert.equal(await change(keys), 200);
   assert.deepEqual(savedBindings(root), keys);
   assert.equal(await change(['3.77', '3.66', '3.67']), 409);
