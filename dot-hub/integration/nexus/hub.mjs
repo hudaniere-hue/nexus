@@ -1,4 +1,4 @@
-import { prepareHub, imageDirectory } from './policy.mjs';
+import { prepareHub, imageDirectory, voiceBrief } from './policy.mjs';
 import { readOwn, replaceOwn } from './notebook.mjs';
 import { createServer } from 'node:net';
 import { createServer as httpServer } from 'node:http';
@@ -23,13 +23,25 @@ export async function navigation(root, origin, keys = false) {
     join(root, process.platform === 'win32' ? 'DotVoiceKeys.exe' : 'DotVoiceKeys'),
   );
   const server = httpServer((req, res) => {
+    const preview = keys && req.method === 'GET' && req.url === '/voice-style/' + token;
     if (
       (req.method !== 'GET' && !(keys && req.method === 'POST' && req.url === '/voice/' + token)) ||
       req.headers.host !== '127.0.0.1:' + server.address().port ||
       req.headers.origin !== origin ||
-      (req.url !== '/' + token && !(keys && req.url === '/voice/' + token))
+      (!preview && req.url !== '/' + token && !(keys && req.url === '/voice/' + token))
     ) {
       res.writeHead(403).end();
+      return;
+    }
+    if (preview) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      try {
+        res.end(voiceBrief(root));
+      } catch {
+        res.writeHead(409).end();
+      }
       return;
     }
     if (req.method === 'POST') return void voice.change(req, res, origin);

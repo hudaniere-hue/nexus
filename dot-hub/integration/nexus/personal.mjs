@@ -65,7 +65,7 @@ const spec = [
   [
     'dot_aide',
     'Consulter le guide de Dot à la demande. Choisis un sujet.',
-    { sujet: choice(['raccourcis', 't3', 'memoire', 'connecteurs', 'veille']) },
+    { sujet: choice(['raccourcis', 't3', 'memoire', 'connecteurs', 'veille', 'style']) },
     [],
   ],
   [
