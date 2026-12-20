@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { validateSafePort } from './security.mjs';
 import { codexCommand } from './codex-quota.mjs';
 import { agyQuietEnv } from './quota.mjs';
+import { parseAgyModels, setAgyModels } from '../public/js/models.mjs';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -150,9 +151,24 @@ function keepIfTransient(probed, prev) {
   return { available, version };
 }
 
+// Même cache et même actualisation manuelle que la détection des outils.
+async function probeAgyModels() {
+  const previous = envCache?.value?.agyModels || [];
+  if (customProbeForTests || process.env.NODE_TEST_CONTEXT || process.env.NEXUS_NO_QUOTA) return previous;
+  try {
+    const { stdout } = await execFileAsync('agy', ['models'], {
+      env: agyQuietEnv(), windowsHide: true, timeout: 4000, maxBuffer: 128 * 1024,
+    });
+    const ids = parseAgyModels(stdout);
+    if (setAgyModels(ids)) return ids;
+  } catch { /* Hors ligne, absent ou trop lent. */ }
+  return previous;
+}
+
 async function probeEnvironment(previousTools = null) {
   const cpus = os.cpus();
-  const [agyRaw, claudeRaw, codexRaw, sshRaw, gitRaw, nodeInfo, pythonRaw] = await Promise.all([
+  const [agyModels, agyRaw, claudeRaw, codexRaw, sshRaw, gitRaw, nodeInfo, pythonRaw] = await Promise.all([
+    probeAgyModels(),
     probeTool('agy', ['--version']),
     probeTool('claude', ['--version']),
     probeTool('codex'),
@@ -167,6 +183,7 @@ async function probeEnvironment(previousTools = null) {
   return {
     transient,
     value: {
+      agyModels,
       host: os.hostname(),
       platform: `${os.type()} ${os.release()} (${os.arch()})`,
       cpu: cpus[0]?.model?.trim() || 'CPU inconnu',

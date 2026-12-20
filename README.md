@@ -1,6 +1,6 @@
 # NEXUS pour Mac · Alpha
 
-NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version publique 1.24.0. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
+NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version 1.24.1. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
 
 ## Premier essai
 

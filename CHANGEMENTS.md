@@ -1,5 +1,11 @@
 # Changements
 
+## 1.24.1-mac.alpha.1 (20/12/2026) — Gemini Helium
+
+- Helium remplace Hydrogen dans les menus et pour les anciens choix enregistrés. Les conversations passées restent intactes.
+- Au chargement, NEXUS lit les modèles Gemini et leurs efforts avec `agy models` sur la machine hôte. Résultat conservé dix minutes. Clique sur l’encadré des outils puis rouvre le menu pour actualiser la liste. En cas d’échec, la dernière liste valide ou celle fournie avec NEXUS reste disponible.
+- L’Atelier transmet le modèle et l’effort séparément à T3. La commande Antigravity conserve le niveau dans le nom du modèle.
+
 ## 1.24.0-mac.alpha.1 · Obsidian et Dot V5 sur Mac
 
 - Notes Markdown, liens, carte, recherche ⌘K et guide interactif. La première liaison utilise un dossier vide distinct. Aucun import automatique. Le module Obsidian reste facultatif.

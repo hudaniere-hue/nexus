@@ -76,7 +76,7 @@ function populateModels(selectedModel = '', selectedEffort = '') {
   if (!selModel) return;
 
   const fallback = key === 'claude' ? 'claude-sonnet-5-5' : 'gemini-4-neon';
-  const target = selectedModel && list.some((m) => m.id === selectedModel) ? selectedModel : fallback;
+  const target = findModel(key, selectedModel)?.id || fallback;
   selModel.innerHTML = list
     .map((m) => `<option value="${m.id}" ${m.id === target ? 'selected' : ''}>${m.label}</option>`)
     .join('');
