@@ -7,10 +7,35 @@ import { readOwn, replaceOwn } from './notebook.mjs';
 
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/;
 const refOf = (f) => hash([f.projetId, f.id, f.runId]);
+// Un tour achevé peut rester ouvert sans aucune demande structurée.
+const completed = (f) =>
+  f.statut === 'completed' &&
+  !!f.runId &&
+  !f.enCours &&
+  !f.attend &&
+  !f.accord &&
+  !f.question &&
+  !f.clos &&
+  !f.reporte &&
+  !f.range &&
+  !f.echec &&
+  !f.archived;
 const guard = (f) =>
-  hash([refOf(f), f.titre, f.provider, f.modele, f.attend, f.question, f.accord, f.attend ? f.maj : null]);
-const allowed = (f) => !f.accord && ((f.attend && f.question) || (f.enCours && !f.attend && !f.question));
-const stale = 'Le fil a changé ou n’est plus actif. Refais le point avant de répondre.';
+  hash([
+    refOf(f),
+    f.titre,
+    f.provider,
+    f.modele,
+    f.statut,
+    f.enCours,
+    f.attend,
+    f.question,
+    f.accord,
+    f.attend || completed(f) ? f.maj : null,
+  ]);
+const allowed = (f) =>
+  !f.accord && ((f.attend && f.question) || (f.enCours && !f.attend && !f.question) || completed(f));
+const stale = 'Le fil a changé ou n’est plus disponible. Refais le point avant de répondre.';
 const approval = 'Oui, envoie';
 const consent = (s) => /^oui[\s,]+envoie[.! ]*$/iu.test(s.trim());
 
@@ -55,7 +80,7 @@ export function threads(get, safe, delivery) {
     check(data.disponible === true && Array.isArray(data.fils), 'T3 indisponible sur ce PC.');
     return data.fils.filter(
       (f) =>
-        (includeIdle || (!f.clos && !f.echec && (f.enCours || f.attend))) &&
+        (includeIdle || (!f.clos && !f.archived && !f.echec && (f.enCours || f.attend || completed(f)))) &&
         typeof f.id === 'string' &&
         validId.test(f.id) &&
         f.projetId,
@@ -79,21 +104,25 @@ export function threads(get, safe, delivery) {
                 ? 'échec'
                 : f.enCours
                   ? 'en cours'
-                  : 'inactif',
+                  : completed(f)
+                    ? 'tour terminé · fil ouvert'
+                    : 'inactif',
       reporte: !!f.reporte,
       maj: safe(f.maj, 40),
     };
   }
-  async function display({ ref, recherche }) {
-    check(Boolean(ref) !== Boolean(recherche), 'Précise une référence ou une recherche.');
+  function search(recherche) {
     const terms = norm(recherche).split(' ').filter(Boolean);
-    check(ref || terms.join('').length >= 2, 'Précise le titre ou le projet du fil.');
-    const matches = (await rows(true)).filter((f) => {
-      if (ref) return refOf(f) === ref;
+    check(terms.join('').length >= 2, 'Précise le titre ou le projet du fil.');
+    return (f) => {
       const { titre, projet, agent } = entry(f);
       const info = norm([titre, projet, agent].join(' '));
       return terms.every((t) => info.includes(t));
-    });
+    };
+  }
+  async function display({ ref, recherche }) {
+    check(Boolean(ref) !== Boolean(recherche), 'Précise une référence ou une recherche.');
+    const matches = (await rows(true)).filter(ref ? (f) => refOf(f) === ref : search(recherche));
     if (matches.length !== 1)
       return {
         ouverture: false,
@@ -106,11 +135,16 @@ export function threads(get, safe, delivery) {
     delivery.open(f.id);
     return { ouverture: true, statut: 'Affichage demandé dans NEXUS, sans envoi.', ...entry(f) };
   }
-  async function active({ projet, filtre = 'tous' } = {}) {
+  async function active({ projet, filtre = 'tous', recherche } = {}) {
+    const match = recherche ? search(recherche) : () => true;
     const hits = (await rows()).filter(
       (f) =>
         (!projet || f.projetId === projet) &&
-        (filtre === 'tous' || (filtre === 'attente' ? f.attend : f.enCours)),
+        match(f) &&
+        (filtre === 'tous' ||
+          (filtre === 'attente' && f.attend) ||
+          (filtre === 'en_cours' && f.enCours) ||
+          (filtre === 'termines' && completed(f))),
     );
     return { total: hits.length, fils: hits.slice(0, 40).map(entry) };
   }
@@ -135,15 +169,18 @@ export function threads(get, safe, delivery) {
       texte: safe(q.question, 480),
       choix: Array.isArray(q.options) ? q.options.slice(0, 8).map((o) => safe(o?.label, 140)) : [],
     }));
-    seen = { ref, guard: guard(f), request: request?.key, until: Date.now() + 300000 };
+    const readable = !completed(f) || (raw.statut === 'completed' && messages.length > 0);
+    seen = readable ? { ref, guard: guard(f), request: request?.key, until: Date.now() + 300000 } : null;
     return {
       ...entry(f),
       derniersMessagesAgent: messages,
       questions,
-      reponsePossible: !!delivery?.reply && allowed(f) && (!f.question || request?.questions.length === 1),
+      reponsePossible:
+        readable && !!delivery?.reply && allowed(f) && (!f.question || request?.questions.length === 1),
     };
   }
   async function target(ref) {
+    check(delivery?.reply === true, 'Réponses T3 désactivées.');
     const { projects } = await get('state');
     const f = await find(ref);
     check(seen?.ref === ref && seen.until > Date.now() && seen.guard === guard(f), stale);
@@ -183,7 +220,11 @@ export function threads(get, safe, delivery) {
       ...entry(f),
       brouillon,
       texte,
-      mode: f.attend ? 'réponse à une question' : 'prochain tour',
+      mode: f.attend
+        ? 'réponse à une question'
+        : completed(f)
+          ? 'nouveau tour sur le fil ouvert'
+          : 'prochain tour',
       consigne:
         'Relis mot pour mot le texte et précise le destinataire. Termine ton tour. Attends « ' +
         approval +
@@ -304,6 +345,12 @@ export function localDelivery(options, root) {
           t.latestRunId === f.runId &&
           !t.archived &&
           !t.settled &&
+          (!completed(f) ||
+            (t.status === 'completed' &&
+              !t.snoozed &&
+              !t.waitingForInput &&
+              !t.needsApproval &&
+              !t.needsAnswer)) &&
           t.pendingRequestCount === (f.question ? 1 : 0),
         stale,
       );
