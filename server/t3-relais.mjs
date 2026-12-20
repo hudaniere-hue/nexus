@@ -224,6 +224,9 @@ export function createT3Relay({ port, cible, nexusPort }) {
       res.end(PAGE_NOUVEAU);
       return;
     }
+    // Les aperçus de T3 sont des pièces jointes dans un second cadre.
+    // Ne jamais injecter le pont de l’Atelier dans un document joint.
+    const asset = /^\/api\/assets\/[\w.-]+\/[^/?#]+(?:\?|$)/.test(req.url);
     const wantsPage = (req.method || 'GET') === 'GET' && String(req.headers.accept || '').includes('text/html');
     const wait = () => {
       if (res.headersSent) { res.destroy(); return; }
@@ -237,9 +240,12 @@ export function createT3Relay({ port, cible, nexusPort }) {
     const up = http.request({ host: HOST, port: cible, path: req.url, method: req.method, headers }, (answer) => {
       const out = { ...answer.headers };
       delete out['x-frame-options'];
-      out['content-security-policy'] = rewriteCsp(out['content-security-policy'], ancestors);
-      const html = wantsPage && /^text\/html\b/i.test(String(out['content-type'] || ''));
-      if (wantsPage && answer.statusCode === 503) { answer.resume(); wait(); return; }
+      const isHtml = /^text\/html(?:\s*;|$)/i.test(String(out['content-type'] || ''));
+      // Le navigateur valide chaque parent, y compris le relais T3 entre NEXUS et l’aperçu.
+      const parents = asset && isHtml && answer.statusCode === 200 ? `'self' ${ancestors}` : ancestors;
+      out['content-security-policy'] = rewriteCsp(out['content-security-policy'], parents);
+      const html = wantsPage && !asset && isHtml;
+      if (wantsPage && !asset && answer.statusCode === 503) { answer.resume(); wait(); return; }
       if (!html || answer.statusCode !== 200) {
         res.writeHead(answer.statusCode || 502, out);
         answer.pipe(res);
