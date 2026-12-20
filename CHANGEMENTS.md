@@ -1,8 +1,11 @@
 # Changements
 
-## Après la publication de la 1.25.0
+## 1.25.1-mac.alpha.1 (20/12/2026) — Dot · appel après le message de style
 
-- **Style vocal facultatif** dans Dot. Recharge l’extension Edge 1.2.0 puis NEXUS hors appel. Après accord, un seul message à Google reprend les six préférences à jour avant le premier appel dans un fil neuf. Voir le [guide de configuration](SETUP-DOT.md#style-vocal-facultatif) pour le quota et les limites.
+- **Recharge l’extension Edge Dot 1.2.1 puis NEXUS hors appel.** Si tu utilises une copie de l’extension, remplace son contenu avant de la recharger. Le bouton de mise à jour seul ne suffit pas. Pour une première installation, suis [SETUP-DOT.md](SETUP-DOT.md).
+- Le raccourci reconnaît le fil local que Dot vient de préparer même si le Hub masque les sélecteurs. Un nouvel appel dans ce fil ne renvoie pas les préférences.
+
+- **Style vocal facultatif** dans Dot. Recharge l’extension Edge 1.2.1 puis NEXUS hors appel. Après accord, un seul message à Google reprend les six préférences à jour avant le premier appel dans un fil neuf. Voir le [guide de configuration](SETUP-DOT.md#style-vocal-facultatif) pour le quota et les limites.
 
 ## 1.25.0-mac.alpha.1 (20/12/2026) — Dot et Obsidian · configuration supplémentaire requise
 

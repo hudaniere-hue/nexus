@@ -1,4 +1,4 @@
-# NEXUS 1.25.0-mac.alpha.1 · Activer Dot après la mise à jour
+# NEXUS 1.25.1-mac.alpha.1 · Activer Dot après la mise à jour
 
 **Mise à jour particulière.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. Pour profiter du nouveau Dot, il reste à préparer un coffre, le profil Antigravity et les droits voulus. Les raccourcis demandent aussi une extension Edge. Tu peux conserver l’assistant classique et faire cette configuration plus tard.
 
@@ -115,7 +115,7 @@ node installation/dot-hub.mjs --desactiver
 
 ## Style vocal facultatif
 
-Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.2.0** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
+Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.2.1** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
 
 Avec cette option, sur **This Computer → No Project**, le premier appel par bouton ou raccourci dans un fil vide envoie à Google un message visible qui consomme du quota. Il reprend uniquement les six préférences de dialogue. Dot attend la réponse avant de lancer la voix. Le respect du style dès la première phrase dépend d’Antigravity. Les changements via dot_regler_style sont repris au prochain fil neuf. Un fil existant ne reçoit aucun envoi automatique. Tu peux y copier le rappel manuellement.
 

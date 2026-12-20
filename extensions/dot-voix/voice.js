@@ -58,6 +58,36 @@
     Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(enabled);
   const value = (el) => (el.value ?? el.textContent).replace(/\u200B/g, '').trim();
   const chatPath = () => /^\/c\/[a-f0-9-]{36}$/i.test(location.pathname);
+  const noProject = () =>
+    new URLSearchParams(location.search).getAll('project').every((p) => !p || p === 'outside-of-project');
+  // Only remember the local chat created by our own send, in this Hub frame.
+  // Its title, project query and memo button may all disappear after navigation.
+  let preparedPath = '';
+  function destinationControls() {
+    return Array.from(document.querySelectorAll('button,[role="button"]'))
+      .filter(enabled)
+      .map((el) => (el.getAttribute('aria-label') || el.title || el.textContent || '').trim())
+      .filter((name) => /^(Where the agent runs|Select project|Remote\b)/i.test(name));
+  }
+  const conflict = (name) => !labels.local.test(name) && !labels.project.test(name);
+  function localChat(start, editor) {
+    if (!chatPath() || !noProject()) return false;
+    const controls = destinationControls();
+    if (controls.some(conflict)) return false;
+    if (preparedPath === location.pathname) {
+      return (
+        start?.matches('button[data-testid="voice-start-button"]') &&
+        editor.closest(selector('agent-input-box'))?.contains(start)
+      );
+    }
+    return (
+      (find('local') && find('project')) ||
+      (!controls.length &&
+        / - Standalone - Antigravity CLI$/i.test(document.title.trim()) &&
+        new URLSearchParams(location.search).get('project') === 'outside-of-project' &&
+        find('memo'))
+    );
+  }
   const blocked = () =>
     [
       'input-attachment',
@@ -74,10 +104,9 @@
     sequence = 0,
     submitted = false;
   function localHome() {
-    const project = new URLSearchParams(location.search).get('project');
     return (
       location.pathname === '/' &&
-      (!project || project === 'outside-of-project') &&
+      noProject() &&
       find('local') &&
       find('project') &&
       !find('end') &&
@@ -178,11 +207,17 @@
         if (!chatPath()) continue;
         path = location.pathname;
         submitted = false;
-        const project = new URLSearchParams(location.search).get('project');
-        if (project && project !== 'outside-of-project') return 'styleWait';
+        if (!noProject()) return 'styleWait';
         const messages = visible('user-message-content');
-        if (messages.length > 1 || (messages.length && value(messages[0]) !== text)) return 'styleWait';
+        if (messages.length > 1) return 'styleWait';
+        if (messages.length && value(messages[0])) {
+          if (value(messages[0]).replace(/\s+/gu, ' ') !== text) return 'styleWait';
+          if (destinationControls().some(conflict)) return 'local';
+          // A delayed reply or cancelled start must not break the next explicit shortcut.
+          preparedPath = path;
+        }
         const ready =
+          preparedPath === path &&
           messages.length === 1 &&
           !blocked() &&
           find('start') &&
@@ -214,24 +249,9 @@
       if (find('end')) return 'active';
       const inputs = fields();
       if (inputs.length !== 1 || value(inputs[0]) || blocked()) return 'draft';
-      // Les sélecteurs disparaissent dans une conversation déjà ouverte.
-      // Aucun changement de cible. Utiliser uniquement le bouton d'appel du compositeur.
-      const selector = Array.from(document.querySelectorAll('button,[role="button"]')).some(
-        (el) =>
-          enabled(el) &&
-          /^(Where the agent runs|Select project|Remote\b)/i.test(
-            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim(),
-          ),
-      );
-      const inChat =
-        conversation &&
-        !selector &&
-        / - Standalone - Antigravity CLI$/i.test(document.title.trim()) &&
-        new URLSearchParams(location.search).get('project') === 'outside-of-project' &&
-        find('memo') &&
-        find('start');
-      if (!inChat && (!find('local') || !find('project'))) return 'local';
-      if (!find('start')) return 'draft';
+      const start = find('start');
+      if (chatPath() ? !localChat(start, inputs[0]) : !localHome()) return 'local';
+      if (!start) return 'draft';
       if (autoStyle && !prepared && !chatPath()) return prepare(inputs[0]);
     } else if (!find('end')) return 'inactive';
     const target = action === 'mute' && find('unmute') ? 'unmute' : action;
