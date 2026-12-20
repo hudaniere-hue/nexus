@@ -11,7 +11,7 @@ import { buildProjectContext, buildProjectToolsBlock } from './project-context.m
 import { t3Config, t3Env, t3Program } from './t3-config.mjs';
 import { sonderT3, t3GardienEtat } from './t3-gardien.mjs';
 import { nouveauFilPath } from './t3-relais.mjs';
-import { EFFORT_ORDER, resolveModelChoice } from '../public/js/models.mjs';
+import { EFFORT_ORDER, clampEffort, findModel } from '../public/js/models.mjs';
 
 const VALID_PROVIDERS = new Set(['claudeAgent', 'antigravity']);
 const T3_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
@@ -604,14 +604,12 @@ export async function discuter(projet, inputOrText, legacyModel) {
   if (provider === 'claudeAgent') {
     if (!modelArg) modelArg = 'claude-sonnet-5-5';
     if (effort) optionArgs = ['--option', `effort=${effort}`];
-  } else if (provider === 'antigravity') {
-    if (modelArg) {
-      try {
-        const resolved = resolveModelChoice('agy', modelArg, effort || 'medium');
-        modelArg = resolved.modelArg;
-      } catch {
-        // Modèle déjà validé par MODEL_SLUG_RE (ex. slug natif T3 avec effort inclus)
-      }
+  } else if (provider === 'antigravity' && modelArg) {
+    // T3 attend le modèle seul et l’effort à part. Les noms propres à T3 restent inchangés.
+    const model = findModel('agy', modelArg);
+    if (model) {
+      modelArg = model.id;
+      if (!model.noEffort) optionArgs = ['--option', `thought_level=${clampEffort(model, effort || 'medium')}`];
     }
   }
 

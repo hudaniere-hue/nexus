@@ -62,7 +62,7 @@ Pourquoi : Gemini a son propre quota (Antigravity), souvent large ; il fait bien
 nexus fil creer --projet <id> --agent agy --effort medium --titre "Relecture du plan" --question-fichier question.md --joindre plan.md notes.txt --attendre
 ```
 
-- Sans `--modele` : `gemini-4-neon`. Autres modèles : `gemini-4-carbon`, `gemini-4-hydrogen` (effort low à high ou xhigh), `gemini-pro-orchestrator…` (sans effort). `agy models` donne la liste à jour sur ce PC.
+- Sans `--modele` : `gemini-4-neon`. Autres modèles : `gemini-4-carbon`, `gemini-helium` (effort low à high ou xhigh), `gemini-pro-orchestrator…` (sans effort). `agy models` donne la liste à jour sur ce PC.
 - Effort : `low` (rapide), `medium` (par défaut), `high` et plus (long, un seul à la fois dans la file). Sans délai donné, le temps laissé suit l'effort (5 min en low, 10 en medium, 20 en high…).
 - `--projet <id>` : NEXUS ajoute l'état et les consignes du projet en tête, et ouvre le dossier du projet à Gemini **en lecture**. Il lit les fichiers lui-même : donne-lui des chemins, ne recopie pas leur contenu.
 - Fichiers joints (`--joindre`, 10 au plus, 20 Mo) : copiés à part et ouverts en lecture. Préfère-les à un long texte collé. Au-delà de 20 000 caractères, NEXUS met de toute façon le surplus dans un fichier.

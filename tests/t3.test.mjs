@@ -184,8 +184,29 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
     assert.equal(r2.status, 200);
     const start2 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
     assert.ok(start2.args.includes('antigravity'));
-    assert.ok(start2.args.includes('gemini-4-neon-high'));
+    // T3 veut le modèle seul et l'effort en option (le nom « gemini-4-neon-high » est refusé par T3).
+    assert.deepEqual(start2.args.slice(start2.args.indexOf('--model'), start2.args.indexOf('--model') + 4), ['--model', 'gemini-4-neon', '--option', 'thought_level=high']);
     assert.equal(start2.input, 'Analyse le module');
+
+    calls = [];
+    const r3 = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Planifie', provider: 'antigravity', modele: 'gemini-pro-orchestrator-neon', effort: 'medium', avecContexte: false }),
+    });
+    assert.equal(r3.status, 200);
+    const start3 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
+    assert.ok(start3.args.includes('gemini-pro-orchestrator-neon'));
+    assert.ok(!start3.args.includes('--option'), 'Orchestrator : pas de réglage d’effort dans T3');
+
+    calls = [];
+    const legacy = await apiJson('/api/t3/discuter', {
+      method: 'POST',
+      body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Reprise', provider: 'antigravity', modele: 'gemini-4-hydrogen', effort: 'xhigh', avecContexte: false }),
+    });
+    assert.equal(legacy.body.modele, 'gemini-helium');
+    const start = calls.find(c => c.args[0] === 'thread' && c.args[1] === 'start');
+    const i = start.args.indexOf('--model');
+    assert.deepEqual(start.args.slice(i, i + 4), ['--model', 'gemini-helium', '--option', 'thought_level=xhigh']);
   });
 
   it('GET /api/home remonte les fils T3 en attente, en cours et les compteurs projet', async () => {

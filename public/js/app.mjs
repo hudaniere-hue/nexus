@@ -1,5 +1,5 @@
 import { api } from './api.mjs';
-import { setLocalModels } from './models.mjs';
+import { setAgyModels, setLocalModels } from './models.mjs';
 import { hydrateIcons } from './icons.mjs';
 import { demarrerTheme } from './theme.mjs';
 import { demarrerMiseAJour } from './mise-a-jour.mjs';
@@ -704,6 +704,7 @@ function navigate(viewName) {
 
 async function refreshState({ silent = false, force = false } = {}) {
   const [data,config]=await Promise.all([api.getState(force),notesConfiguration()]);
+  setAgyModels(data.env?.agyModels);
   appState.data=data;
   appState.data.obsidian=config;
   document.getElementById('nc-nav').hidden=!config;

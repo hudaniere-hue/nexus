@@ -39,7 +39,7 @@ export const MODEL_CATALOG = {
     { id: '', label: 'Par défaut (réglage d’Antigravity)', efforts: EFFORT_ORDER },
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], effortInName: true },
     { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: ['low', 'medium', 'high'], effortInName: true },
-    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: ['low', 'medium', 'high', 'xhigh'], effortInName: true },
+    { id: 'gemini-helium', label: 'Gemini Helium', efforts: ['low', 'medium', 'high', 'xhigh'], effortInName: true },
     // Orchestrator : effort refusé par agy (« --effort is not supported »), géré par le modèle lui-même.
     { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', efforts: ['medium'], noEffort: true },
     { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', efforts: ['medium'], noEffort: true },
@@ -50,6 +50,41 @@ export const MODEL_CATALOG = {
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 — via Antigravity, quota faible', efforts: ['low', 'medium', 'high'], effortInName: true },
   ],
 };
+
+// agy peut encore annoncer les deux noms ensemble. Ne jamais déduire une
+// équivalence de la seule disparition d’un modèle.
+const AGY_BASE = MODEL_CATALOG.agy;
+const HYDROGEN = 'gemini-4-hydrogen';
+const GEMINI_VARIANT = /^(gemini-[a-z0-9]+(?:[.-][a-z0-9]+)*)-(low|medium|high|xhigh|max)$/;
+
+/** N’expose ni les libellés de la CLI ni ses messages à la page. */
+export function parseAgyModels(text) {
+  const ids = String(text || '').split(/\r?\n/).map(line => line.trim().split(/\s+/, 1)[0]);
+  return [...new Set(ids.filter(id => id.length <= 61 && GEMINI_VARIANT.test(id)))];
+}
+
+/** Même catalogue côté serveur et menus. Garder les modèles intégrés pour les
+ * postes distants, ainsi que les règles propres à Claude et aux Orchestrator. */
+export function setAgyModels(ids) {
+  const groups = new Map();
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (typeof id !== 'string' || id.length > 61) continue;
+    const match = GEMINI_VARIANT.exec(id);
+    if (!match) continue;
+    const [, family, effort] = match;
+    if (family === HYDROGEN || family.startsWith('gemini-pro-orchestrator')) continue;
+    if (!groups.has(family)) groups.set(family, new Set());
+    groups.get(family).add(effort);
+  }
+  if (!groups.size) return false;
+  const models = new Map(AGY_BASE.filter(m => m.id.startsWith('gemini-') && m.effortInName).map(m => [m.id, m]));
+  for (const [id, levels] of groups) {
+    const label = models.get(id)?.label || id.replaceAll('-', ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+    models.set(id, { id, label, efforts: EFFORT_ORDER.filter(e => levels.has(e)), effortInName: true });
+  }
+  MODEL_CATALOG.agy = [AGY_BASE[0], ...models.values(), ...AGY_BASE.filter(m => m.id && !models.has(m.id))];
+  return true;
+}
 
 /**
  * IA locale (Ollama, carte graphique de ce PC, version 1.9.0, fiche B4b) : aucun quota. L'effort y règle la
@@ -88,6 +123,7 @@ export function catalogKey(agent) {
 }
 
 export function findModel(agent, modelId) {
+  if (catalogKey(agent) === 'agy' && modelId === HYDROGEN) modelId = 'gemini-helium';
   const list = MODEL_CATALOG[catalogKey(agent)];
   const found = list.find((m) => m.id === (modelId || ''));
   if (found) return found;
@@ -135,6 +171,7 @@ export function resolveModelChoice(agent, modelId, effort) {
 
 /** Options HTML du menu des modèles (les libellés sont sûrs : constantes ci-dessus). */
 export function modelOptionsHtml(agent, selectedId) {
+  selectedId = findModel(agent, selectedId)?.id;
   return MODEL_CATALOG[catalogKey(agent)]
     .map((m) => `<option value="${m.id}" ${m.id === (selectedId || '') ? 'selected' : ''}>${m.label}</option>`)
     .join('');
