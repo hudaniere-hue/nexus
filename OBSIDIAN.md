@@ -1,5 +1,9 @@
 # Obsidian dans NEXUS
 
+> **Mise à jour particulière · Dot 1.25.0.** Le bouton « Mettre à jour » installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> Ouvre **Configurer Dot · 1.25** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément.
+
 Un **coffre** est un dossier de notes Markdown. Chaque note est un fichier `.md` lisible sur ton PC. Tu peux commencer dans NEXUS et ouvrir les mêmes fichiers dans Obsidian quand tu veux. L’application et son extension sont facultatives.
 
 ## Premier essai

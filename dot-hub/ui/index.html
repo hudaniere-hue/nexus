@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Dot · Assistant personnel</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.mjs"></script>
+  </head>
+  <body>
+    <div id="layout">
+      <button id="veil" aria-label="Fermer le menu" data-do="menu" hidden></button>
+      <aside id="rail" aria-label="Navigation"></aside>
+      <main>
+        <header id="head"></header>
+        <div id="banner"></div>
+        <section id="workspace">
+          <div id="scroll">
+            <div id="content"><p class="loading">Ouverture de Dot…</p></div>
+          </div>
+          <div id="compose"></div>
+        </section>
+      </main>
+    </div>
+    <dialog id="modal" aria-labelledby="modal-heading"></dialog>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

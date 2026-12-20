@@ -1,5 +1,9 @@
 # NEXUS : mode d'emploi pour l'IA
 
+> **Mise à jour particulière · Dot 1.25.0.** Le bouton « Mettre à jour » installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
+
 Tu es Codex, Claude Code ou Gemini par Antigravity sur le PC d'une personne qui a installé NEXUS. Ce guide dit comment t'en servir : mémoire des projets, délégation à Gemini (y compris pour créer des fichiers), file d'attente, pièges connus. Pour installer ou mettre à jour NEXUS, c'est `INSTALLER.md`.
 
 Dans ce guide, `NEXUS` est le dossier de NEXUS et `nexus` veut dire `node "NEXUS\outils\nexus.mjs"`. NEXUS doit tourner (page http://127.0.0.1:4242). S'il ne répond pas, dis-le en une ligne et continue sans lui.

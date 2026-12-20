@@ -1,5 +1,16 @@
 # Changements
 
+## 1.25.0 (20/12/2026) — Dot et Obsidian · configuration supplémentaire requise
+
+**Mise à jour particulière · Dot 1.25.0.** Le bouton « Mettre à jour » installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+
+- Ouvre **Configurer Dot · 1.25** dans NEXUS et transmets la consigne à ton IA. Le [guide de Dot](dot-hub/GUIDE-DOT.md) couvre les usages au quotidien.
+- Le volet Antigravity accompagne la navigation. Texte et voix utilisent le Hub local en mode This Computer → No Project. L’extension Edge et le programme des touches sont nécessaires pour les raccourcis globaux.
+- La mémoire personnelle se range dans un coffre Obsidian, séparément des notes de projet. Le Hub exige un accord pour la lecture à la demande des états et journaux de tous les projets, même privés, par Google.
+- Les connecteurs, la lecture des fils T3 et l’envoi après relecture et confirmation sont à autoriser séparément. Les comptes et données personnelles restent hors de l’archive.
+
+**IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
+
 ## 1.24.1 (20/12/2026) — Gemini Helium, quotas Claude Code et menu simplifié
 
 - **Aperçus HTML dans les fils T3.** Les pages intégrées aux messages peuvent de nouveau s’afficher dans l’Atelier. Elles restent isolées de la conversation et ne reçoivent pas le script de navigation de NEXUS.

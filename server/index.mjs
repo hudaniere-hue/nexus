@@ -346,7 +346,7 @@ function lightRun(r) {
   return out;
 }
 
-async function handleApi(req, res, urlObj, dot, notes) {
+async function handleApi(req, res, urlObj, dot, notes, dotPanel) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
   if (pathname.startsWith('/api/notes/') || /^\/api\/projects\/[\w-]+\/obsidian$/.test(pathname)) {
@@ -384,6 +384,7 @@ async function handleApi(req, res, urlObj, dot, notes) {
       const body = await readBodyJson(req);
       const occupe = async () => {
         const raisons = [];
+        if (dotPanel?.hubOpen) raisons.push('Ferme le Hub de Dot avant la mise à jour pour préserver ton appel et tes brouillons.');
         if (dot.busy) raisons.push('Dot est en train de travailler.');
         const q = queueState();
         const tourne = Object.values(q.lanes).reduce((n, l) => n + l.running.length, 0);
@@ -1766,6 +1767,18 @@ export async function createNexusServer({ dotOptions } = {}) {
   await recoverFonds().catch((err) => console.error('[NEXUS] Travaux de fond au démarrage :', err?.message || err));
   if (!process.env.NEXUS_NO_DRIVE_WATCH) startDriveWatcher();
   const remoteAccess = await loadRemoteAccess();
+  // Activation locale explicite. Le profil de Dot est indépendant de la copie Git.
+  let dotPanel;
+  const dotData = path.join(getDataPaths().dataDir, '.local', 'dot-hub');
+  try {
+    const settings = JSON.parse(await fs.readFile(path.join(dotData, 'hub', 'dot-options.json'), 'utf8'));
+    if (settings.enabled === true && settings.projects === 'all-state-journal' && !process.env.NEXUS_NO_DOT) {
+      const { cockpit } = await import('../dot-hub/integration/nexus/host.mjs');
+      dotPanel = cockpit({ simulation: false, nexusRoot: ROOT_DIR, profileRoot: dotData });
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn('Hub Dot non disponible. Vérifie la configuration locale.');
+  }
   const dot = dotHost({ readBodyJson, sendJson }, dotOptions);
   let lastRemoteTry = Date.now();
   const notes = createNotes({ getPort: () => server.address()?.port || getConfiguredPort(), sendJson, readBodyJson });
@@ -1781,10 +1794,17 @@ export async function createNexusServer({ dotOptions } = {}) {
         return sendError(res, refusal.status, refusal.message);
       }
       const urlObj = new URL(req.url || '/', `http://${HOST}`);
+      if (urlObj.pathname.startsWith('/api/dot-pc/')) {
+        if (!dotPanel || req.socket.localPort !== 4242) {
+          if (req.method === 'POST' && req.url === '/api/dot-pc/status') return sendJson(res, 200, { enabled: false });
+          return sendError(res, 403, 'Hub local désactivé.');
+        }
+        return await dotPanel.handle(req, res, sendJson);
+      }
       if (urlObj.pathname.startsWith('/api/')) {
         // Qui appelle (page, ou outil de Claude Code) : noté dans l'historique des demandes lancées.
         await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () =>
-          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes)));
+          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes, dotPanel)));
       } else {
         await handleStatic(res, urlObj);
       }
@@ -1804,6 +1824,7 @@ export async function createNexusServer({ dotOptions } = {}) {
       }
     }
   });
+  server.once('close',()=>dotPanel?.close());
   server.nexusRemote = remoteAccess;
   server.once('close', () => { server.notesClosed = notes.close(); });
   server.once('listening', () => dot.start());

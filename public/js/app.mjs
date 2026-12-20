@@ -24,7 +24,7 @@ import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs
 import { notesConfiguration, attachNotes, manageNotes, noteCreated, renderNotes, notesPalette, refreshNotesPalette } from './views/notes/atelier.mjs';
 import { afficherPillsNav, montrerT3, ouvrirDansT3, preparerPassage } from './views/t3.mjs';
 import { initApercu, toggleApercuPanel } from './views/t3-apercu.mjs';
-import { initDot, showDotView } from './dot/ui.mjs';
+import { initDot, showDotView } from './dot/panel.mjs';
 
 const VIEW_META = {
   obsidian: { title: 'Obsidian', subtitle: 'Notes, liens et mémoire des projets' },

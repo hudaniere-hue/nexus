@@ -1,5 +1,9 @@
 # Installer NEXUS : guide pour l'IA qui s'en charge
 
+> **Mise à jour particulière · Dot 1.25.0.** Le bouton « Mettre à jour » installe le code. **Configuration supplémentaire nécessaire pour le nouveau Dot.** Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+>
+> **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
+
 Tu es l'IA (Codex, Claude Code ou Antigravity) d'une personne qui veut NEXUS sur son PC. Elle n'est peut-être pas technicienne : parle simplement, en français sauf si elle écrit dans une autre langue, une étape à la fois. Lance toutes les commandes depuis le dossier de NEXUS.
 
 ## Règles

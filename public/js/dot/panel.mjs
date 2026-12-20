@@ -1,0 +1,362 @@
+import * as mobile from './ui.mjs';
+
+const pc =
+  typeof window !== 'undefined' &&
+  location.protocol === 'http:' &&
+  ['localhost', '127.0.0.1'].includes(location.hostname) &&
+  window === window.top &&
+  (await fetch('/api/dot-pc/status', {
+    method: 'POST',
+    headers: { 'X-Dot-Panel': 'open', 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(3500),
+  })
+    .then(async (r) => r.ok && (await r.json()).enabled === true)
+    .catch(() => false));
+const slots = new Map();
+let root,
+  note,
+  memoryButton,
+  selected,
+  full = false,
+  drawer = false,
+  closing = Promise.resolve();
+let copied = false;
+let openThread;
+const voiceMessages = {
+  local: 'Choisis This Computer et No Project pour appeler.',
+  draft: 'Démarrage impossible. Vérifie le brouillon ou le bouton d’appel.',
+  started: 'Appel en cours.',
+  muted: 'Micro coupé.',
+  unmuted: 'Micro réactivé.',
+  ended: 'Appel terminé.',
+  inactive: 'Aucun appel détecté.',
+  active: 'Appel déjà en cours.',
+  cancelled: 'Commande annulée.',
+  absent: 'Hub introuvable. Vérifie le volet Dot.',
+  unknown: 'Commande vocale indisponible.',
+  unconfirmed: 'Action non confirmée. Vérifie l’appel dans Dot.',
+  focus: 'Vérifie l’état de l’appel dans Dot.',
+  offline: 'Raccourcis indisponibles.',
+};
+function keyStatus(slot, status) {
+  if (slots.get('hub') !== slot) return;
+  clearTimeout(slot.guard);
+  if (/^keys-[123]*$/.test(status)) {
+    const names = ['Espace', 'M', 'Fin'];
+    const missing = names.filter((_, i) => !status.includes(String(i + 1)));
+    slot.shortcuts = missing.length
+      ? 'Raccourcis occupés · Ctrl + Alt + ' + missing.join(', ')
+      : 'Ctrl + Alt + Espace pour appeler, M pour le micro, Fin pour raccrocher.';
+  } else if (voiceMessages[status]) {
+    slot.note = voiceMessages[status];
+    if (status === 'offline') slot.shortcuts = '';
+  }
+  render();
+}
+function connectVoice(slot) {
+  if (slots.get('hub') !== slot) return;
+  slot.voice?.close();
+  slot.control?.close();
+  clearTimeout(slot.guard);
+  const channel = new MessageChannel();
+  slot.control = channel.port1;
+  slot.guard = setTimeout(() => {
+    slot.shortcuts = 'Raccourcis en jeu · extension Dot non détectée dans ce navigateur.';
+    render();
+  }, 4000);
+  slot.control.onmessage = ({ data }) => {
+    if (slots.get('hub') !== slot || slot.control !== channel.port1) return;
+    if (data !== 'connected') {
+      keyStatus(slot, data);
+      return;
+    }
+    clearTimeout(slot.guard);
+    const voice = (slot.voice = new EventSource(slot.keysUrl));
+    voice.addEventListener('voice', (e) => {
+      if (slots.get('hub') !== slot || slot.voice !== voice) return;
+      const [stamp, action] = e.data.split(' ');
+      if (['start', 'mute', 'end'].includes(action)) {
+        const at = Number(stamp);
+        if (Number.isSafeInteger(at) && Math.abs(Date.now() - at) < 1200) {
+          slot.control.postMessage({ action, at });
+          clearTimeout(slot.guard);
+          slot.guard = setTimeout(() => keyStatus(slot, 'unconfirmed'), 6000);
+        }
+      } else if (action) keyStatus(slot, action);
+    });
+    voice.onerror = () => {
+      if (slot.voice === voice) keyStatus(slot, 'offline');
+    };
+  };
+  slot.frame.contentWindow.postMessage('dot-voice-connect', slot.origin, [channel.port2]);
+}
+function monitor(slot, key, keys) {
+  const [port, token] = key.split('.');
+  if (keys) slot.keysUrl = 'http://127.0.0.1:' + port + '/voice/' + token;
+  const stream = (slot.stream = new EventSource('http://127.0.0.1:' + port + '/' + token));
+
+  stream.onmessage = async ({ data: id }) => {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/.test(id)) return;
+    slot.last = id;
+    try {
+      const res = await fetch('/api/t3/fils?force=1', {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      });
+      const f = (await res.json()).fils.find((f) => f.id === id);
+      if (!f?.page || decodeURIComponent(new URL(f.page).pathname.split('/').pop()) !== id) throw Error();
+      if (slots.get('hub') !== slot || slot.last !== id) return;
+      reduce();
+      openThread({ projectId: f.projetId, threadUrl: f.page });
+    } catch {
+      slot.note = 'Affichage automatique impossible. Ouvre le fil depuis l’Atelier T3.';
+      render();
+    }
+  };
+}
+function projectId() {
+  return location.hash.match(/^#\/(?:projets|connaissances)\/([\w-]{1,80})(?:\/|$)/)?.[1] || '';
+}
+function syncProject() {
+  const slot = slots.get('hub');
+  if (slot?.lease) void leaseRequest(slot.lease, 'pulse');
+}
+function leaseRequest(key, op) {
+  return fetch('/api/dot-pc/' + op, {
+    method: 'POST',
+    keepalive: true,
+    signal: AbortSignal.timeout(10000),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Dot-Panel': 'open',
+      'X-Dot-Lease': key,
+      ...(op === 'pulse' ? { 'X-Dot-Project': projectId() } : {}),
+    },
+  }).catch(() => {});
+}
+
+function release(key) {
+  closing = Promise.all([closing, leaseRequest(key, 'close-hub')]);
+}
+function drop(mode) {
+  const slot = slots.get(mode);
+  slots.delete(mode);
+  slot?.frame?.remove();
+  if (mode !== 'dot' && slot?.lease) release(slot.lease);
+  clearInterval(slot?.timer);
+  clearTimeout(slot?.guard);
+  slot?.stream?.close();
+  slot?.voice?.close();
+  slot?.control?.close();
+}
+
+// Ne jamais déplacer les cadres dans le DOM : le navigateur les rechargerait.
+function render() {
+  root.hidden = !full && !drawer;
+  root.classList.toggle('dn-drawer', drawer);
+  document.body.classList.toggle('in-dot', full);
+  for (const toggle of document.querySelectorAll('[data-dot-toggle]'))
+    toggle.setAttribute('aria-expanded', String(drawer));
+  for (const btn of root.querySelectorAll('[data-mode]')) {
+    const current = btn.dataset.mode === selected;
+    btn.classList.toggle('dn-selected', current);
+    btn.setAttribute('aria-pressed', String(current));
+  }
+  for (const [mode, slot] of slots) if (slot.frame) slot.frame.hidden = mode !== selected;
+  note.textContent = [slots.get(selected)?.note || 'Choisis une activité.', slots.get(selected)?.shortcuts]
+    .filter(Boolean)
+    .join(' ');
+  root.querySelector('[data-close-hub]').hidden = selected !== 'hub' || !slots.get('hub')?.frame;
+  if (copied && selected === 'hub' && slots.get('hub')?.frame)
+    note.textContent =
+      'Bilan copié. Colle-le dans la zone de saisie avec Ctrl + V, puis vérifie avant envoi.';
+}
+async function open(mode) {
+  selected = mode;
+  if (slots.has(mode)) {
+    render();
+
+    return;
+  }
+  const slot = { note: 'Ouverture de Dot…' };
+  slots.set(mode, slot);
+  render();
+  try {
+    if (mode !== 'dot') await closing;
+    if (slots.get(mode) !== slot) return;
+    const request = () =>
+      fetch('/api/dot-pc/' + mode, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Dot-Panel': 'open' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(mode === 'hub' ? 25000 : 13000),
+      });
+    let response = await request();
+    if (mode === 'hub' && response.status === 409) {
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+      if (slots.get(mode) !== slot) return;
+      response = await request();
+    }
+    const data = await response.json();
+    if (slots.get(mode) !== slot) {
+      if (mode !== 'dot' && data.lease) release(data.lease);
+      return;
+    }
+    if (!response.ok) throw Error(data.error);
+    if (mode === 'hub') {
+      const address = new URL(data.url);
+      const key = address.searchParams.get('dot');
+      const keys = address.searchParams.get('keys') === '1';
+      address.searchParams.delete('keys');
+      if (key && /^\d{1,5}\.[0-9a-f]{48}$/.test(key)) {
+        address.searchParams.delete('dot');
+        data.url = address.href;
+      }
+      if (!/^http:\/\/(?:localhost|127\.0\.0\.1):\d+\/#[^\s]{20,128}$/.test(data.url))
+        throw Error('Adresse Antigravity invalide.');
+      if (key) monitor(slot, key, keys);
+      slot.timer = setInterval(async () => {
+        const res = await leaseRequest(slot.lease, 'pulse');
+        if (res?.ok && (await res.json()).closed && slots.get(mode) === slot) {
+          drop(mode);
+          render();
+          if (selected === mode) note.textContent = 'Hub fermé. Clique sur Antigravity pour le rouvrir.';
+        }
+      }, 30000);
+    } else if (!/^http:\/\/127\.0\.0\.1:\d+\/#[a-f0-9]{64}$/.test(data.url)) throw Error('Session invalide.');
+    slot.lease = data.lease;
+    slot.origin = new URL(data.url).origin;
+    const frame = (slot.frame = document.createElement('iframe'));
+    if (slot.keysUrl && !data.simulation) frame.addEventListener('load', () => connectVoice(slot));
+    frame.title = mode === 'hub' ? 'Antigravity' : 'Dot';
+    frame.referrerPolicy = 'no-referrer';
+    frame.allow = "microphone 'src'; clipboard-write 'src'";
+    frame.style.cssText = 'border:0;width:100%;flex:1;min-height:0';
+    if (mode === 'hub') frame.allow = "microphone 'src'; autoplay 'src'; clipboard-write 'src'";
+    frame.src = data.url;
+    slot.note =
+      (data.simulation ? 'Simulation · ' : '') +
+      (mode === 'hub'
+        ? 'Pour appeler, choisis This Computer → No Project, puis Start Voice mode.'
+        : 'Sources et suivis locaux. La mémoire personnelle se trouve dans Obsidian.');
+    root.append(frame);
+    if (mode === 'hub') syncProject();
+    render();
+  } catch (e) {
+    if (slots.get(mode) !== slot) return;
+    drop(mode);
+    render();
+    if (selected === mode) note.textContent = e.message || 'Ouverture impossible. Réessaie.';
+  }
+}
+function reduce() {
+  drawer = false;
+  render();
+}
+export function initDot(ctx) {
+  const notice = document.getElementById('dot-setup');
+  if (notice && !pc && ['127.0.0.1', 'localhost'].includes(location.hostname) && window === window.top) {
+    const key = 'nexus.dot.setup.1.25';
+    notice.hidden = false;
+    try {
+      notice.hidden = localStorage.getItem(key) === 'seen';
+    } catch {}
+    document.getElementById('dot-setup-hide').onclick = () => {
+      notice.hidden = true;
+      try {
+        localStorage.setItem(key, 'seen');
+      } catch {}
+    };
+  }
+  if (!pc) return mobile.initDot(ctx);
+  if (root) return;
+  openThread = ctx.openT3;
+  root = document.getElementById('dot-workspace');
+  if (window !== window.top) {
+    root.textContent = 'Ouvre directement le cockpit local pour utiliser Dot.';
+    return;
+  }
+  root.innerHTML = `<header class="dn-header dn-subnav" style="flex-wrap:wrap;gap:6px">
+    <i class="dn-orb" aria-hidden="true"></i>
+    <button class="dn-btn" type="button" data-mode="hub">Antigravity</button>
+    <button class="dn-btn" type="button" data-memory title="Ouvrir la mémoire personnelle dans Obsidian">Mémoire ↗</button>
+    <button class="dn-btn" type="button" data-mode="dot">Contexte et suivis</button>
+    <a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>
+    <button class="dn-btn dn-drawer-only" type="button" data-reduce style="margin-left:auto">Réduire</button>
+    <button class="dn-btn" type="button" data-close-hub hidden>Fermer Dot</button>
+    <small role="status"></small>
+  </header>`;
+  note = root.querySelector('small');
+  memoryButton = root.querySelector('[data-memory]');
+  memoryButton.onclick = async () => {
+    try {
+      const response = await fetch('/api/dot-pc/memory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Dot-Panel': 'open' },
+        cache: 'no-store',
+      });
+      const { url } = await response.json();
+      if (!response.ok || !url?.startsWith('obsidian://open?')) throw Error();
+      location.href = url;
+    } catch {
+      note.textContent = 'Ouvre « Dot personnel » dans ton coffre Obsidian.';
+    }
+  };
+  root.querySelector('[data-reduce]').onclick = reduce;
+  root.querySelector('[data-close-hub]').onclick = () => {
+    if (
+      !window.confirm(
+        'Fermer Antigravity ? Un appel en cours sera interrompu et les brouillons non envoyés peuvent être perdus.',
+      )
+    )
+      return;
+    copied = false;
+    drop('hub');
+    if (drawer) reduce();
+    else render();
+  };
+  for (const button of root.querySelectorAll('[data-mode]'))
+    button.onclick = () => {
+      copied = false;
+      void open(button.dataset.mode);
+    };
+  for (const toggle of document.querySelectorAll('[data-dot-toggle]')) {
+    toggle.title = 'Afficher ou réduire Dot sans quitter cette page';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.onclick = () => {
+      if (drawer) return reduce();
+      drawer = !full;
+      void open('hub');
+    };
+  }
+  window.addEventListener('message', ({ source, origin, data }) => {
+    const slot = slots.get('dot');
+    if (!slot?.frame || source !== slot.frame.contentWindow || origin !== slot.origin) return;
+    if (data?.type === 'dot-ready') {
+      slot.frame.contentWindow.postMessage({ type: 'dot-panel' }, slot.origin);
+    }
+    if (data?.type === 'dot-copied' && selected === 'dot' && !root.hidden) {
+      copied = true;
+      void open('hub');
+    }
+  });
+  window.addEventListener('hashchange', syncProject);
+  window.addEventListener('pagehide', () => {
+    drop('dot');
+    drop('hub');
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && (full || drawer)) void open(selected);
+  });
+  render();
+}
+export function showDotView(visible) {
+  if (!pc) return mobile.showDotView(visible);
+  if (!memoryButton || full === visible) return;
+  full = visible;
+  drawer = false;
+  if (full) void open('hub');
+  else render();
+}
