@@ -173,7 +173,8 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { temporary } from '../dot-hub/src/providers/cli.mjs';
 const sample = async (fn) =>
-  temporary(async (root) => {
+  temporary(async (temp) => {
+    const root = realpathSync.native(temp);
     const vault = join(root, 'vault');
     mkdirSync(vault);
     writeFileSync(

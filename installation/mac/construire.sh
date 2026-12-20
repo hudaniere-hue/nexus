@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../.."
 [[ "$(uname -s)" = Darwin && "$(uname -m)" = arm64 ]] || { echo "Mac Apple Silicon requis"; exit 1; }
 node -e 'if (process.arch !== "arm64" || +process.versions.node.split(".")[0] < 24) process.exit(1)'
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/nexus-dmg.XXXXXXXX")"
+tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf -- "$tmp"' EXIT
 disk="$tmp/disque"
 app="$disk/NEXUS.app"
@@ -32,7 +33,7 @@ cp "$nodebin" "$mac/node"
 cp "$(dirname "$nodebin")/../LICENSE" "$res/Node-LICENSE.txt"
 chmod 755 "$mac/node"
 # Dépendances facultatives figées, sans scripts npm ni profil utilisateur.
-npm ci --prefix "$root/dot-hub" --ignore-scripts --no-audit --no-fund --omit=dev
+(cd "$root/dot-hub" && npm ci --ignore-scripts --no-audit --no-fund --omit=dev)
 pre="$root/dot-hub/node_modules/node-pty/prebuilds/darwin-arm64"
 test -f "$pre/pty.node"
 # Conserver uniquement les exécutables de la cible dans cette copie de préparation.
