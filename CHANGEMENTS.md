@@ -1,9 +1,9 @@
 # Changements
 
-## 1.24.1 (20/12/2026) — Gemini Helium et quotas Claude Code
+## 1.24.1 (20/12/2026) — Gemini Helium, quotas Claude Code et menu simplifié
 
+- **Échanges IA** rejoint le menu principal au-dessus d’**Historique**. Pour retrouver **Nouvelle demande**, **Missions** ou **Duel & Relais**, ouvre la palette avec **Ctrl + K** et saisis le nom de la page. Les liens existants fonctionnent toujours.
 - L’accueil, le bandeau, l’Atelier T3, la file et `nexus quota` affichent les pourcentages restants de Claude Code sur 5 h et 7 j quand son relevé local est disponible. « ≈ » signale une mesure de 15 minutes ou plus. Dans **File et quota**, « Relire » consulte le dernier relevé enregistré par Claude Code. Les périodes échues et les relevés de 24 h ou plus sont masqués.
-
 - Helium remplace Hydrogen dans les menus et pour les anciens choix enregistrés. Les conversations passées restent intactes.
 - Au chargement, NEXUS lit les modèles Gemini et leurs efforts avec `agy models` sur la machine hôte. Résultat conservé dix minutes. Clique sur l’encadré des outils puis rouvre le menu pour actualiser la liste. En cas d’échec, la dernière liste valide ou celle fournie avec NEXUS reste disponible.
 - L’Atelier transmet le modèle et l’effort séparément à T3. La commande Antigravity conserve le niveau dans le nom du modèle.
