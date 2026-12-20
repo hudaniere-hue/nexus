@@ -3,8 +3,7 @@ import { readOwn, replaceOwn } from './notebook.mjs';
 import { createServer } from 'node:net';
 import { createServer as httpServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { voiceHost } from './voice-host.mjs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -19,10 +18,13 @@ export async function navigation(root, origin, keys = false) {
   const token = randomBytes(24).toString('hex');
   const started = Date.now();
   let latest = '';
-  let helper;
+  const voice = voiceHost(
+    root,
+    join(root, process.platform === 'win32' ? 'DotVoiceKeys.exe' : 'DotVoiceKeys'),
+  );
   const server = httpServer((req, res) => {
     if (
-      req.method !== 'GET' ||
+      (req.method !== 'GET' && !(keys && req.method === 'POST' && req.url === '/voice/' + token)) ||
       req.headers.host !== '127.0.0.1:' + server.address().port ||
       req.headers.origin !== origin ||
       (req.url !== '/' + token && !(keys && req.url === '/voice/' + token))
@@ -30,36 +32,17 @@ export async function navigation(root, origin, keys = false) {
       res.writeHead(403).end();
       return;
     }
+    if (req.method === 'POST') return void voice.change(req, res, origin);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Access-Control-Allow-Origin': origin,
       'Cache-Control': 'no-store',
     });
     res.write(': Dot\n\n');
-    let child;
-    if (req.url.startsWith('/voice/')) {
-      if (helper) {
-        res.end('event: voice\ndata: busy\n\n');
-        return;
-      }
-      const notice = (status) => {
-        if (!res.destroyed && /^[a-z0-9-]{1,24}$/.test(status))
-          res.write('event: voice\ndata: ' + Date.now() + ' ' + status + '\n\n');
-      };
-      const exe = join(root, process.platform === 'win32' ? 'DotVoiceKeys.exe' : 'DotVoiceKeys');
-      child = helper = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-      child.on('error', () => notice('offline'));
-      child.stdin.on('error', () => {});
-      createInterface({ input: child.stdout }).on('line', notice);
-      child.once('close', (code) => {
-        if (helper === child) helper = null;
-        if (code !== 1) notice('offline');
-      });
-    }
+    if (req.url.startsWith('/voice/')) return voice.connect(res);
     let ticks = 0;
     const timer = setInterval(() => {
       if (++ticks % 20 === 0) res.write(': Dot\n\n');
-      if (child) return;
       try {
         const event = JSON.parse(readOwn(join(root, 'ouvrir-t3.json'), 512) || 'null');
         if (
@@ -76,10 +59,6 @@ export async function navigation(root, origin, keys = false) {
     }, 750);
     res.once('close', () => {
       clearInterval(timer);
-      if (child) {
-        child.stdin.end();
-        if (helper === child) helper = null;
-      }
     });
   });
   await new Promise((ok, no) => {
@@ -90,7 +69,7 @@ export async function navigation(root, origin, keys = false) {
     keys,
     key: server.address().port + '.' + token,
     close() {
-      helper?.stdin.end();
+      void voice.close();
       server.close();
       server.closeAllConnections();
     },

@@ -43,7 +43,8 @@
       for (let i = 0; i < 4 && bar && bar !== document.body; i++, bar = bar.parentElement) {
         hits = Array.from(bar.querySelectorAll('button')).filter(
           (el) =>
-            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim() === 'End' && enabled(el),
+            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim() === 'End' &&
+            enabled(el),
         );
         if (hits.length) break;
       }
@@ -52,11 +53,24 @@
     return hits[0];
   }
   async function apply(action) {
-    if (!/^Antigravity\b/i.test(document.title)) return 'absent';
+    const conversation = / - Antigravity CLI$/i.test(document.title.trim());
+    if (!conversation && !/^Antigravity\b/i.test(document.title)) return 'absent';
     if (action === 'start') {
       if (find('end')) return 'active';
-      if (!find('local') || !find('project')) return 'local';
-      const fields = Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(enabled);
+      // Les sélecteurs disparaissent dans une conversation déjà ouverte.
+      // Aucun changement de cible. Utiliser uniquement le bouton d'appel du compositeur.
+      const selector = Array.from(document.querySelectorAll('button,[role="button"]')).some(
+        (el) =>
+          enabled(el) &&
+          /^(Where the agent runs|Select project|Remote\b)/i.test(
+            (el.getAttribute('aria-label') || el.title || el.textContent || '').trim(),
+          ),
+      );
+      const inChat = conversation && !selector && find('memo') && find('start');
+      if (!inChat && (!find('local') || !find('project'))) return 'local';
+      const fields = Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(
+        enabled,
+      );
       if (
         !find('start') ||
         fields.length !== 1 ||

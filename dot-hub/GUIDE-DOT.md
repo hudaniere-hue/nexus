@@ -6,7 +6,9 @@ Ouvre Dot dans la barre du haut pour discuter tout en changeant de page. Le vole
 
 Dans Antigravity, choisis This Computer puis No Project. Laisse la zone de saisie vide. Commence par Start Voice mode pour tester le micro. Lors d’une reprise, vérifie que Remote n’est pas sélectionné. Le texte et le choix du modèle se trouvent dans le même panneau.
 
-Avec le programme de touches et l’extension Edge Dot activés, maintiens Ctrl + Alt sous Windows ou Contrôle + Option sur Mac, puis appuie sur une touche.
+Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels.
+
+Avec les raccourcis d’origine, maintiens Ctrl + Alt sous Windows ou Contrôle + Option sur Mac, puis appuie sur une touche.
 
 - Espace démarre un appel.
 - M coupe ou réactive le micro pendant l’appel.

@@ -1,3 +1,5 @@
+import { savedBindings } from './voice-host.mjs';
+import { describe } from './bindings.mjs';
 import { createInterface } from 'node:readline';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -177,6 +179,8 @@ export function responder(book, reader) {
   const calls = {
     dot_aide: ({ sujet }) => {
       const guide = readOwn(fileURLToPath(new URL('../../GUIDE-DOT.md', import.meta.url)), 20000);
+      if (sujet === 'raccourcis' && reader.shortcuts)
+        return reader.shortcuts() + ' — Réglages dans Dot → Raccourcis.';
       return sujet
         ? guide.split(/^## /m).find((section) =>
             section
@@ -194,8 +198,21 @@ export function responder(book, reader) {
     dot_t3_confirmer: reader.confirm,
     dot_projets: reader.list,
     dot_projet: reader.state,
-    dot_souvenirs: book.find,
-    dot_preferences: () => book.style(),
+    dot_souvenirs: (a) => {
+      const found = book.find(a);
+      if (reader.shortcuts && /raccourci|guide dot|touches|appeler/i.test(a.recherche || '')) {
+        return [
+          {
+            raccourcisActuels: reader.shortcuts(),
+            priorite: 'Ces touches remplacent les exemples du guide.',
+          },
+          ...found.slice(0, 4),
+        ];
+      }
+      return found;
+    },
+    dot_preferences: () =>
+      reader.shortcuts ? { ...book.style(), raccourcis: reader.shortcuts() } : book.style(),
     dot_regler_style: (a) => book.style(a),
     dot_retenir: (a) => book.change(a),
     dot_oublier: (a) => book.change(a, true),
@@ -256,6 +273,7 @@ export async function serve(root) {
       }
     },
   });
+  reader.shortcuts = () => describe(savedBindings(root), process.platform === 'darwin');
   const respond = responder(book, reader);
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     let response;

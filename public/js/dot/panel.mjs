@@ -1,3 +1,4 @@
+import { actions, defaults, describe, labels, keys, modifiers, validBindings } from './bindings.mjs';
 import * as mobile from './ui.mjs';
 
 const pc =
@@ -39,15 +40,101 @@ const voiceMessages = {
   focus: 'Vérifie l’état de l’appel dans Dot.',
   offline: 'Raccourcis indisponibles.',
 };
+function shortcutSummary(slot, status) {
+  const list = slot.bindings || defaults;
+  const names = labels(list, slot.mac);
+  const missing = names.filter((_, i) => !status.includes(String(i + 1)));
+  return missing.length ? 'Raccourcis indisponibles · ' + missing.join(', ') : describe(list, slot.mac);
+}
+function chooseShortcuts() {
+  const slot = slots.get('hub');
+  const dialog = document.createElement('dialog');
+  dialog.style.cssText =
+    'max-width:min(440px,93vw);padding:22px;border-radius:18px;border:1px solid #8796a450;background:var(--panel,Canvas);color:var(--ink,CanvasText);box-shadow:0 12px 50px #0004';
+  dialog.setAttribute('aria-label', 'Raccourcis de Dot');
+  dialog.innerHTML =
+    '<form><h3>Raccourcis de Dot</h3><p style="font-size:0.88rem;margin:10px 0">Ils fonctionnent aussi en arrière-plan quand le Hub est ouvert. Choisis des touches libres dans tes autres applications.</p><div data-rows></div><p data-result role="status" style="font-size:0.9rem;margin:12px 0"></p><footer style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="dn-btn" data-defaults>Par défaut</button><button type="button" class="dn-btn" data-cancel>Annuler</button><button type="submit" class="dn-btn dn-selected">Enregistrer</button></footer></form>';
+  const form = dialog.querySelector('form');
+  const result = form.querySelector('[data-result]');
+  const save = form.querySelector('[type=submit]');
+  const rows = actions.map((action, i) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px;font-size:0.9rem';
+    const label = document.createElement('strong');
+    label.textContent = action;
+    label.style.gridColumn = '1/-1';
+    row.append(label);
+    const fields = [modifiers(slot?.mac), keys].map((entries, index) => {
+      const select = document.createElement('select');
+      select.style.cssText =
+        'padding:8px;min-width:0;width:100%;border-radius:8px;border:1px solid #8796a470;background:Canvas;color:CanvasText';
+      select.setAttribute('aria-label', action + (index ? ' · touche' : ' · combinaison'));
+      for (const [code, name] of Object.entries(entries)) select.add(new Option(name, code));
+      row.append(select);
+      return select;
+    });
+    form.querySelector('[data-rows]').append(row);
+    return fields;
+  });
+  const apply = (list) =>
+    rows.forEach(([m, k], i) => {
+      [m.value, k.value] = list[i].split('.');
+    });
+  apply(slot?.bindings || defaults);
+  const ready = !!slot?.bindings && slot.voice?.readyState === 1;
+  if (!ready) {
+    save.disabled = true;
+    result.textContent =
+      'Ouvre Antigravity et vérifie que l’extension Dot est connectée. Recharge NEXUS hors appel si nécessaire.';
+  }
+  form.querySelector('[data-defaults]').onclick = () => apply(defaults);
+  form.querySelector('[data-cancel]').onclick = () => dialog.close();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const list = rows.map(([m, k]) => m.value + '.' + k.value);
+    if (!validBindings(list)) {
+      result.textContent = 'Choisis trois raccourcis différents. Alt + F4 est réservé.';
+      return;
+    }
+    if (!ready || save.disabled || slots.get('hub') !== slot) return;
+    save.disabled = true;
+    result.textContent = 'Vérification des touches…';
+    try {
+      const response = await fetch(slot.keysUrl, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(list),
+        signal: AbortSignal.timeout(12000),
+      });
+      const data = await response.json();
+      if (response.ok && data.ok) {
+        dialog.close();
+        return;
+      }
+      if (data.conflict) {
+        const unavailable = labels(list, slot.mac).filter((_, i) => !data.conflict.includes(String(i + 1)));
+        result.textContent =
+          'Déjà pris ou indisponible · ' + unavailable.join(', ') + '. Réglages précédents conservés.';
+      } else throw Error();
+    } catch {
+      result.textContent = 'Enregistrement non confirmé. Vérifie les touches affichées dans Dot.';
+    } finally {
+      save.disabled = false;
+    }
+  };
+  dialog.onclose = () => dialog.remove();
+  root.append(dialog);
+  dialog.showModal();
+}
+
 function keyStatus(slot, status) {
   if (slots.get('hub') !== slot) return;
   clearTimeout(slot.guard);
   if (/^keys-[123]*$/.test(status)) {
-    const names = ['Espace', 'M', 'Fin'];
-    const missing = names.filter((_, i) => !status.includes(String(i + 1)));
-    slot.shortcuts = missing.length
-      ? 'Raccourcis occupés · Ctrl + Option + ' + missing.join(', ')
-      : 'Ctrl + Option + Espace pour appeler, M pour le micro, Fin pour raccrocher.';
+    slot.shortcuts = shortcutSummary(slot, status);
   } else if (voiceMessages[status]) {
     slot.note = voiceMessages[status];
     if (status === 'offline') slot.shortcuts = '';
@@ -73,6 +160,14 @@ function connectVoice(slot) {
     }
     clearTimeout(slot.guard);
     const voice = (slot.voice = new EventSource(slot.keysUrl));
+    voice.addEventListener('bindings', (e) => {
+      if (slots.get('hub') !== slot || slot.voice !== voice) return;
+      const data = JSON.parse(e.data);
+      if (validBindings(data.list)) {
+        slot.bindings = data.list;
+        slot.mac = data.mac === true;
+      }
+    });
     voice.addEventListener('voice', (e) => {
       if (slots.get('hub') !== slot || slot.voice !== voice) return;
       const [stamp, action] = e.data.split(' ');
@@ -168,6 +263,7 @@ function render() {
   note.textContent = [slots.get(selected)?.note || 'Choisis une activité.', slots.get(selected)?.shortcuts]
     .filter(Boolean)
     .join(' ');
+  root.querySelector('[data-keys]').hidden = !slots.get('hub')?.keysUrl;
   root.querySelector('[data-close-hub]').hidden = selected !== 'hub' || !slots.get('hub')?.frame;
   if (copied && selected === 'hub' && slots.get('hub')?.frame)
     note.textContent = 'Bilan copié. Colle-le dans la zone de saisie avec ⌘ + V, puis vérifie avant envoi.';
@@ -280,6 +376,7 @@ export function initDot(ctx) {
   root.innerHTML = `<header class="dn-header dn-subnav" style="flex-wrap:wrap;gap:6px">
     <i class="dn-orb" aria-hidden="true"></i>
     <button class="dn-btn" type="button" data-mode="hub">Antigravity</button>
+    <button class="dn-btn" type="button" data-keys>Raccourcis</button>
     <button class="dn-btn" type="button" data-memory title="Ouvrir la mémoire personnelle dans Obsidian">Mémoire ↗</button>
     <button class="dn-btn" type="button" data-mode="dot">Contexte et suivis</button>
     <a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>
@@ -287,6 +384,7 @@ export function initDot(ctx) {
     <button class="dn-btn" type="button" data-close-hub hidden>Fermer Dot</button>
     <small role="status"></small>
   </header>`;
+  root.querySelector('[data-keys]').onclick = chooseShortcuts;
   note = root.querySelector('small');
   memoryButton = root.querySelector('[data-memory]');
   memoryButton.onclick = async () => {

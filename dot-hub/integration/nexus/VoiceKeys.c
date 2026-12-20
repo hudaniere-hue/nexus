@@ -17,19 +17,37 @@ static OSStatus hotkey(EventHandlerCallRef handler, EventRef event, void *ctx) {
   else if(!held[id.id]) {held[id.id]=1;puts(names[id.id]);}
   return noErr;
 }
-int main(void) {
+static int nativeKey(unsigned code){
+  static const int letters[]={0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6};
+  static const int digits[]={29,18,19,20,21,23,22,26,28,25};
+  static const int nav[]={49,116,121,119,115,123,126,124,125};
+  static const int function[]={122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80};
+  if(code>=65&&code<=90)return letters[code-65];
+  if(code>=48&&code<=57)return digits[code-48];
+  if(code>=32&&code<=40)return nav[code-32];
+  if(code>=112&&code<=130)return function[code-112];
+  return -1;
+}
+int main(int argc,char **argv) {
+  if(argc!=4&&argc!=1)return 2;
   setvbuf(stdout,NULL,_IONBF,0);
   pthread_t worker;
   if(pthread_create(&worker,NULL,watch,NULL)!=0)return 2;
   EventTypeSpec events[]={{kEventClassKeyboard,kEventHotKeyPressed},{kEventClassKeyboard,kEventHotKeyReleased}};
   if(InstallEventHandler(GetApplicationEventTarget(),hotkey,2,events,NULL,NULL)!=noErr)return 2;
-  const UInt32 keys[]={kVK_Space,kVK_ANSI_M,kVK_End};
+  UInt32 keys[]={kVK_Space,kVK_ANSI_M,kVK_End}, mods[]={controlKey|optionKey,controlKey|optionKey,controlKey|optionKey};
+  for(int i=0;i<argc-1;i++){
+    unsigned mod,key;
+    if(sscanf(argv[i+1],"%u.%u",&mod,&key)!=2||mod<1||mod>7||mod==4||nativeKey(key)<0)return 2;
+    keys[i]=nativeKey(key);
+    mods[i]=((mod&1)?optionKey:0)|((mod&2)?controlKey:0)|((mod&4)?shiftKey:0);
+  }
   EventHotKeyRef refs[3]={0};
   int count=0;
   printf("keys-");
   for(UInt32 i=0;i<3;i++){
     EventHotKeyID key={'DotK',i+1};
-    if(RegisterEventHotKey(keys[i],controlKey|optionKey,key,GetApplicationEventTarget(),0,&refs[i])==noErr){
+    if(RegisterEventHotKey(keys[i],mods[i],key,GetApplicationEventTarget(),0,&refs[i])==noErr){
       printf("%u",(unsigned)i+1);count++;
     }
   }
