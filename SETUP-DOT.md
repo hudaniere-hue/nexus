@@ -73,7 +73,7 @@ Pour les touches en arrière-plan, garde NEXUS et le Hub ouverts. L’extension 
 1. Dans la copie NEXUS installée, repère `extensions/dot-voix`. Le dossier doit contenir directement manifest.json et voice.js.
 2. Ouvre `edge://extensions`, active Mode développeur, puis Charger l’extension décompressée. Sélectionne le dossier dot-voix et vérifie que Dot · Voix dans NEXUS est activée. Si une politique bloque les extensions, utilise les commandes à l’écran.
 3. Hors appel, recharge NEXUS, rouvre le Hub et lis le statut des touches. Après mise à jour des fichiers, recharge aussi l’extension dans Edge. Ne déplace pas son dossier.
-4. Appuie sur Ctrl + Alt + Espace pour appeler, Ctrl + Alt + M pour couper ou rétablir le micro et Ctrl + Alt + Fin pour raccrocher. Teste hors jeu puis en arrière-plan. En cas de conflit, garde les boutons du Hub.
+4. Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Avec les réglages d’origine, appuie sur Ctrl + Alt + Espace pour appeler, Ctrl + Alt + M pour couper ou rétablir le micro et Ctrl + Alt + Fin pour raccrocher. Teste hors jeu puis en arrière-plan. En cas de conflit, garde les boutons du Hub.
 
 ## 7. Activer ses sources
 

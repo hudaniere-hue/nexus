@@ -6,6 +6,7 @@
 
 - Ouvre **Configurer Dot · 1.25** dans NEXUS et transmets la consigne à ton IA. Le [guide de Dot](dot-hub/GUIDE-DOT.md) couvre les usages au quotidien.
 - Le volet Antigravity accompagne la navigation. Texte et voix utilisent le Hub local en mode This Computer → No Project. L’extension Edge et le programme des touches sont nécessaires pour les raccourcis globaux.
+- Les trois touches globales se personnalisent dans Dot → Raccourcis. Le volet reconnaît les conversations déjà nommées. Recharge l’extension Dot 1.1.0 puis NEXUS hors appel.
 - La mémoire personnelle se range dans un coffre Obsidian, séparément des notes de projet. Le Hub exige un accord pour la lecture à la demande des états et journaux de tous les projets, même privés, par Google.
 - Les connecteurs, la lecture des fils T3 et l’envoi après relecture et confirmation sont à autoriser séparément. Les comptes et données personnelles restent hors de l’archive.
 
