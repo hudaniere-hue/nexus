@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { readOwn, replaceOwn } from './notebook.mjs';
 import { validBindings, defaults } from './bindings.mjs';
+import { checkBridge, registerKey, validationExe } from './validate-key.mjs';
 
 export function savedBindings(root) {
   const value = JSON.parse(readOwn(join(root, 'voice-keys.json'), 256) || 'null');
@@ -27,6 +28,7 @@ export function voiceHost(root, exe, launch = spawn) {
       if (!res.destroyed && !owner.closed) res.write('event: ' + event + '\ndata: ' + value + '\n\n');
     };
     const notice = (s) => send('voice', Date.now() + ' ' + s);
+    const bridge = (owner.bridge = checkBridge(root, send));
     async function stop() {
       const p = owner.child;
       if (!p) return;
@@ -40,6 +42,7 @@ export function voiceHost(root, exe, launch = spawn) {
     owner.close = async () => {
       if (owner.closed) return;
       owner.closed = true;
+      bridge.enable(false);
       clearInterval(keep);
       await stop();
       if (active === owner) active = null;
@@ -47,7 +50,10 @@ export function voiceHost(root, exe, launch = spawn) {
     res.once('close', owner.close);
     async function start(list) {
       if (owner.closed) throw Error();
-      const p = (owner.child = launch(exe, list, { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }));
+      const p = (owner.child = launch(exe, list.slice(0, 3), {
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      }));
       p.stdin.on('error', () => {});
       return new Promise((ok, no) => {
         const timer = setTimeout(() => no(Error()), 3000);
@@ -77,12 +83,23 @@ export function voiceHost(root, exe, launch = spawn) {
       owner.changing = true;
       let before, old;
       const publish = (list, result) => {
-        send('bindings', JSON.stringify({ list, mac: process.platform === 'darwin' }));
+        bridge.enable(!owner.closed && list.length === 4);
+        const options = JSON.parse(readOwn(join(root, 'dot-options.json'), 2048) || '{}');
+        send(
+          'bindings',
+          JSON.stringify({ list, mac: process.platform === 'darwin', reply: options.t3?.reply === true && options.keys === true }),
+        );
         notice(result);
       };
       try {
         before = readOwn(join(root, 'voice-keys.json'), 256);
         old = savedBindings(root);
+        if (next?.length === 4 && old[3] !== next[3] && !old.slice(0, 3).includes(next[3])) {
+          const probe = await registerKey(validationExe(root), next[3], launch);
+          if (!probe) return { conflict: 'keys-123' };
+          probe.stop();
+        }
+        bridge.enable(false);
         await stop();
         const result = await start(next ?? old);
         if (next) {
@@ -135,6 +152,9 @@ export function voiceHost(root, exe, launch = spawn) {
         if (raw.length > 96) throw Error();
       }
       const list = JSON.parse(raw);
+      if (list?.q && !Array.isArray(list)) {
+        return reply(active?.bridge.reply(list) ? 200 : 409, {});
+      }
       if (!validBindings(list)) return reply(400, {});
       if (!active) return reply(409, {});
       const result = await active.apply(list);

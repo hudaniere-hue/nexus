@@ -1,4 +1,4 @@
-# NEXUS 1.25.1-mac.alpha.1 · Activer Dot après la mise à jour
+# NEXUS 1.25.2-mac.alpha.1 · Activer Dot après la mise à jour
 
 **Mise à jour particulière.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. Pour profiter du nouveau Dot, il reste à préparer un coffre, le profil Antigravity et les droits voulus. Les raccourcis demandent aussi une extension Edge. Tu peux conserver l’assistant classique et faire cette configuration plus tard.
 
@@ -58,7 +58,7 @@ node installation/dot-hub.mjs --coffre "$HOME/Documents/Coffre NEXUS" --partager
 
 Ajoute à la fin de cette même ligne les options choisies. Relancer la commande remplace les options précédentes. Pour une configuration complète, ajoute `--raccourcis --t3 --reponses` après validation de chaque droit.
 
-- `--raccourcis` prépare les trois touches globales. Depuis les sources, le compilateur clang des outils de développement Apple est nécessaire. Le DMG prévoit le programme compilé. L’extension de l’étape 6 reste nécessaire.
+- `--raccourcis` prépare les trois touches de la voix et la validation facultative des réponses T3. Depuis les sources, le compilateur clang des outils de développement Apple est nécessaire. Le DMG prévoit le programme compilé. L’extension de l’étape 6 reste nécessaire.
 - `--t3` permet de consulter et afficher les fils. Les messages récents et questions lus par Dot peuvent être transmis à Google.
 - `--reponses` exige aussi `--t3`. Dot peut transmettre à un agent un brouillon relu et confirmé. Cette action peut déclencher son travail. Elle ne sert jamais à accepter une permission.
 
@@ -84,7 +84,7 @@ Pour les touches en arrière-plan, garde NEXUS et le Hub ouverts. L’extension 
 1. Avec le DMG, copie Dot facultatif/dot-voix dans un dossier permanent avant d’éjecter le disque. Depuis les sources, utilise `extensions/dot-voix`. Le dossier doit contenir directement manifest.json et voice.js.
 2. Ouvre `edge://extensions`, active Mode développeur, puis Charger l’extension décompressée. Sélectionne le dossier dot-voix et vérifie que Dot · Voix dans NEXUS est activée. Si une politique bloque les extensions, utilise les commandes à l’écran.
 3. Hors appel, recharge NEXUS, rouvre le Hub et lis le statut des touches. Après mise à jour des fichiers, recharge aussi l’extension dans Edge. Ne déplace pas son dossier.
-4. Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Souris 4 et Souris 5 sont les boutons latéraux, généralement Précédent et Suivant. PgUp et PgDn sont les touches du clavier. Maintiens le modificateur avant le clic. Le jeu peut aussi recevoir le clic. Choisis des boutons libres et vérifie que le logiciel de la souris ne les remplace pas par des touches. Avec les réglages d’origine, appuie sur Contrôle + Option + Espace pour appeler, Contrôle + Option + M pour couper ou rétablir le micro et Contrôle + Option + Fin pour raccrocher. Teste hors jeu puis en arrière-plan. En cas de conflit, garde les boutons du Hub. Sur certains claviers, Fin correspond à Fn + flèche droite. Vérifie les conflits avec VoiceOver.
+4. Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Utilise trois combinaisons différentes pour la voix et, si tu le souhaites, une quatrième pour valider un envoi T3. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Souris 4 et Souris 5 sont les boutons latéraux, généralement Précédent et Suivant. PgUp et PgDn sont les touches du clavier. Maintiens le modificateur avant le clic. Le jeu peut aussi recevoir le clic. Choisis des boutons libres et vérifie que le logiciel de la souris ne les remplace pas par des touches. Avec les réglages d’origine, appuie sur Contrôle + Option + Espace pour appeler, Contrôle + Option + M pour couper ou rétablir le micro et Contrôle + Option + Fin pour raccrocher. Teste hors jeu puis en arrière-plan. En cas de conflit, garde les boutons du Hub. Sur certains claviers, Fin correspond à Fn + flèche droite. Vérifie les conflits avec VoiceOver.
 
 ## 7. Activer ses sources
 
@@ -101,7 +101,7 @@ Si une commande comme `gmail --help` est refusée, contrôle le plugin, sa polit
 ## 8. Vérifier avant de dire que tout fonctionne
 
 - Demande « Rappelle-moi tes raccourcis » puis « Préfère des réponses courtes ». Vérifie Préférences de dialogue dans le coffre et la préférence à la prochaine ouverture.
-- Sur un projet de test, vérifie le résumé et la navigation. Dans T3, demande « Montre-moi ce fil ». Contrôle le titre du fil affiché. Pour l’envoi, Dot doit relire le texte et préciser le destinataire. Seul un nouveau tour « Oui, envoie » dans le même échange sous deux minutes confirme le brouillon. Sans confirmation vérifiable, aucun envoi par cet outil.
+- Sur un projet de test, vérifie le résumé et la navigation. Dans T3, demande « Montre-moi ce fil ». Contrôle le titre du fil affiché. Pour l’envoi, Dot doit relire le texte et préciser le destinataire. Utilise la touche dédiée après relecture ou écris « Oui, envoie » dans le même fil sous deux minutes. Sans confirmation vérifiable, aucun envoi par cet outil.
 - Pour chaque source autorisée, demande une lecture non sensible dont tu connais la réponse. Vérifie la source et la date. Note séparément les commandes refusées, les fonctions non demandées et les essais à faire sur matériel réel.
 - Si le Hub ne s’ouvre pas, vérifie le port, les autres onglets, les modules, la version CLI, la connexion et les permissions. Consulte aussi le guide dot-hub/GUIDE-DOT.md. Une ancienne fenêtre ou un appel actif peut empêcher une deuxième ouverture.
 
@@ -115,8 +115,14 @@ node installation/dot-hub.mjs --desactiver
 
 ## Style vocal facultatif
 
-Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.2.1** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
+Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.3.0** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
 
 Avec cette option, sur **This Computer → No Project**, le premier appel par bouton ou raccourci dans un fil vide envoie à Google un message visible qui consomme du quota. Il reprend uniquement les six préférences de dialogue. Dot attend la réponse avant de lancer la voix. Le respect du style dès la première phrase dépend d’Antigravity. Les changements via dot_regler_style sont repris au prochain fil neuf. Un fil existant ne reçoit aucun envoi automatique. Tu peux y copier le rappel manuellement.
 
 Un brouillon ou une pièce jointe bloque la préparation. Raccrocher pendant l’attente annule le démarrage sans retirer le message déjà envoyé. Si la réponse tarde ou si le Hub a changé, vérifie le fil avant de réessayer.
+
+**Valider l’envoi T3 par raccourci**
+
+Dans le setup Dot, active les raccourcis et les réponses T3 avec ton accord. Si tu avais déjà installé les touches, actualise le programme natif en relançant la configuration des raccourcis avec les mêmes options, hors appel. Recharge l’extension Edge Dot 1.3.0 puis NEXUS. Dans **Dot → Raccourcis → Valider l’envoi T3**, choisis une combinaison dédiée puis **Enregistrer**. Cette quatrième commande est désactivée par défaut. Choisir **Désactivé** la retire. Les boutons latéraux peuvent aussi déclencher une action dans un jeu.
+
+Après la relecture du destinataire et du message exact, appuie une fois dans les deux minutes. Le même fil Dot doit rester ouvert, même réduit. L’appui envoie directement le brouillon et NEXUS affiche le fil T3. Ne confirme pas une seconde fois. Une demande de permission se traite toujours dans T3. Le texte « Oui, envoie » seul dans un nouveau tour reste possible. Si le raccourci est occupé, vérifie le fil avant de réessayer. Aucun moteur de transcription requis.

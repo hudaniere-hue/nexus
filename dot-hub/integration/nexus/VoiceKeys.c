@@ -2,6 +2,7 @@
 #include <Carbon/Carbon.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <pthread.h>
 static const char *names[] = {"","start","mute","end"};
@@ -43,6 +44,7 @@ static int nativeKey(unsigned code){
   static const int digits[]={29,18,19,20,21,23,22,26,28,25};
   static const int nav[]={49,116,121,119,115,123,126,124,125};
   static const int function[]={122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80};
+  if(code==13)return kVK_Return;
   if(code>=65&&code<=90)return letters[code-65];
   if(code>=48&&code<=57)return digits[code-48];
   if(code>=32&&code<=40)return nav[code-32];
@@ -50,7 +52,8 @@ static int nativeKey(unsigned code){
   return -1;
 }
 int main(int argc,char **argv) {
-  if(argc!=4&&argc!=1)return 2;
+  int validate=argc==3 && strcmp(argv[1],"--validate")==0;
+  if(validate){names[1]="validate";argv++;argc--;} else if(argc!=4&&argc!=1)return 2;
   setvbuf(stdout,NULL,_IONBF,0);
   pthread_t worker;
   if(pthread_create(&worker,NULL,watch,NULL)!=0)return 2;
@@ -66,6 +69,7 @@ int main(int argc,char **argv) {
       heldButton[key-5]=CGEventSourceButtonState(session,(CGMouseButton)(key-2));
       continue;
     }
+    if(key==13 && (!validate || mod==1))return 2;
     if(nativeKey(key)<0)return 2;
     keys[i]=nativeKey(key);
     mods[i]=((mod&1)?optionKey:0)|((mod&2)?controlKey:0)|((mod&4)?shiftKey:0);
@@ -77,7 +81,7 @@ int main(int argc,char **argv) {
   }
   int count=0;
   printf("keys-");
-  for(UInt32 i=0;i<3;i++){
+  for(UInt32 i=0;i<(validate?1:3);i++){
     EventHotKeyID key={'DotK',i+1};
     if(mouseCode[i] || RegisterEventHotKey(keys[i],mods[i],key,GetApplicationEventTarget(),0,&refs[i])==noErr){
       printf("%u",(unsigned)i+1);count++;

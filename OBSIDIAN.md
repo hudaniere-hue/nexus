@@ -1,6 +1,6 @@
 # Obsidian dans NEXUS
 
-> **Mise à jour particulière · Dot 1.25.1-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Recharge l’extension Edge Dot 1.2.1 puis NEXUS hors appel.** Si tu utilises une copie, mets aussi son dossier à jour. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.25.2-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Pour valider les réponses T3 par raccourci, relance le setup Dot hors appel avec tes options et les droits souhaités, puis recharge l’extension Edge Dot 1.3.0 et NEXUS.** Si tu utilises une copie, mets aussi son dossier à jour. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > Ouvre **Configurer Dot · 1.25** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément.
 

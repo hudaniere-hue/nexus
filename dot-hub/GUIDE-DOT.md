@@ -6,7 +6,7 @@ Ouvre Dot dans la barre du haut pour discuter tout en changeant de page. Le vole
 
 Dans Antigravity, choisis This Computer puis No Project. Laisse la zone de saisie vide. Commence par Start Voice mode pour tester le micro. Lors d’une reprise, vérifie que Remote n’est pas sélectionné. Le texte et le choix du modèle se trouvent dans le même panneau.
 
-Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Souris 4 et Souris 5 sont les boutons latéraux, généralement Précédent et Suivant. PgUp et PgDn sont les touches du clavier. Maintiens le modificateur avant le clic. Le jeu peut aussi recevoir le clic. Choisis des boutons libres et vérifie que le logiciel de la souris ne les remplace pas par des touches.
+Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Utilise trois combinaisons différentes pour la voix et, si tu le souhaites, une quatrième pour valider un envoi T3. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Souris 4 et Souris 5 sont les boutons latéraux, généralement Précédent et Suivant. PgUp et PgDn sont les touches du clavier. Maintiens le modificateur avant le clic. Le jeu peut aussi recevoir le clic. Choisis des boutons libres et vérifie que le logiciel de la souris ne les remplace pas par des touches.
 
 Avec les raccourcis d’origine, maintiens Ctrl + Alt sous Windows ou Contrôle + Option sur Mac, puis appuie sur une touche.
 
@@ -24,7 +24,13 @@ Si la lecture T3 est autorisée, demande « Quels agents attendent ma réponse ?
 
 « Retrouve le fil terminé sur les tests et lis-moi la réponse. » Un tour terminé peut laisser le fil ouvert. Dot distingue ce cas des questions en attente. Il ne voit pas ton écran. Si tu as autorisé les réponses, une relance après confirmation démarre un nouveau tour. Les tours terminés clos ou reportés sont exclus de la relance.
 
-Si les réponses sont aussi activées, demande « Réponds-lui de vérifier les tests ». Dot doit nommer le destinataire et relire le brouillon exact, au maximum 600 caractères. Pour confirmer, dis ou écris uniquement « Oui, envoie » dans un nouveau tour du même échange, sous deux minutes. Une correction exige une nouvelle lecture. Une approbation reste à traiter dans T3. Si la confirmation manque, si le fil a changé ou si un envoi est incertain, vérifie le fil avant toute autre tentative.
+Si les réponses sont aussi activées, demande « Réponds-lui de vérifier les tests ». Dot doit nommer le destinataire et relire le brouillon exact, au maximum 600 caractères. Pour confirmer, utilise la touche dédiée ou écris uniquement « Oui, envoie » dans un nouveau tour du même échange, sous deux minutes. Une correction exige une nouvelle lecture. Une approbation reste à traiter dans T3. Si la confirmation manque, si le fil a changé ou si un envoi est incertain, vérifie le fil avant toute autre tentative.
+
+**Valider l’envoi T3 par raccourci**
+
+Dans le setup Dot, active les raccourcis et les réponses T3 avec ton accord. Si tu avais déjà installé les touches, actualise le programme natif en relançant la configuration des raccourcis avec les mêmes options, hors appel. Recharge l’extension Edge Dot 1.3.0 puis NEXUS. Dans **Dot → Raccourcis → Valider l’envoi T3**, choisis une combinaison dédiée puis **Enregistrer**. Cette quatrième commande est désactivée par défaut. Choisir **Désactivé** la retire. Les boutons latéraux peuvent aussi déclencher une action dans un jeu.
+
+Après la relecture du destinataire et du message exact, appuie une fois dans les deux minutes. Le même fil Dot doit rester ouvert, même réduit. L’appui envoie directement le brouillon et NEXUS affiche le fil T3. Ne confirme pas une seconde fois. Une demande de permission se traite toujours dans T3. Le texte « Oui, envoie » seul dans un nouveau tour reste possible. Si le raccourci est occupé, vérifie le fil avant de réessayer. Aucun moteur de transcription requis.
 
 ## Mémoire personnelle
 
@@ -42,7 +48,7 @@ Dans Contexte et suivis, consulte À suivre et Configurer. Sélectionne les sour
 
 ## Style vocal facultatif
 
-Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.2.1** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
+Après le setup des raccourcis, recharge l’extension **Dot · Voix dans NEXUS 1.3.0** dans Edge puis NEXUS, hors appel. Si tu as installé une copie de l’extension, mets aussi son dossier à jour depuis **extensions/dot-voix**. Dans **Dot → Style vocal**, vérifie l’aperçu puis coche l’envoi automatique si tu le souhaites. Ce choix est désactivé par défaut et propre à ce navigateur. Une IA ne doit pas l’activer sans ton accord.
 
 Avec cette option, sur **This Computer → No Project**, le premier appel par bouton ou raccourci dans un fil vide envoie à Google un message visible qui consomme du quota. Il reprend uniquement les six préférences de dialogue. Dot attend la réponse avant de lancer la voix. Le respect du style dès la première phrase dépend d’Antigravity. Les changements via dot_regler_style sont repris au prochain fil neuf. Un fil existant ne reçoit aucun envoi automatique. Tu peux y copier le rappel manuellement.
 

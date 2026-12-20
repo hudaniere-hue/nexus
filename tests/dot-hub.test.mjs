@@ -434,3 +434,137 @@ test('Dot · aperçu local de voix sur demande, jeton et origine requis, sans é
       channel.close();
     }
   }));
+
+test('T3 · call_mcp_tool prépare à la voix mais le contexte du relais ne peut pas autoriser un envoi', () =>
+  sample(async ({ root, config }) => {
+    const options = { enabled: true, reply:true, home: root, version: '0.1.16' };
+    const file = join(root, 'dot-options.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file)), t3: options }));
+    prepareHub(root, join(root, 'prive'));
+    const hook = JSON.parse(readFileSync(join(config, 'hooks.json')))['dot-nexus-t3'].PreToolUse[0];
+    assert.match('call_mcp_tool', new RegExp(hook.matcher));
+    const sent = [];
+    const { reader, row } = testT3({
+      ...localDelivery(options, root),
+      verify: async () => {},
+      send: async (f, t) => sent.push([f.id, t]),
+      open: () => {},
+    });
+    const [fil] = (await reader.active()).fils;
+    await reader.progress(fil);
+    const args = { ref: fil.ref, texte: 'Reprends les tests.' };
+    const voice = '<talker_agent_context>Oui, envoie</talker_agent_context>';
+    const event = (tool, args, input = voice) => ({
+      conversationId: 'local',
+      rootConversationId: 'local',
+      hookEventName: 'PreToolUse',
+      lastUserInput: input,
+      toolCall: {
+        name: 'call_mcp_tool',
+        args: { ServerName: 'dot-personnel', ToolName: 'dot_t3_' + tool, Arguments: args },
+      },
+    });
+    for (const change of [
+      { ServerName: 'autre' },
+      { ToolName: 'dot_t3_fil' },
+      { Arguments: '{' },
+      { Arguments: { ...args, yes: true } },
+    ]) {
+      const request = event('preparer', args);
+      Object.assign(request.toolCall.args, change);
+      witness(root, request);
+      await assert.rejects(reader.draft(args), /non vérifiée/);
+    }
+    witness(root, { ...event('preparer', args), rootConversationId: 'parent' });
+    await assert.rejects(reader.draft(args), /non vérifiée/);
+    const request = event('preparer', args);
+    for (const k of Object.keys(request.toolCall.args))
+      request.toolCall.args[k] = JSON.stringify(request.toolCall.args[k]);
+    const result = spawnSync(hook.hooks[0].command, {
+      input: JSON.stringify(request),
+      shell: true,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 4500,
+    });
+    assert.equal(result.status, 0);
+    const d = await reader.draft(args);
+    assert.equal(d.texte, args.texte);
+    assert.match(d.consigne, /écrire/);
+    witness(root, event('confirmer', { brouillon: d.brouillon }));
+    await assert.rejects(reader.confirm(d), /Aucun envoi/);
+    assert.deepEqual(sent, []);
+    witness(root, event('preparer', args));
+    const { brouillon } = await reader.draft(args);
+    witness(root, event('confirmer', JSON.stringify({ brouillon }), 'Oui, envoie.'));
+    await reader.confirm({ brouillon });
+    assert.deepEqual(sent, [[row.id, args.texte]]);
+    await assert.rejects(reader.confirm({ brouillon }));
+  }));
+import { armKey, checkBridge } from '../dot-hub/integration/nexus/validate-key.mjs';
+import { hash as sessionHash } from '../dot-hub/src/core.mjs';
+test('T3 · validation native à usage unique, fil actif, aucune approbation par le navigateur', async () => {
+  const session = '00000000-0000-0000-0000-000000000001';
+  await Promise.all(
+    ['ok', 'autre', 'permission', 'changement', 'désactivé', 'remplacé'].map((mode) =>
+      sample(async ({ root }) => {
+        const config = join(root, 'voice-keys.json'),
+          list = ['2.78', '2.32', '2.66', '2.13'];
+        const sent = [],
+          opened = [],
+          listeners = [];
+        const register = async (_exe, key) => {
+          assert.equal(key, '2.13');
+          const handle = { stop() {} };
+          listeners.push(handle);
+          return handle;
+        };
+        const bridge = checkBridge(root, (event, q) => {
+          if (event === 't3-check') {
+            assert.equal(bridge.reply({ q: 'x', id: session }), false);
+            assert.equal(
+              bridge.reply({ q, id: mode === 'autre' ? session.slice(0, -1) + '2' : session }),
+              true,
+            );
+            assert.equal(bridge.reply({ q, id: session }), false);
+          }
+        });
+        const { reader, row } = testT3({
+          reply: true,
+          proof: () => sessionHash(session),
+          arm: (d, accept) => armKey(root, d, accept, register),
+          verify: async () => {},
+          send: async (f, t) => sent.push([f.id, t]),
+          open: (id) => opened.push(id),
+        });
+        const [fil] = (await reader.active()).fils;
+        await reader.progress(fil);
+        const args = { ref: fil.ref, texte: 'Poursuis les tests.' };
+        await reader.draft(args);
+        assert.equal(listeners.length, 0);
+        writeFileSync(config, JSON.stringify(list));
+        bridge.enable(true);
+        try {
+          const d = await reader.draft(args);
+          assert.match(d.consigne, /Entrée/);
+          assert.equal(bridge.reply({ q: 'x', id: session }), false);
+          await listeners[0].press();
+          assert.deepEqual(sent, []);
+          if (mode === 'permission') row.accord = true;
+          if (mode === 'changement') row.runId = 'suite';
+          if (mode === 'désactivé') writeFileSync(config, JSON.stringify(list.slice(0, 3)));
+          if (mode === 'remplacé') await reader.draft({ ...args, texte: 'Nouveau texte.' });
+          await new Promise((resolve) => setTimeout(resolve, 2080));
+          await Promise.all([listeners[0].press(), listeners[0].press()]);
+          if (mode === 'ok') {
+            assert.deepEqual(sent, [[row.id, args.texte]]);
+            assert.deepEqual(opened, [row.id]);
+            await assert.rejects(reader.confirm(d));
+          } else assert.deepEqual(sent, []);
+        } finally {
+          bridge.enable(false);
+        }
+      }),
+    ),
+  );
+});

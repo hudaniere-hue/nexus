@@ -43,11 +43,15 @@ const voiceMessages = {
   styleFailed: 'Préparation interrompue. Vérifie le fil et le brouillon avant de réessayer.',
   styleWait: 'Réponse au message de style non confirmée. Vérifie le fil avant de lancer la voix.',
   styleBlocked: 'Préparation déjà tentée. Vérifie le fil avant de réessayer.',
+  t3Sent: 'Message accepté par T3.',
+  t3Failed: 'Validation non confirmée. Vérifie le fil dans T3 avant de réessayer.',
+  t3Wrong: 'Envoi annulé. Vérifie la conversation Dot et les raccourcis.',
+  t3Early: 'Attends la relecture du brouillon puis valide.',
 };
 function shortcutSummary(slot, status) {
   const list = slot.bindings || defaults;
   const names = labels(list, slot.mac);
-  const missing = names.filter((_, i) => !status.includes(String(i + 1)));
+  const missing = names.slice(0, 3).filter((_, i) => !status.includes(String(i + 1)));
   return missing.length ? 'Raccourcis indisponibles · ' + missing.join(', ') : describe(list, slot.mac);
 }
 function chooseShortcuts() {
@@ -73,16 +77,36 @@ function chooseShortcuts() {
       select.style.cssText =
         'padding:8px;min-width:0;width:100%;border-radius:8px;border:1px solid #8796a470;background:Canvas;color:CanvasText';
       select.setAttribute('aria-label', action + (index ? ' · touche' : ' · combinaison'));
-      for (const [code, name] of Object.entries(entries)) select.add(new Option(name, code));
+      if (i === 3 && !index) select.add(new Option('Désactivé', ''));
+      for (const [code, name] of Object.entries(entries)) {
+        if (index && code === '13' && i !== 3) continue;
+        select.add(new Option(name, code));
+      }
       row.append(select);
       return select;
     });
     form.querySelector('[data-rows]').append(row);
+    if (i === 3) {
+      const help = document.createElement('span');
+      help.style.cssText = 'grid-column:1/-1;font-size:0.85rem';
+      const available = slot?.validation && slot?.reply;
+      fields[0].disabled = !available;
+      fields[0].onchange = () => {
+        fields[1].disabled = !available || !fields[0].value;
+      };
+      help.textContent = !slot?.validation
+        ? 'Recharge l’extension Dot 1.3.0 puis NEXUS hors appel.'
+        : !slot?.reply
+          ? 'Active d’abord le droit de réponse T3 dans le setup Dot.'
+          : 'Après relecture, un appui envoie le brouillon T3 en attente (2 min). Choisis une combinaison réservée à cette action. Aucun accord de permission.';
+      row.append(help);
+    }
     return fields;
   });
   const apply = (list) =>
     rows.forEach(([m, k], i) => {
-      [m.value, k.value] = list[i].split('.');
+      [m.value, k.value] = (list[i] ?? '.13').split('.');
+      if (i === 3) m.onchange();
     });
   apply(slot?.bindings || defaults);
   const ready = !!slot?.bindings && slot.voice?.readyState === 1;
@@ -95,9 +119,9 @@ function chooseShortcuts() {
   form.querySelector('[data-cancel]').onclick = () => dialog.close();
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const list = rows.map(([m, k]) => m.value + '.' + k.value);
+    const list = rows.filter(([m]) => m.value).map(([m, k]) => m.value + '.' + k.value);
     if (!validBindings(list)) {
-      result.textContent = 'Choisis trois raccourcis différents. Alt + F4 est réservé.';
+      result.textContent = 'Choisis des raccourcis différents. Alt + F4 et Alt + Entrée sont réservés.';
       return;
     }
     if (!ready || save.disabled || slots.get('hub') !== slot) return;
@@ -137,7 +161,7 @@ function chooseShortcuts() {
 function keyStatus(slot, status) {
   if (slots.get('hub') !== slot) return;
   clearTimeout(slot.guard);
-  if (/^keys-[123]*$/.test(status)) {
+  if (/^keys-[1234]*$/.test(status)) {
     slot.shortcuts = shortcutSummary(slot, status);
   } else if (voiceMessages[status]) {
     slot.note = voiceMessages[status];
@@ -167,6 +191,7 @@ function connectVoice(slot) {
   slot.control?.close();
   clearTimeout(slot.guard);
   const channel = new MessageChannel();
+  slot.validation = false;
   slot.control = channel.port1;
   slot.guard = setTimeout(() => {
     slot.shortcuts = 'Raccourcis en jeu · extension Dot non détectée dans ce navigateur.';
@@ -174,6 +199,22 @@ function connectVoice(slot) {
   }, 4000);
   slot.control.onmessage = ({ data }) => {
     if (slots.get('hub') !== slot || slot.control !== channel.port1) return;
+    if (data?.action === 'can-validate') {
+      slot.validation = true;
+      return;
+    }
+    if (data?.action === 't3-view' && data.q && data.q === slot.check) {
+      slot.check = null;
+      void fetch(slot.keysUrl, {
+        method: 'POST',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ q: data.q, id: data.id }),
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => {});
+      return;
+    }
     if (data?.action === 'style' && Number.isSafeInteger(data.id)) {
       if (!slot.canStyle || !autoStyleEnabled()) return;
       void readBrief(slot).then(
@@ -194,12 +235,18 @@ function connectVoice(slot) {
     if (slot.canStyle) configureStyle(slot);
     clearTimeout(slot.guard);
     const voice = (slot.voice = new EventSource(slot.keysUrl));
+    voice.addEventListener('t3-check', (e) => {
+      if (slots.get('hub') !== slot || slot.voice !== voice || slot.bindings?.length !== 4) return;
+      slot.check = e.data;
+      slot.control.postMessage({ action: 't3-check', q: e.data });
+    });
     voice.addEventListener('bindings', (e) => {
       if (slots.get('hub') !== slot || slot.voice !== voice) return;
       const data = JSON.parse(e.data);
       if (validBindings(data.list)) {
         slot.bindings = data.list;
         slot.mac = data.mac === true;
+        slot.reply = data.reply === true;
       }
     });
     voice.addEventListener('voice', (e) => {
@@ -297,7 +344,7 @@ async function previewVoiceStyle() {
     dialog.querySelector('blockquote').textContent = text;
     status.textContent = slot.canStyle
       ? 'Dans un fil existant, tu peux copier ce rappel toi-même.'
-      : 'Pour automatiser, recharge l’extension Dot 1.2.1 et NEXUS hors appel.';
+      : 'Pour automatiser, recharge l’extension Dot 1.3.0 et NEXUS hors appel.';
     copy.disabled = false;
     copy.onclick = async () => {
       try {

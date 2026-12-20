@@ -1,6 +1,6 @@
 {
   "name": "nexus",
-  "version": "1.25.1-mac.alpha.1",
+  "version": "1.25.2-mac.alpha.1",
   "description": "NEXUS — Poste de pilotage multi-IA local avec Dot, Codex (GPT), Antigravity (agy), Claude Code, Ollama et vos nœuds SSH",
   "type": "module",
   "private": true,
