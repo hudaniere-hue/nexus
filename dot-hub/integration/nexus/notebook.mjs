@@ -108,6 +108,28 @@ export function replaceOwn(file, old, value) {
     if (existsSync(tmp)) unlinkSync(tmp);
   }
 }
+function parseStyle(before) {
+  const current = Object.fromEntries(
+    [...(before || '').matchAll(/^- (\w+) — (.+)$/gm)].map((m) => [m[1], m[2]]),
+  );
+  check(before === renderStyle(current), 'Fiche de dialogue modifiée à la main. Vérifie son format.');
+  for (const [k, values] of Object.entries(styles)) check(values.includes(current[k]), 'Style non reconnu.');
+  return current;
+}
+// Lecture seule pour SessionStart, sans initialiser le carnet ni ouvrir d’autres fiches.
+export function readStyle(path) {
+  const root = resolve(path);
+  check(realpathSync.native(root).toLowerCase() === root.toLowerCase(), 'Dossier de Dot redirigé.');
+  return parseStyle(readOwn(join(root, styleName + '.md'), 4096));
+}
+export function styleInstruction(s) {
+  const address = s.adresse === 'tutoiement' ? 'tutoie la personne (tu, te, ton)' : 'vouvoie la personne';
+  return [
+    'Dot, dès le premier mot de chaque appel, salutations comprises, ' + address + '.',
+    'Applique ces préférences à l’oral et à l’écrit avant tout outil, sans les réciter.',
+    ...Object.keys(styles).map((k) => '- ' + k + ' — ' + s[k]),
+  ].join('\n');
+}
 export function notebook(path, onStyle = () => {}) {
   const root = exactDir(path);
   const file = (title) => join(root, title + '.md');
@@ -120,13 +142,19 @@ export function notebook(path, onStyle = () => {}) {
   function style(changes = {}) {
     const name = file(styleName),
       before = readOwn(name);
-    const current = Object.fromEntries([...before.matchAll(/^- (\w+) — (.+)$/gm)].map((m) => [m[1], m[2]]));
-    check(before === renderStyle(current), 'Fiche de dialogue modifiée à la main. Vérifie son format.');
+    const current = parseStyle(before);
+    if (!Object.keys(changes).length) return current;
     const result = { ...current, ...changes };
     for (const [k, v] of Object.entries(result))
       check(Object.hasOwn(styles, k) && styles[k].includes(v), 'Style non reconnu.');
-    replaceOwn(name, before, renderStyle(result));
-    if (Object.keys(changes).length) onStyle(result);
+    const after = renderStyle(result);
+    replaceOwn(name, before, after);
+    try {
+      onStyle(result);
+    } catch (error) {
+      replaceOwn(name, after, before);
+      throw error;
+    }
     return result;
   }
   function load(theme) {

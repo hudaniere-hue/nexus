@@ -22,11 +22,13 @@ Vérifie le statut dans Dot et le voyant micro. En cas de conflit, de brouillon 
 
 Si la lecture T3 est autorisée, demande « Quels agents attendent ma réponse ? » puis « Résume ce fil » ou « Affiche le fil sur mon deuxième écran ». Place d’abord la fenêtre NEXUS sur cet écran. Dot navigue dans cette fenêtre. Précise le titre ou le projet en cas d’homonyme. Afficher un fil n’envoie rien.
 
+« Retrouve le fil terminé sur les tests et lis-moi la réponse. » Un tour terminé peut laisser le fil ouvert. Dot distingue ce cas des questions en attente. Il ne voit pas ton écran. Si tu as autorisé les réponses, une relance après confirmation démarre un nouveau tour. Les tours terminés clos ou reportés sont exclus de la relance.
+
 Si les réponses sont aussi activées, demande « Réponds-lui de vérifier les tests ». Dot doit nommer le destinataire et relire le brouillon exact, au maximum 600 caractères. Pour confirmer, dis ou écris uniquement « Oui, envoie » dans un nouveau tour du même échange, sous deux minutes. Une correction exige une nouvelle lecture. Une approbation reste à traiter dans T3. Si la confirmation manque, si le fil a changé ou si un envoi est incertain, vérifie le fil avant toute autre tentative.
 
 ## Mémoire personnelle
 
-« Retiens que je préfère des réponses très brèves. » Les préférences de langue, ton, longueur, forme, adresse et oral sont fournies à l’ouverture. Une demande ponctuelle ne change pas tes réglages. Le reste est recherché par sujet. Demande « Que sais-tu de mes habitudes ? » ou « Oublie ce repère ».
+« Retiens que je préfère des réponses très brèves. » Les préférences de langue, ton, longueur, forme, adresse et oral sont fournies à l’ouverture. Le démarrage d’une conversation principale relit seulement les six réglages de dialogue et précise le style dès la salutation. Un appel repris dans le même fil peut réutiliser le contexte existant. Vérifie la première phrase à l’oral. Une demande ponctuelle ne change pas tes réglages. Le reste est recherché par sujet. Demande « Que sais-tu de mes habitudes ? » ou « Oublie ce repère ».
 
 Dans le coffre, ouvre Dot personnel puis Accueil de Dot. Chaque fiche thématique accepte 96 repères de 350 caractères, avertit à 88 et garde les 12 plus récents en tête. Les archives restent consultables. Regroupe les anciens repères avec Dot si nécessaire. Pour conserver le format, demande à Dot de modifier ses fiches. Le journal des projets et les notes reliées à NEXUS restent distincts.
 

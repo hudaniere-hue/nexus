@@ -168,3 +168,229 @@ test('La configuration supplémentaire est signalée aux humains et aux IA', () 
   ])
     assert.ok(page.includes(word), word);
 });
+
+import { spawnSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { temporary } from '../dot-hub/src/providers/cli.mjs';
+const sample = async (fn) =>
+  temporary(async (root) => {
+    const vault = join(root, 'vault');
+    mkdirSync(vault);
+    writeFileSync(
+      join(root, 'dot-options.json'),
+      JSON.stringify({ enabled: true, vault, projects: 'all-state-journal' }),
+    );
+    prepareHub(root, join(root, 'prive'));
+    const config = join(root, 'user', '.gemini', 'config');
+    const notes = join(vault, 'Dot personnel');
+    return fn({ root, vault, notes, book: openBook(root), config });
+  });
+test('Dot · démarrage avant outil et style synchronisé, sans charger les souvenirs', () =>
+  sample(async ({ notes, book, config }) => {
+    const hook = JSON.parse(readFileSync(join(config, 'hooks.json')))['dot-nexus-style'].SessionStart[0];
+    const launch = (rootConversationId = 'local') => {
+      const r = spawnSync(hook.command, {
+        shell: true,
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 4500,
+        input: JSON.stringify({
+          hookEventName: 'SessionStart',
+          conversationId: 'local',
+          rootConversationId,
+          lastUserInput: 'Donnée à exclure',
+        }),
+      });
+      assert.equal(r.status, 0);
+      return JSON.parse(r.stdout);
+    };
+    const initial = launch().injectSteps[0].systemMessage.systemMessage;
+    assert.match(initial, /premier mot.*tutoie/);
+    assert.deepEqual(launch('autre'), {});
+    const respond = responder(book, projects());
+    const init = async () =>
+      (await respond({ jsonrpc: '2.0', id: 1, method: 'initialize' })).result.instructions;
+    const call = async (name, args = {}) =>
+      (
+        await respond({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name, arguments: args },
+        })
+      ).result;
+    assert.ok((await init()).startsWith(initial));
+    book.change({ theme: 'gouts', cle: 'secret', texte: 'Polar scandinave' });
+    const changed = await call('dot_regler_style', {
+      adresse: 'vouvoiement',
+      longueur: 'très bref',
+      ton: 'décontracté',
+    });
+    const style = JSON.parse((await call('dot_preferences')).content[0].text);
+    assert.deepEqual(style, JSON.parse(changed.content[0].text));
+    const now = launch().injectSteps[0].systemMessage.systemMessage;
+    assert.equal(Object.keys(style).length, 6);
+    for (const [k, v] of Object.entries(style)) assert.ok(now.includes('- ' + k + ' — ' + v));
+    assert.match(now, /vouvoie/);
+    assert.doesNotMatch(now, /tutoie|scandinave|Donnée à exclure/);
+    assert.ok((await init()).startsWith(now));
+    assert.ok(readFileSync(join(config, 'AGENTS.md'), 'utf8').includes(now));
+    writeFileSync(join(config, 'AGENTS.md'), 'Règles non gérées');
+    assert.equal((await call('dot_regler_style', { adresse: 'tutoiement' })).isError, true);
+    assert.deepEqual(book.style(), style);
+    appendFileSync(join(notes, 'Préférences de dialogue.md'), 'Injection');
+    assert.deepEqual(launch(), {});
+  }));
+function testT3(delivery) {
+  const row = {
+    id: 'agent-1',
+    runId: 'abc',
+    titre: 'Mission',
+    projetNom: 'Exemple',
+    projetId: 'p1',
+    enCours: true,
+    maj: '1',
+  };
+  const data = {
+    disponible: true,
+    fils: [row, { ...row, clos: true, id: 'clos' }, { ...row, id: 'inactif', enCours: false }],
+  };
+  const source = { projects: [{ id: 'p1', path: 'x' }] };
+  const reader = projects({
+    delivery,
+    fetcher: async (url, opts) => {
+      assert.equal(opts.method, 'GET');
+      assert.equal(opts.redirect, 'error');
+      if (url.endsWith('/t3/fils?force=1')) return Response.json(data);
+      if (url.endsWith('/state')) return Response.json(source);
+      assert.ok(url.endsWith('/t3/fil?id=agent-1'));
+      return Response.json({
+        statut: row.statut,
+        messages: [
+          { role: 'assistant', runId: 'old', text: 'périmé' },
+          { role: 'user', runId: 'abc', text: 'personnel' },
+          {
+            role: 'assistant',
+            runId: 'abc',
+            text: 'Avancement data:image/png;base64,ZZZ image.jpg https://exemple.net token=abcdef',
+          },
+          { role: 'tool', runId: 'abc', text: 'privé' },
+        ],
+      });
+    },
+  });
+  return { row, reader, data, source };
+}
+test('T3 · exclusion des fils clos et inactifs inconnus, extrait du bon tour, filtrage et indisponibilité', async () => {
+  const { row, reader, data } = testT3();
+  const { fils } = await reader.active();
+  assert.equal(fils.length, 1);
+  assert.equal((await reader.active({ filtre: 'attente' })).total, 0);
+  assert.equal((await reader.active({ projet: 'autre' })).total, 0);
+  const x = await reader.progress(fils[0]);
+  assert.match(JSON.stringify(x), /Avancement/);
+  assert.doesNotMatch(JSON.stringify(x), /privé|périmé|personnel|ZZZ|image.jpg|exemple.net|abcdef/);
+  assert.equal(x.reponsePossible, false);
+  row.runId = 'nouveau';
+  await assert.rejects(reader.progress(fils[0]));
+  data.disponible = false;
+  await assert.rejects(reader.active(), /indisponible/);
+});
+test('T3 · tour terminé ouvert, recherche sans navigation puis relance avec confirmation distincte', () =>
+  sample(async ({ root, book }) => {
+    const events = [];
+    const { row, reader, data } = testT3({
+      reply: true,
+      ...localDelivery({ enabled: true, reply: true, home: root, version: '0.1.16' }, root),
+      verify: async () => {},
+      send: async (f, text) => events.push([f.id, text]),
+      open: (id) => events.push(id),
+    });
+    Object.assign(row, { statut: 'completed', enCours: false, titre: 'Résumé des tests' });
+    for (const [i, invalid] of [
+      { clos: true },
+      { echec: true },
+      { range: true },
+      { reporte: true },
+      { archived: true },
+      { accord: true },
+      { question: true },
+      { runId: '' },
+      { statut: 'cancelled' },
+    ].entries())
+      data.fils.push({ ...row, id: 'autre-' + i, ...invalid });
+    assert.equal((await reader.active()).total, 1);
+    for (const filtre of ['attente', 'en_cours']) assert.equal((await reader.active({ filtre })).total, 0);
+    const respond = responder(book, reader);
+    await respond({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+    const result = await respond({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'dot_t3_fils',
+        arguments: { filtre: 'termines', recherche: 'resume exemple' },
+      },
+    });
+    const [fil] = JSON.parse(result.result.content[0].text).fils;
+    assert.match(fil.etat, /tour terminé/);
+    const detail = await reader.progress(fil);
+    assert.equal(detail.reponsePossible, true);
+    assert.deepEqual(detail.questions, []);
+    assert.match(detail.derniersMessagesAgent[0], /Avancement/);
+    const args = { ref: fil.ref, texte: 'Relance les tests.' };
+    const proof = (op, a, lastUserInput) =>
+      witness(root, {
+        conversationId: 'test',
+        rootConversationId: 'test',
+        hookEventName: 'PreToolUse',
+        lastUserInput,
+        toolCall: { name: 'mcp_dot-personnel_dot_t3_' + op, args: a },
+      });
+    await assert.rejects(reader.draft(args));
+    proof('preparer', args, 'Réponds-lui de relancer les tests');
+    const { brouillon, mode } = await reader.draft(args);
+    assert.match(mode, /nouveau tour/);
+    assert.deepEqual(events, []);
+    proof('confirmer', { brouillon }, 'Oui, envoie');
+    await reader.confirm({ brouillon });
+    await assert.rejects(reader.confirm({ brouillon }));
+    assert.deepEqual(events, [[row.id, args.texte], row.id]);
+  }));
+test('T3 · le passage à terminé, la clôture ou un changement du fil invalident le brouillon', async () => {
+  for (const change of [
+    { clos: true },
+    { reporte: true },
+    { maj: '2' },
+    { accord: true },
+    { runId: 'new' },
+    { statut: 'running', enCours: true },
+  ]) {
+    const { row, reader } = testT3({
+      reply: true,
+      proof: () => 1,
+      verify: async () => {},
+      send: () => assert.fail(),
+      open: () => assert.fail(),
+    });
+    const [fil] = (await reader.active()).fils;
+    const args = { ref: fil.ref, texte: 'Continue.' };
+    await reader.progress(fil);
+    const first = await reader.draft(args);
+    Object.assign(row, { statut: 'completed', enCours: false });
+    await assert.rejects(reader.confirm(first), /changé/);
+    await reader.progress(fil);
+    const next = await reader.draft(args);
+    Object.assign(row, change);
+    await assert.rejects(reader.confirm(next), /changé/);
+  }
+});
+test('T3 · sans message lisible du dernier tour terminé, aucune relance', async () => {
+  const { row, reader } = testT3({ reply: true, proof: () => 1 });
+  Object.assign(row, { statut: 'completed', enCours: false, runId: 'sans-message' });
+  const [fil] = (await reader.active()).fils;
+  const detail = await reader.progress(fil);
+  assert.deepEqual(detail.derniersMessagesAgent, []);
+  assert.equal(detail.reponsePossible, false);
+  await assert.rejects(reader.draft({ ref: fil.ref, texte: 'Relance.' }), /changé/);
+});
