@@ -1,8 +1,30 @@
 // Les touches sont enregistrées uniquement pendant la connexion au Hub.
 #include <Carbon/Carbon.h>
+#include <ApplicationServices/ApplicationServices.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
+static const char *names[] = {"","start","mute","end"};
+static unsigned mouseCode[3], mouseMods[3];
+static int heldButton[2];
+static const CGEventSourceStateID session = kCGEventSourceStateCombinedSessionState;
+// Poll only the selected side buttons. No event tap or click suppression.
+static void pollButtons(EventLoopTimerRef timer, void *ctx) {
+  for (unsigned b=0;b<2;b++) {
+    unsigned code=5+b;
+    if(mouseCode[0]!=code && mouseCode[1]!=code && mouseCode[2]!=code)continue;
+    int wasDown=heldButton[b];
+    heldButton[b]=CGEventSourceButtonState(session,(CGMouseButton)(3+b));
+    if(!heldButton[b] || wasDown)continue;
+    CGEventFlags flags=CGEventSourceFlagsState(session);
+    if(flags&kCGEventFlagMaskCommand)continue;
+    unsigned mod=((flags&kCGEventFlagMaskAlternate)?1:0) |
+                 ((flags&kCGEventFlagMaskControl)?2:0) |
+                 ((flags&kCGEventFlagMaskShift)?4:0);
+    for(unsigned i=0;i<3;i++)
+      if(mouseCode[i]==code && mouseMods[i]==mod){puts(names[i+1]);break;}
+  }
+}
 static void *watch(void *unused) {
   while (getchar() != EOF) {}
   _exit(0);
@@ -11,7 +33,6 @@ static OSStatus hotkey(EventHandlerCallRef handler, EventRef event, void *ctx) {
   EventHotKeyID id;
   if (GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof id,NULL,&id)!=noErr ||
       id.signature!='DotK' || id.id<1 || id.id>3) return eventNotHandledErr;
-  static const char *names[] = {"","start","mute","end"};
   static int held[4] = {0};
   if(GetEventKind(event)==kEventHotKeyReleased)held[id.id]=0;
   else if(!held[id.id]) {held[id.id]=1;puts(names[id.id]);}
@@ -38,16 +59,27 @@ int main(int argc,char **argv) {
   UInt32 keys[]={kVK_Space,kVK_ANSI_M,kVK_End}, mods[]={controlKey|optionKey,controlKey|optionKey,controlKey|optionKey};
   for(int i=0;i<argc-1;i++){
     unsigned mod,key;
-    if(sscanf(argv[i+1],"%u.%u",&mod,&key)!=2||mod<1||mod>7||mod==4||nativeKey(key)<0)return 2;
+    if(sscanf(argv[i+1],"%u.%u",&mod,&key)!=2||mod<1||mod>7||mod==4)return 2;
+    if(key==5 || key==6){
+      mouseCode[i]=key;
+      mouseMods[i]=mod;
+      heldButton[key-5]=CGEventSourceButtonState(session,(CGMouseButton)(key-2));
+      continue;
+    }
+    if(nativeKey(key)<0)return 2;
     keys[i]=nativeKey(key);
     mods[i]=((mod&1)?optionKey:0)|((mod&2)?controlKey:0)|((mod&4)?shiftKey:0);
   }
   EventHotKeyRef refs[3]={0};
+  EventLoopTimerRef timer=NULL;
+  if(mouseCode[0] || mouseCode[1] || mouseCode[2]){
+    if(InstallEventLoopTimer(GetApplicationEventLoop(),0,0.01,pollButtons,NULL,&timer)!=noErr)return 1;
+  }
   int count=0;
   printf("keys-");
   for(UInt32 i=0;i<3;i++){
     EventHotKeyID key={'DotK',i+1};
-    if(RegisterEventHotKey(keys[i],mods[i],key,GetApplicationEventTarget(),0,&refs[i])==noErr){
+    if(mouseCode[i] || RegisterEventHotKey(keys[i],mods[i],key,GetApplicationEventTarget(),0,&refs[i])==noErr){
       printf("%u",(unsigned)i+1);count++;
     }
   }

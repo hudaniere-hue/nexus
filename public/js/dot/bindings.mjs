@@ -8,9 +8,11 @@ export const modifiers = (mac = false) => {
   return { 1: a, 2: c, 3: c + ' + ' + a, 5: a + ' + Maj', 6: c + ' + Maj', 7: c + ' + ' + a + ' + Maj' };
 };
 export const keys = {
+  5: 'Souris 4 · Précédent',
+  6: 'Souris 5 · Suivant',
   32: 'Espace',
-  33: 'Page précédente',
-  34: 'Page suivante',
+  33: 'PgUp (clavier)',
+  34: 'PgDn (clavier)',
   35: 'Fin',
   36: 'Début',
   37: '←',
@@ -31,7 +33,7 @@ export function validBindings(list) {
     list.length === 3 &&
     new Set(list).size === 3 &&
     list.every((v) => {
-      if (typeof v !== 'string' || !/^([123567])\.([1-9]\d{1,2})$/.test(v)) return false;
+      if (typeof v !== 'string' || !/^([123567])\.([1-9]\d{0,2})$/.test(v)) return false;
       const [mod, k] = v.split('.');
       return Object.hasOwn(keys, k) && !(mod === '1' && k === '115');
     })

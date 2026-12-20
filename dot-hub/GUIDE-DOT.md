@@ -6,7 +6,7 @@ Ouvre Dot dans la barre du haut pour discuter tout en changeant de page. Le vole
 
 Dans Antigravity, choisis This Computer puis No Project. Laisse la zone de saisie vide. Commence par Start Voice mode pour tester le micro. Lors d’une reprise, vérifie que Remote n’est pas sélectionné. Le texte et le choix du modèle se trouvent dans le même panneau.
 
-Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels.
+Dans Dot → Raccourcis, choisis une combinaison et une touche pour chaque action, puis Enregistrer. Le changement est immédiat et mémorisé sur ce poste. Trois combinaisons différentes sont nécessaires. Si une touche est occupée, Dot reprend les réglages précédents. Par défaut rétablit les choix d’origine après enregistrement. Demande à Dot de te rappeler tes raccourcis actuels. Souris 4 et Souris 5 sont les boutons latéraux, généralement Précédent et Suivant. PgUp et PgDn sont les touches du clavier. Maintiens le modificateur avant le clic. Le jeu peut aussi recevoir le clic. Choisis des boutons libres et vérifie que le logiciel de la souris ne les remplace pas par des touches.
 
 Avec les raccourcis d’origine, maintiens Ctrl + Alt sous Windows ou Contrôle + Option sur Mac, puis appuie sur une touche.
 

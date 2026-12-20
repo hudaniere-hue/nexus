@@ -42,7 +42,7 @@ done
 chmod 755 "$pre/spawn-helper"
 codesign --force --sign - "$pre/spawn-helper"
 codesign --force --sign - "$pre/pty.node"
-xcrun clang -arch arm64 -mmacosx-version-min=14.0 -framework Carbon -Wno-deprecated-declarations "$root/dot-hub/integration/nexus/VoiceKeys.c" -o "$mac/DotVoiceKeys"
+xcrun clang -arch arm64 -mmacosx-version-min=14.0 -framework Carbon -framework ApplicationServices -Wno-deprecated-declarations "$root/dot-hub/integration/nexus/VoiceKeys.c" -o "$mac/DotVoiceKeys"
 codesign --force --sign - "$mac/DotVoiceKeys"
 mkdir -p "$disk/Dot facultatif"
 cp -R "$root/extensions/dot-voix" "$disk/Dot facultatif/"

@@ -25,6 +25,7 @@ Pour reproduire une compilation sur Mac, utiliser un clone propre avec Xcode, No
 - [ ] Tester le collage de deux images de démonstration et la réception des notifications avec autorisation. Ne pas envoyer de documents privés.
 - [ ] Avec un compte volontaire, tester une demande, un refus d’écriture, une autorisation, la reprise d’un fil et les quotas. Ne jamais joindre les identifiants aux retours.
 - [ ] Selon les options installées, tester la voix de Dot avec un micro, la transcription, Ollama puis une recette ComfyUI. Surveiller la pression mémoire.
+- [ ] Dans Dot → Raccourcis, vérifier Contrôle + Souris 4 et Contrôle + Souris 5 avec une souris à boutons latéraux, puis les touches clavier. Contrôler que le clic seul et le maintien ne répètent aucune commande, que le jeu conserve le focus et que les choix sont conservés à la réouverture.
 - [ ] Sauvegarder les données, tester le remplacement de l’application et le retour à l’ancienne copie. Pour Git, vérifier la mise à jour sur macos uniquement.
 
 Pour signaler une difficulté, indiquer la version NEXUS, la puce, macOS, le navigateur, les étapes et le message exact après avoir retiré noms, chemins, messages, captures privées et jetons.

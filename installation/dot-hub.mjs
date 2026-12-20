@@ -49,7 +49,10 @@ function helper(dir) {
   } else
     execFileSync(
       '/usr/bin/xcrun',
-      ['clang', '-framework', 'Carbon', '-Wno-deprecated-declarations', source + '.c', '-o', target],
+      [
+        'clang', '-framework', 'Carbon', '-framework', 'ApplicationServices',
+        '-Wno-deprecated-declarations', source + '.c', '-o', target,
+      ],
       opts,
     );
 }
