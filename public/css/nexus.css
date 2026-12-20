@@ -126,16 +126,6 @@ body.in-t3 .ambient-glow { opacity: 0; }
   font-size: 0.6rem;
   line-height: 1.35;
 }
-.app-shell.rail-mode .nav-group {
-  width: 28px;
-  height: 1px;
-  padding: 0;
-  margin: 0.45rem 0;
-  font-size: 0;
-  overflow: hidden;
-  background: var(--line-bright);
-  opacity: 0.7;
-}
 .app-shell.rail-mode .sidebar-footer {
   width: 100%;
   align-items: center;
@@ -828,9 +818,6 @@ button.strip-item:hover { color: var(--ink); }
 }
 
 /* ---------- Vague 3 de l'audit (10/12/2026) : menu, nouvelle demande, accueil ---------- */
-.nav-group { margin: 0.7rem 0 0.15rem; padding: 0 0.85rem; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); opacity: 0.75; }
-.nav-item-minor { opacity: 0.72; font-size: 0.88em; }
-.nav-item-minor:hover, .nav-item-minor.active { opacity: 1; }
 .btn-link { display: inline; padding: 0; border: 0; background: none; color: var(--cyan); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .btn-link:hover { color: var(--ink); }
 

@@ -131,9 +131,6 @@ kbd { border: 0; border-radius: 6px; background: var(--relief); box-shadow: 1px 
 .nav-item:hover { background: var(--relief); box-shadow: var(--up-sm); color: var(--ink); }
 .nav-item.active, .nav-item-primary.active { font-weight: 700; color: var(--ink); background: var(--surface); box-shadow: var(--down); }
 .nav-item.active .icon-slot, .nav-item-primary .icon-slot { color: var(--cyan); }
-.nav-item-minor { opacity: 1; }
-.nav-group { opacity: 1; padding-top: 0.6rem; border-top: 1px solid var(--line); font-weight: 700; color: var(--dim); }
-.app-shell.rail-mode .nav-group { padding: 0; border: 0; }
 .nav-pill { border: 0; box-shadow: var(--down); }
 .sidebar-footer { border-top: 0; padding-top: 0.4rem; }
 .health-box { border: 0; border-radius: 15px; background: var(--surface); box-shadow: var(--down); }
