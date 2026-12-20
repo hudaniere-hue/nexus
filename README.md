@@ -2,6 +2,8 @@
 
 NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version 1.24.1. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
 
+Les jauges Gemini, Codex et Claude Code indiquent les quotas restants. Claude Code doit avoir enregistré un relevé local récent sur ce Mac.
+
 ## Premier essai
 
 Consulte le [guide Mac](INSTALLER.md) pour l’application ou les sources. La page s’ouvre sur [cet ordinateur](http://127.0.0.1:4242/). Commence par un dossier de démonstration et garde les demandes d’accord actives.

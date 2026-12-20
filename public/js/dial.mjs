@@ -12,7 +12,13 @@ export function gaugeHtml(label, limit, provider = 'Gemini') {
   return `<span class="gauge ${cls}" title="Quota ${provider}, ${label} : il reste ${pct} %${reset}"><span class="gauge-label">${label}</span><span class="gauge-bar"><span style="width:${pct}%"></span></span><span class="gauge-pct">${pct} %</span></span>`;
 }
 
-export function t3QuotasHtml(agy, codex) {
+export function quotaStamp(q) {
+  if (!q?.measuredAt) return '';
+  const time = formatClock(q.measuredAt);
+  return `Relevé ${time.startsWith('le ') ? '' : 'à '}${time}${q.stale ? ' · à actualiser dans Claude Code' : ''}`;
+}
+
+export function t3QuotasHtml(agy, codex, claude) {
   function group(name, quota) {
     const gauges = quota?.known
       ? gaugeHtml('5 h', quota.fiveHour, name) + gaugeHtml('7 j', quota.weekly, name)
@@ -20,9 +26,9 @@ export function t3QuotasHtml(agy, codex) {
     const status = quota?.exhaustedUntil
       ? `<span class="strip-danger" title="Remise à zéro vers ${formatClock(quota.exhaustedUntil)}">Épuisé</span>`
       : gauges || '<span title="Quota indisponible" aria-label="Quota indisponible">—</span>';
-    return `<span class="t3-quota"><strong>${name}</strong>${status}</span>`;
+    return `<span class="t3-quota"><strong title="${quotaStamp(quota)}">${name}${quota?.stale ? ' ≈' : ''}</strong>${status}</span>`;
   }
-  return group('Gemini', agy) + group('Codex', codex);
+  return group('Gemini', agy) + group('Codex', codex) + (claude ? group('Claude', claude) : '');
 }
 
 const TRAITS = 44;
@@ -60,5 +66,5 @@ export function dialHtml(quota, periode = '5h', provider = 'Gemini') {
       </svg>
       <div class="dial-read"><div class="dial-val">${pct} %</div><div class="dial-lbl">restant, ${p === '7j' ? 'sur la semaine' : 'sur 5 heures'}</div></div>
     </div>
-    <p class="dial-foot">Remise à zéro : <strong>${quand ? escapeHtml(quand) : 'inconnue'}</strong></p>`;
+    <p class="dial-foot">Remise à zéro : <strong>${quand ? escapeHtml(quand) : 'inconnue'}</strong>${quota.measuredAt ? `<br>${quotaStamp(quota)}` : ''}</p>`;
 }
