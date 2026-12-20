@@ -4,7 +4,7 @@
     self === top ||
     parent !== top ||
     location.hostname !== 'localhost' ||
-    location.pathname !== '/' ||
+    (location.pathname !== '/' && !/^\/c\/[a-f0-9-]{36}$/i.test(location.pathname)) ||
     !location.port ||
     !parents.includes(location.ancestorOrigins?.[0])
   )
@@ -66,7 +66,13 @@
             (el.getAttribute('aria-label') || el.title || el.textContent || '').trim(),
           ),
       );
-      const inChat = conversation && !selector && find('memo') && find('start');
+      const inChat =
+        conversation &&
+        !selector &&
+        / - Standalone - Antigravity CLI$/i.test(document.title.trim()) &&
+        new URLSearchParams(location.search).get('project') === 'outside-of-project' &&
+        find('memo') &&
+        find('start');
       if (!inChat && (!find('local') || !find('project'))) return 'local';
       const fields = Array.from(document.querySelectorAll('[contenteditable="true"],textarea')).filter(
         enabled,
