@@ -1,7 +1,7 @@
 // Format commun au panneau, au programme natif et à la fiche de Dot.
 // Modificateurs Windows et codes virtuels indépendants de la disposition du texte.
 export const defaults = ['3.32', '3.77', '3.35'];
-export const actions = ['Appeler', 'Couper ou rétablir le micro', 'Raccrocher'];
+export const actions = ['Appeler', 'Couper ou rétablir le micro', 'Raccrocher', 'Valider l’envoi T3'];
 export const modifiers = (mac = false) => {
   const c = mac ? 'Contrôle' : 'Ctrl',
     a = mac ? 'Option' : 'Alt';
@@ -10,6 +10,7 @@ export const modifiers = (mac = false) => {
 export const keys = {
   5: 'Souris 4 · Précédent',
   6: 'Souris 5 · Suivant',
+  13: 'Entrée',
   32: 'Espace',
   33: 'PgUp (clavier)',
   34: 'PgDn (clavier)',
@@ -30,12 +31,14 @@ for (const [start, count] of [
 export function validBindings(list) {
   return (
     Array.isArray(list) &&
-    list.length === 3 &&
-    new Set(list).size === 3 &&
-    list.every((v) => {
+    (list.length === 3 || list.length === 4) &&
+    new Set(list).size === list.length &&
+    list.every((v, i) => {
       if (typeof v !== 'string' || !/^([123567])\.([1-9]\d{0,2})$/.test(v)) return false;
       const [mod, k] = v.split('.');
-      return Object.hasOwn(keys, k) && !(mod === '1' && k === '115');
+      return (
+        Object.hasOwn(keys, k) && !(mod === '1' && k === '115') && (k !== '13' || (i === 3 && mod !== '1'))
+      );
     })
   );
 }

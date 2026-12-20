@@ -55,11 +55,13 @@ internal static class VoiceKeys {
     static readonly string[] actions = {"","start","mute","end"};
     static int Main(string[] args) {
         uint[] mods = {0,3,3,3};
-        if(args.Length!=0 && args.Length!=3)return 2;
+        bool confirm=args.Length==2 && args[0]=="--validate";
+        if(confirm)args=new[]{args[1]};
+        if(!confirm && args.Length!=0 && args.Length!=3)return 2;
         for(int i=1;i<=args.Length;i++){
             string[] pair=args[i-1].Split('.');
             if(pair.Length!=2 || !uint.TryParse(pair[0],out mods[i]) || !uint.TryParse(pair[1],out keys[i]))return 2;
-            if(mods[i]<1 || mods[i]>7 || mods[i]==4 || (!Mouse(keys[i]) && (keys[i]<32 || keys[i]>130)))return 2;
+            if(mods[i]<1 || mods[i]>7 || mods[i]==4 || (!Mouse(keys[i]) && !(confirm && keys[i]==13 && mods[i]!=1) && (keys[i]<32 || keys[i]>130)))return 2;
         }
         var ids=new List<int>();
         IntPtr window=IntPtr.Zero, buffer=IntPtr.Zero;
@@ -71,7 +73,7 @@ internal static class VoiceKeys {
                 if(window!=IntPtr.Zero && RegisterRawInputDevices(new[]{mouse},1,(uint)Marshal.SizeOf(typeof(Device))))
                     buffer=Marshal.AllocHGlobal(BufferSize);
             }
-            for(int i=1;i<=3;i++)
+            for(int i=1;i<=(confirm?1:3);i++)
                 if(Mouse(keys[i]) ? buffer!=IntPtr.Zero : RegisterHotKey(IntPtr.Zero,i,0x4000|mods[i],keys[i]))ids.Add(i);
             Console.WriteLine("keys-"+String.Join("",ids));
             if(ids.Count==0)return 1;
@@ -85,7 +87,7 @@ internal static class VoiceKeys {
                     if(fresh && buffer!=IntPtr.Zero)id=ReadMouse(msg.lParam,buffer,mods);
                     DefWindowProc(msg.hwnd,msg.message,msg.wParam,msg.lParam);
                 }else if(fresh && msg.message==0x0312)id=(int)msg.wParam.ToUInt32();
-                if(id!=0 && ids.Contains(id))Console.WriteLine(actions[id]);
+                if(id!=0 && ids.Contains(id))Console.WriteLine(confirm?"validate":actions[id]);
             }
         }finally{
             foreach(var id in ids)if(!Mouse(keys[id]))UnregisterHotKey(IntPtr.Zero,id);

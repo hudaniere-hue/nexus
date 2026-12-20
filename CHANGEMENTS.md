@@ -1,5 +1,10 @@
 # Changements
 
+## 1.25.2 (20/12/2026) — Dot · validation des réponses T3
+
+- **Le bouton de mise à jour seul ne suffit pas pour le raccourci.** Hors appel, relance la configuration de Dot avec tes options et les droits souhaités, recharge l’extension Edge Dot 1.3.0 puis NEXUS. Voir [SETUP-DOT.md](SETUP-DOT.md).
+- Dot sait préparer un brouillon depuis le relais vocal Antigravity. Après relecture, tu peux valider par un raccourci facultatif dans le même fil, sous deux minutes. L’accord écrit « Oui, envoie » reste possible. Aucun logiciel de transcription requis.
+
 ## 1.25.1 (20/12/2026) — Dot · appel après le message de style
 
 - **Recharge l’extension Edge Dot 1.2.1 puis NEXUS hors appel.** Si tu utilises une copie de l’extension, remplace son contenu avant de la recharger. Le bouton de mise à jour seul ne suffit pas. Pour une première installation, suis [SETUP-DOT.md](SETUP-DOT.md).

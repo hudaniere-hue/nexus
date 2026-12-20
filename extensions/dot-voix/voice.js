@@ -312,6 +312,11 @@
       return;
     channel = e.ports[0];
     channel.onmessage = async ({ data }) => {
+      if (data?.action === 't3-check') {
+        if (chatPath() && !preparing && !document.prerendering)
+          channel.postMessage({ action: 't3-view', q: data.q, id: location.pathname.slice(3) });
+        return;
+      }
       if (data?.action === 'enable-style' || data?.action === 'disable-style') {
         autoStyle = data.action === 'enable-style';
         if (!autoStyle) cancel();
@@ -333,5 +338,6 @@
       await run(data.action);
     };
     channel.postMessage('connected-style');
+    channel.postMessage({ action: 'can-validate' });
   });
 })();

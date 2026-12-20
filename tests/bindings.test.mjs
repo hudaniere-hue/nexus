@@ -14,7 +14,9 @@ test('Touches · valeurs admissibles et libellés natifs', () => {
     null,
     {},
     [],
-    [...defaults, '1.88'],
+    [...defaults, '1.88', '3.55'],
+    [...defaults, '1.13'],
+    [...defaults, '3.32'],
     ['3.32', '3.32', '3.35'],
     ['1.115', '3.77', '3.35'],
     ['1.123', '3.77', '3.35'],
@@ -23,6 +25,8 @@ test('Touches · valeurs admissibles et libellés natifs', () => {
   ])
     assert.equal(validBindings(list), false);
   assert.match(describe(defaults, true), /Contrôle \+ Option \+ Espace/);
+  assert.ok(validBindings([...defaults, '2.13']));
+  assert.match(describe([...defaults, '2.13'], true), /Valider l’envoi T3 · Contrôle \+ Entrée/);
   assert.match(describe(['6.119', '5.65', '3.38']), /Ctrl \+ Maj \+ F8/);
 });
 test('Touches · boutons latéraux distincts du clavier, avec modificateur obligatoire', () => {
@@ -46,7 +50,17 @@ test('Touches · enregistrement atomique et reprise après conflit sans ouvrir d
       child.stdout.end();
       child.emit('close', 0);
     });
-    queueMicrotask(() => child.stdout.write(list[0] === '3.77' ? 'keys-23\n' : 'keys-123\n'));
+    queueMicrotask(() =>
+      child.stdout.write(
+        list[0] === '--validate'
+          ? list[1] === '2.65'
+            ? 'keys-\n'
+            : 'keys-1\n'
+          : list[0] === '3.77'
+            ? 'keys-23\n'
+            : 'keys-123\n',
+      ),
+    );
     return child;
   });
   const res = new PassThrough();
@@ -78,5 +92,12 @@ test('Touches · enregistrement atomique et reprise après conflit sans ouvrir d
   assert.deepEqual(native.at(-1), keys);
   assert.deepEqual(savedBindings(root), keys);
   assert.equal(await change(['3.77', '3.77', '3.67']), 400);
+  assert.equal(await change([...keys, '2.65']), 409);
+  assert.deepEqual(savedBindings(root), keys);
+  assert.equal(await change([...keys, '2.13']), 200);
+  assert.deepEqual(native.at(-1), keys);
+  assert.deepEqual(savedBindings(root), [...keys, '2.13']);
+  assert.equal(await change(keys), 200);
+  assert.deepEqual(savedBindings(root), keys);
   await host.close();
 });

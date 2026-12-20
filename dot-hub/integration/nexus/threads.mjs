@@ -4,6 +4,7 @@ import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, hash, uid, fail, clean, redact, norm } from '../../src/core.mjs';
 import { readOwn, replaceOwn } from './notebook.mjs';
+import { armKey } from './validate-key.mjs';
 
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/;
 const refOf = (f) => hash([f.projetId, f.id, f.runId]);
@@ -75,6 +76,10 @@ export function pendingQuestion(home, f) {
 
 export function threads(get, safe, delivery) {
   let seen, pending;
+  function discard() {
+    pending?.key?.stop();
+    pending = null;
+  }
   async function rows(includeIdle = false) {
     const data = await get('t3/fils?force=1');
     check(data.disponible === true && Array.isArray(data.fils), 'T3 indisponible sur ce PC.');
@@ -131,7 +136,10 @@ export function threads(get, safe, delivery) {
         suite: 'Demande de préciser le fil avant de réessayer.',
       };
     const f = matches[0];
-    if (seen?.ref !== refOf(f)) seen = pending = null;
+    if (seen?.ref !== refOf(f)) {
+      discard();
+      seen = null;
+    }
     delivery.open(f.id);
     return { ouverture: true, statut: 'Affichage demandé dans NEXUS, sans envoi.', ...entry(f) };
   }
@@ -154,7 +162,8 @@ export function threads(get, safe, delivery) {
     return hits[0];
   }
   async function progress({ ref }) {
-    seen = pending = null;
+    discard();
+    seen = null;
     const before = await find(ref);
     const raw = await get('t3/fil?id=' + encodeURIComponent(before.id));
     const f = await find(ref);
@@ -202,7 +211,7 @@ export function threads(get, safe, delivery) {
     return f;
   }
   async function draft({ ref, texte }) {
-    pending = null;
+    discard();
     check(
       texte &&
         texte.length <= 600 &&
@@ -215,7 +224,18 @@ export function threads(get, safe, delivery) {
     const session = delivery.proof('preparer', { ref, texte });
     const f = await target(ref);
     const brouillon = hash(uid());
-    pending = { ref, texte, brouillon, session, until: Date.now() + 120000 };
+    const d = (pending = { ref, texte, brouillon, session, until: Date.now() + 120000 });
+    try {
+      d.key = await delivery.arm?.(d, async () => {
+        check(pending === d && d.until > Date.now(), stale);
+        discard();
+        return deliver(d);
+      });
+    } catch {}
+    if (pending !== d) {
+      d.key?.stop();
+      throw fail(stale);
+    }
     return {
       ...entry(f),
       brouillon,
@@ -225,23 +245,26 @@ export function threads(get, safe, delivery) {
         : completed(f)
           ? 'nouveau tour sur le fil ouvert'
           : 'prochain tour',
-      consigne:
-        'Relis mot pour mot le texte et précise le destinataire. Termine ton tour. Attends « ' +
-        approval +
-        ' ». Tout changement exige un nouveau brouillon.',
+      consigne: d.key
+        ? 'Annonce le fil et relis intégralement le texte. Puis indique la touche ' +
+          d.key.label +
+          ' pour envoyer sous deux minutes, ou le message écrit « Oui, envoie ». La touche effectue directement l’envoi. Ne lance jamais dot_t3_confirmer après un appui ou un accord oral. Toute correction exige un nouveau brouillon.'
+        : 'Relis mot pour mot le texte et précise le destinataire. Termine ton tour. Attends « ' +
+          approval +
+          ' » seul dans un nouveau message. En appel, demande de l’écrire dans ce même fil. Le contexte transmis par la voix ne vaut pas accord. Tout changement exige un nouveau brouillon.',
     };
   }
   async function confirm({ brouillon }) {
     const d = pending;
-    pending = null;
-    check(
-      d && d.brouillon === brouillon && d.until > Date.now(),
-      'Brouillon absent, expiré ou déjà utilisé.',
-    );
+    discard();
+    check(d && d.brouillon === brouillon && d.until > Date.now(), 'Brouillon absent, expiré ou déjà utilisé.');
     check(
       delivery.proof('confirmer', { brouillon }) === d.session,
       'Confirmation dans une autre conversation.',
     );
+    return deliver(d);
+  }
+  async function deliver(d) {
     const before = await target(d.ref);
     await delivery.verify(before);
     const f = await target(d.ref);
@@ -267,22 +290,54 @@ export function threads(get, safe, delivery) {
   };
 }
 
+// Le Hub peut encapsuler l'appel MCP. Seuls le nom et les arguments de
+// l'outil viennent de cette enveloppe, jamais la session ni l'accord.
+function t3Call(tool) {
+  if (!tool || typeof tool.name !== 'string') return;
+  const decode = (x) => {
+    if (typeof x !== 'string') return x;
+    try {
+      return JSON.parse(x);
+    } catch {
+      return x;
+    }
+  };
+  let name = tool.name,
+    args = decode(tool.args);
+  if (name === 'call_mcp_tool') {
+    if (decode(args?.ServerName) !== 'dot-personnel') return;
+    name = decode(args.ToolName);
+    if (name !== 'dot_t3_preparer' && name !== 'dot_t3_confirmer') return;
+    args = decode(args.Arguments);
+    if (typeof args === 'string') args = decode(args);
+  } else {
+    if (!/^mcp_dot[-_]personnel_dot_t3_(preparer|confirmer)$/.test(name)) return;
+    name = name.replace(/^mcp_dot[-_]personnel_/, '');
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+  const prepare = name === 'dot_t3_preparer';
+  const keys = prepare ? ['ref', 'texte'] : ['brouillon'];
+  if (Object.keys(args).length !== keys.length || keys.some((k) => typeof args[k] !== 'string' || !args[k]))
+    return;
+  return prepare ? ['preparer', args.ref, args.texte] : ['confirmer', args.brouillon];
+}
+
 // Le modèle ne fournit ni l'identité de conversation ni le feu vert.
 // Le hook ne conserve que des empreintes et le verdict, jamais la conversation.
 export function witness(root, event) {
   const { conversationId: id, rootConversationId, lastUserInput, toolCall, hookEventName } = event;
-  const op = toolCall?.name?.match(/^mcp_dot[-_]personnel_dot_t3_(preparer|confirmer)$/)?.[1];
+  const call = t3Call(toolCall);
   if (
-    !op ||
+    !call ||
     hookEventName !== 'PreToolUse' ||
-    !id ||
+    typeof id !== 'string' ||
+    !id.trim() ||
     rootConversationId !== id ||
     typeof lastUserInput !== 'string' ||
     !lastUserInput.trim()
   )
     return;
-  const a = toolCall.args;
-  const key = hash(op === 'preparer' ? [op, a.ref, a.texte] : [op, a.brouillon]);
+  const key = hash(call);
   const path = join(root, 'attestation-t3.json');
   replaceOwn(
     path,
@@ -321,6 +376,7 @@ export function localDelivery(options, root) {
   }
   return {
     reply: options.reply === true,
+    arm: options.reply === true ? (draft, accept) => armKey(root, draft, accept) : undefined,
     question: (f) => pendingQuestion(home, f),
     proof(op, args) {
       const path = join(root, 'attestation-t3.json');
@@ -334,7 +390,7 @@ export function localDelivery(options, root) {
       replaceOwn(path, raw, '{}');
       check(
         proof.yes === (op === 'confirmer'),
-        'Après relecture, dis uniquement « Oui, envoie ». Aucun envoi.',
+        'Accord non reconnu. Aucun envoi. Après relecture, écris uniquement « Oui, envoie » dans le même fil.',
       );
       return proof.session;
     },
