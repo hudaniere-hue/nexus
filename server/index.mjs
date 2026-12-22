@@ -73,6 +73,7 @@ import { fondDetail, fondFullLog, listFonds, recoverFonds, setFondGpuGuard, stop
 import { gpuBlockersForText } from './images.mjs';
 import { checkTailscaleRequest, loadRemoteAccess } from './remote-access.mjs';
 import { dotHost } from './dot/http.mjs';
+import { veilleurHote } from './veilleur-http.mjs';
 import { configureT3 } from './t3-config.mjs';
 import { relancerT3, startT3Guard, t3GardienEtat } from './t3-gardien.mjs';
 import { createPermissionRequest, decidePermission, listPendingPermissions, setPermissionEndpoint, waitPermissionDecision } from './permissions.mjs';
@@ -347,13 +348,14 @@ function lightRun(r) {
   return out;
 }
 
-async function handleApi(req, res, urlObj, dot, notes, dotPanel) {
+async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
   if (pathname.startsWith('/api/notes/') || /^\/api\/projects\/[\w-]+\/obsidian$/.test(pathname)) {
     return notes.handle(req, res, urlObj);
   }
   if (pathname.startsWith('/api/dot/')) return dot.handle(req, res, urlObj);
+  if (pathname.startsWith('/api/veilleur/')) return veille.handle(req, res, urlObj);
 
   // 1. Santé & état global
   // Santé : réponse légère (le gardien l'appelle toutes les 30 s). Aucun programme lancé, aucun fichier
@@ -1787,6 +1789,12 @@ export async function createNexusServer({ dotOptions } = {}) {
     if (e.code !== 'ENOENT') console.warn('Hub Dot non disponible. Vérifie la configuration locale.');
   }
   const dot = dotHost({ readBodyJson, sendJson }, dotOptions);
+  const veille = veilleurHote({
+    readBodyJson, sendJson, sendError, prive: dot.prive,
+    courrier: async () => dotPanel?.courrier() ?? null,
+    actif: () => !!dotPanel,
+    reponses: () => !!dotPanel?.replies,
+  });
   let lastRemoteTry = Date.now();
   const notes = createNotes({ getPort: () => server.address()?.port || getConfiguredPort(), sendJson, readBodyJson });
   const server = http.createServer(async (req, res) => {
@@ -1811,7 +1819,7 @@ export async function createNexusServer({ dotOptions } = {}) {
       if (urlObj.pathname.startsWith('/api/')) {
         // Qui appelle (page, ou outil de Claude Code) : noté dans l'historique des demandes lancées.
         await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () =>
-          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes, dotPanel)));
+          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes, dotPanel, veille)));
       } else {
         await handleStatic(res, urlObj);
       }
@@ -1833,6 +1841,10 @@ export async function createNexusServer({ dotOptions } = {}) {
   });
   server.once('close',()=>dotPanel?.close());
   server.nexusRemote = remoteAccess;
+  server.veilleur = veille.veilleur;
+  // Suivi des agents et rappels : seulement si la personne a activé Dot, jamais dans les essais.
+  server.veilleurActif = !!dotPanel && !process.env.NEXUS_NO_VEILLEUR;
+  server.once('close', () => veille.veilleur.fermer().catch(() => {}));
   server.once('close', () => { server.notesClosed = notes.close(); });
   server.once('listening', () => dot.start());
   server.once('close', () => dot.close().catch(() => {}));
@@ -1866,6 +1878,7 @@ export async function startNexus() {
   configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: actualPort });
   demarrerVerificationAuto();
   startT3Guard({ port: actualPort }).catch((err) => console.error('[NEXUS] T3 Code :', err?.message || err));
+  if (server.veilleurActif) server.veilleur.demarrer();
   if (server.nexusRemote) {
     console.log(`[NEXUS] Accès depuis tes autres appareils (Tailscale) : https://${server.nexusRemote.host}/ (ton compte seulement)`);
   }

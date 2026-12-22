@@ -1,11 +1,8 @@
-import { Dot } from '../../src/assistant.mjs';
-import { serve } from '../../src/http.mjs';
-
 if (!process.connected) throw Error('Lancement par le cockpit uniquement.');
 const [mode, parentOrigin, variant] = process.argv.slice(2);
 if (!['simulation', 'pc'].includes(variant)) throw Error('Mode inconnu.');
 const demo = variant === 'simulation';
-let app, dot, closing;
+let app, closing;
 function quit() {
   return (closing ??= (async () => {
     try {
@@ -13,7 +10,6 @@ function quit() {
     } catch {
       process.exitCode = 1;
     }
-    dot?.close();
     if (process.connected) process.disconnect();
   })());
 }
@@ -47,13 +43,34 @@ try {
         if (!demo) app.focus?.(msg.id || '');
       }
     });
-  } else if (mode === 'dot') {
-    dot = new Dot({ demo });
-    app = await serve(dot, { parentOrigin, port: demo ? 0 : 4266, observe: !demo, stop: () => void quit() });
+  } else if (mode === 'phone' && !demo) {
+    // Demandes du téléphone relayées par NEXUS. Aucun port ouvert ici.
+    const { phoneChat } = await import('./phone.mjs');
+    const { userError } = await import('../../src/core.mjs');
+    const chat = phoneChat();
+    const ops = ['state', 'send', 'stop', 'fresh', 'list', 'resume', 'release'];
+    app = { url: 'telephone', close: () => chat.close() };
+    const idle = setInterval(() => {
+      if (Date.now() - last > 900000 && !chat.busy) void quit();
+    }, 60000);
+    idle.unref();
+    let last = Date.now();
+    process.on('message', async (msg) => {
+      if (msg?.type !== 'phone' || !ops.includes(msg.op)) return;
+      last = Date.now();
+      let answer;
+      try {
+        answer = { data: await chat[msg.op](msg.body || {}) };
+      } catch (e) {
+        answer = { error: userError(e), status: e?.status || 503 };
+      }
+      if (process.connected) process.send({ type: 'phone', n: msg.n, ...answer }, () => {});
+    });
   } else throw Error();
   if (process.connected) process.send({ url: app.url });
   else await app.close();
-} catch {
+} catch (e) {
+  if (process.connected && e?.reason) await new Promise((ok) => process.send({ reason: e.reason }, () => ok()));
   await quit();
   process.exitCode = 1;
 }

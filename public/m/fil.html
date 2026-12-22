@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-title" content="Dot">
+<meta name="theme-color" content="#f4f3f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17151f" media="(prefers-color-scheme: dark)">
+<title>Écrire à Dot</title>
+<link rel="manifest" href="/m/manifest.json">
+<link rel="icon" href="/nexus-icon.png">
+<link rel="apple-touch-icon" href="/nexus-icon.png">
+<style>
+:root{color-scheme:light;--fond:#f4f3f8;--carte:#fff;--texte:#211d2e;--doux:#69637a;--trait:#e2dfeb;--iris:#5640ac;--sur:#fff;--alerte:#a8431d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--fond:#17151f;--carte:#221f2d;--texte:#eeecf5;--doux:#a8a2ba;--trait:#363145;--iris:#a897f0;--sur:#17151f;--alerte:#f0a07e}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--texte);font:17px/1.45 -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 6px) 10px 6px;border-bottom:1px solid var(--trait)}
+header a,header button{color:var(--iris);background:none;border:0;font:inherit;text-decoration:none;min-height:44px;padding:0 8px;display:flex;align-items:center}
+h1{font-size:17px;margin:0;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fil{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:16px 14px;display:flex;flex-direction:column;gap:10px}
+.bulle{max-width:86%;padding:10px 14px;border-radius:18px;overflow-wrap:anywhere}
+.moi{align-self:flex-end;background:var(--iris);color:var(--sur);border-bottom-right-radius:6px;white-space:pre-wrap}
+.dot{align-self:flex-start;background:var(--carte);border-bottom-left-radius:6px}
+.dot p{margin:0 0 8px}.dot p:last-child,.dot ul:last-child{margin-bottom:0}.dot ul{margin:0 0 8px;padding-left:20px}.dot code{font-size:15px;background:var(--fond);border-radius:5px;padding:1px 5px}
+.dot .cite{border:1px solid var(--trait);border-radius:10px;padding:8px 12px;font-weight:600}
+.note{align-self:center;text-align:center;color:var(--doux);font-size:14px;max-width:90%}.note.erreur{color:var(--alerte)}
+form{display:flex;gap:8px;align-items:flex-end;padding:8px 12px calc(env(safe-area-inset-bottom) + 8px);border-top:1px solid var(--trait)}
+textarea{flex:1;font:inherit;color:inherit;background:var(--carte);border:1px solid var(--trait);border-radius:20px;padding:10px 15px;resize:none;max-height:140px;min-height:46px}
+form button{font:inherit;font-weight:600;min-height:46px;border:0;border-radius:23px;background:var(--iris);color:var(--sur);padding:0 18px}
+button:disabled{opacity:.45}:focus-visible{outline:3px solid var(--iris);outline-offset:1px}
+#accord{padding:8px 12px 0}#accord button{font:inherit;font-weight:600;width:100%;min-height:46px;border-radius:23px;border:1px solid var(--iris);background:none;color:var(--iris)}
+dialog{border:0;border-radius:16px;background:var(--carte);color:inherit;width:min(92vw,460px);padding:18px;max-height:80dvh;overflow:auto}
+dialog::backdrop{background:#0008}
+dialog h2{font-size:19px;margin:0 0 6px}dialog button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--trait);min-height:50px;padding:10px 2px}
+dialog button.fort{color:var(--iris);font-weight:600}dialog small{color:var(--doux);display:block}
+</style>
+</head>
+<body>
+<header><a href="/m/index.html">‹ Bilan</a><h1>Dot</h1><button id="fils" type="button">Fils</button></header>
+<div id="fil" aria-live="polite"></div>
+<div id="accord" hidden><button type="button">Oui, envoie</button></div>
+<form><textarea rows="1" maxlength="4000" placeholder="Écris à Dot" aria-label="Message pour Dot" enterkeyhint="enter"></textarea><button id="envoyer">Envoyer</button></form>
+<dialog><h2>Fils</h2><div id="choix"></div></dialog>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const el = (nom, texte, classe) => { const e = document.createElement(nom); if (texte) e.textContent = texte; if (classe) e.className = classe; return e; };
+const zone = $('textarea'), fil = $('#fil');
+let vue = { messages: [] }, empreinte = '', minuteur, attente = null, panne = '';
+async function appel(nom, corps) {
+  const r = await fetch('/api/dot-pc/telephone/' + nom, { cache: 'no-store', signal: AbortSignal.timeout(35000), ...(corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {}) }).catch(() => null);
+  if (!r) throw Object.assign(Error('Ton Mac ne répond pas. Vérifie Tailscale et que le Mac est allumé.'), { reseau: true });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(d.error || 'NEXUS a refusé la demande.');
+  return d;
+}
+// Mise en forme minimale, construite nœud par nœud : aucun HTML venu de la réponse n'est interprété.
+function enLigne(cible, texte) {
+  for (const m of texte.matchAll(/\*\*([^*]+)\*\*|`([^`]+)`|([^*`]+|[*`])/g)) cible.append(m[1] ? el('strong', m[1]) : m[2] ? el('code', m[2]) : m[3]);
+}
+function rendre(texte) {
+  const b = el('div', '', 'bulle dot'); let ul = null, p = null;
+  for (const brut of texte.split('\n')) {
+    const l = brut.trim(), puce = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(l);
+    if (!l) { ul = p = null; continue; }
+    if (puce) { p = null; if (!ul) b.append((ul = el('ul'))); const li = el('li'); enLigne(li, puce[1]); ul.append(li); continue; }
+    ul = null;
+    // Citation : le texte exact que Dot propose d'envoyer.
+    if (/^>\s?/.test(l)) { p = null; const c = el('p', '', 'cite'); enLigne(c, l.replace(/^>\s?/, '')); b.append(c); continue; }
+    if (p) p.append(document.createElement('br')); else b.append((p = el('p')));
+    enLigne(p, l.replace(/^#{1,4}\s+/, ''));
+  }
+  return b;
+}
+function dessiner() {
+  const neuf = JSON.stringify([vue, attente, panne]);
+  $('#envoyer').disabled = !!attente; $('#envoyer').textContent = vue.occupe ? 'Arrêter' : 'Envoyer';
+  $('h1').textContent = vue.titre || 'Dot';
+  // Raccourci pour l'accord que Dot vient de demander. Le texte à envoyer est juste au-dessus.
+  const dernier = vue.messages.at(-1);
+  $('#accord').hidden = !!(vue.occupe || attente || dernier?.de !== 'dot' || !/oui,\s+envoie/i.test(dernier.texte));
+  if (neuf === empreinte) return; empreinte = neuf;
+  const enBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 90;
+  fil.replaceChildren();
+  if (vue.titre) fil.append(el('p', 'Suite de ton fil du Mac. Dot se souvient du début, même s’il n’est pas affiché ici.', 'note'));
+  if (!vue.messages.length && !attente && !vue.titre) fil.append(el('p', 'Demande par exemple « Qui a besoin de moi ? » ou « Rappelle-moi à mon retour de… ».', 'note'));
+  for (const m of vue.messages) {
+    fil.append(m.de === 'moi' ? el('div', m.texte, 'bulle moi') : rendre(m.texte));
+    if (m.fini === 'interrompu') fil.append(el('p', m.raison || 'Réponse interrompue. Vérifie si l’action a été faite avant de redemander.', 'note erreur'));
+  }
+  if (attente && !vue.messages.some((m) => m.texte === attente.texte && m.de === 'moi' && m === vue.messages.at(-1))) fil.append(el('div', attente.texte, 'bulle moi'));
+  if (vue.partiel) fil.append(rendre(vue.partiel)); else if (vue.occupe) fil.append(el('p', vue.statut, 'note'));
+  if (vue.ouvertSurPc) fil.append(el('p', 'Ce fil est ouvert sur le Mac. Ferme Dot là-bas ou commence un nouveau fil.', 'note'));
+  if (panne) fil.append(el('p', panne, 'note erreur'));
+  if (enBas) fil.scrollTop = fil.scrollHeight;
+}
+async function lire() {
+  clearTimeout(minuteur);
+  try { vue = await appel('etat'); panne = attente?.rate ? panne : ''; } catch (e) { panne = e.message; }
+  dessiner();
+  if (!document.hidden) minuteur = setTimeout(lire, vue.occupe ? 900 : 15000);
+}
+async function envoyer(direct) {
+  if (vue.occupe) { await appel('arreter', {}).catch((e) => { panne = e.message; }); return lire(); }
+  const texte = direct || zone.value.trim(); if (!texte || attente) return;
+  // Même clé pour chaque essai : après une coupure réseau, le Mac reconnaît la demande et ne la traite qu'une fois.
+  attente = { texte, cle: crypto.randomUUID() }; if (!direct) zone.value = ''; ajuster(); panne = ''; dessiner(); fil.scrollTop = fil.scrollHeight;
+  for (let essai = 0; ; essai++) {
+    try { await appel('envoyer', { texte, cle: attente.cle }); break; } catch (e) {
+      if (e.reseau && essai < 2) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      if (!direct) zone.value = texte; ajuster(); attente = null; panne = e.message; empreinte = ''; dessiner(); return;
+    }
+  }
+  attente = null; await lire(); fil.scrollTop = fil.scrollHeight;
+}
+function ajuster() { zone.style.height = 'auto'; zone.style.height = Math.min(zone.scrollHeight + 2, 140) + 'px'; }
+$('form').onsubmit = (e) => { e.preventDefault(); void envoyer(); };
+zone.oninput = ajuster;
+$('#accord button').onclick = () => void envoyer('Oui, envoie');
+// Venu du bilan : proposer la question, sans l'envoyer à la place de la personne.
+const propose = new URLSearchParams(location.search).get('texte');
+if (propose) { zone.value = propose.slice(0, 400); history.replaceState(null, '', location.pathname); }
+zone.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) { e.preventDefault(); void envoyer(); } };
+const boite = $('dialog');
+boite.onclick = (e) => { if (e.target === boite) boite.close(); };
+$('#fils').onclick = async () => {
+  const c = $('#choix'); const neuf = el('button', 'Nouveau fil', 'fort');
+  const agir = async (nom, corps) => { try { await appel(nom, corps); boite.close(); empreinte = ''; await lire(); } catch (e) { note.textContent = e.message; } };
+  neuf.onclick = () => agir('nouveau', {});
+  const note = el('p', 'Lecture des fils du Mac…', 'note'); const fermer = el('button', 'Fermer'); fermer.onclick = () => boite.close();
+  c.replaceChildren(neuf, note, fermer); boite.showModal();
+  try {
+    const d = await appel('fils');
+    note.textContent = d.ouvertSurPc ? 'Dot est ouvert sur le Mac. Ferme-le là-bas pour reprendre un de ses fils ici.' : d.fils.length ? 'Reprendre un fil :' : 'Aucun autre fil enregistré.';
+    for (const f of d.fils) { const b = el('button', f.titre); b.append(el('small', f.date)); b.onclick = () => agir('reprendre', { id: f.id }); fermer.before(b); }
+  } catch (e) { note.textContent = e.message; }
+};
+addEventListener('visibilitychange', () => { if (!document.hidden) void lire(); });
+ajuster(); await lire(); fil.scrollTop = fil.scrollHeight;
+</script>
+</body>
+</html>

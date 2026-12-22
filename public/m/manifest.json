@@ -1,0 +1,13 @@
+{
+  "name": "Dot",
+  "short_name": "Dot",
+  "description": "Bilan et alertes de tes agents",
+  "id": "/m/",
+  "start_url": "/m/index.html",
+  "scope": "/m/",
+  "display": "standalone",
+  "background_color": "#f4f3f8",
+  "theme_color": "#5640ac",
+  "lang": "fr",
+  "icons": [{ "src": "/nexus-icon.png", "type": "image/png", "sizes": "256x256", "purpose": "any" }]
+}

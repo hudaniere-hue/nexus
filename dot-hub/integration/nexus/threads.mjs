@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, hash, uid, fail, clean, redact, norm } from '../../src/core.mjs';
 import { readOwn, replaceOwn } from './notebook.mjs';
 import { armKey } from './validate-key.mjs';
+import { addressesIn } from './mail.mjs';
 
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/;
 const refOf = (f) => hash([f.projetId, f.id, f.runId]);
@@ -292,6 +294,7 @@ export function threads(get, safe, delivery) {
 
 // Le Hub peut encapsuler l'appel MCP. Seuls le nom et les arguments de
 // l'outil viennent de cette enveloppe, jamais la session ni l'accord.
+const mailFields = ['ref', 'a', 'objet', 'texte'];
 function t3Call(tool) {
   if (!tool || typeof tool.name !== 'string') return;
   const decode = (x) => {
@@ -307,14 +310,23 @@ function t3Call(tool) {
   if (name === 'call_mcp_tool') {
     if (decode(args?.ServerName) !== 'dot-personnel') return;
     name = decode(args.ToolName);
-    if (name !== 'dot_t3_preparer' && name !== 'dot_t3_confirmer') return;
+    if (!/^dot_(?:t3_(?:preparer|confirmer)|mail_(?:preparer|envoyer))$/.test(name)) return;
     args = decode(args.Arguments);
     if (typeof args === 'string') args = decode(args);
   } else {
-    if (!/^mcp_dot[-_]personnel_dot_t3_(preparer|confirmer)$/.test(name)) return;
+    if (!/^mcp_dot[-_]personnel_dot_(?:t3_(?:preparer|confirmer)|mail_(?:preparer|envoyer))$/.test(name))
+      return;
     name = name.replace(/^mcp_dot[-_]personnel_/, '');
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+  if (name === 'dot_mail_preparer') {
+    if (Object.entries(args).some(([k, v]) => !mailFields.includes(k) || typeof v !== 'string')) return;
+    return ['mail_preparer', ...mailFields.map((k) => args[k] || '')];
+  }
+  if (name === 'dot_mail_envoyer')
+    return Object.keys(args).length === 1 && typeof args.brouillon === 'string'
+      ? ['mail_envoyer', args.brouillon]
+      : undefined;
   const prepare = name === 'dot_t3_preparer';
   const keys = prepare ? ['ref', 'texte'] : ['brouillon'];
   if (Object.keys(args).length !== keys.length || keys.some((k) => typeof args[k] !== 'string' || !args[k]))
@@ -341,19 +353,71 @@ export function witness(root, event) {
   const path = join(root, 'attestation-t3.json');
   replaceOwn(
     path,
-    readOwn(path, 512),
-    JSON.stringify({ session: hash(id), key, yes: consent(lastUserInput), at: Date.now() }),
+    readOwn(path, 1024),
+    JSON.stringify({
+      session: hash(id),
+      key,
+      yes: consent(lastUserInput),
+      at: Date.now(),
+      // Adresses que la personne a écrites elle-même, en empreintes. Une adresse lue dans un mail n'y figure jamais.
+      ...(call[0] === 'mail_preparer'
+        ? {
+            typed: addressesIn(lastUserInput)
+              .slice(0, 5)
+              .map((a) => hash(a)),
+          }
+        : {}),
+    }),
   );
+}
+/** Consomme la preuve d'un appel : bon outil, mêmes arguments, message récent, accord écrit si nécessaire. */
+export function mailProof(root) {
+  return (op, args) => {
+    const path = join(root, 'attestation-t3.json');
+    const raw = readOwn(path, 1024);
+    const proof = JSON.parse(raw || '{}');
+    const key = hash(
+      op === 'mail_preparer' ? [op, ...mailFields.map((k) => args[k] || '')] : [op, args.brouillon],
+    );
+    check(
+      proof.session && proof.key === key && Date.now() >= proof.at && Date.now() - proof.at < 15000,
+      'Demande non vérifiée par Antigravity. Aucun envoi.',
+    );
+    replaceOwn(path, raw, '{}');
+    check(
+      proof.yes === (op === 'mail_envoyer'),
+      'Accord non reconnu. Aucun envoi. Après relecture, écris uniquement « Oui, envoie » dans le même fil.',
+    );
+    return { session: proof.session, typed: proof.typed || [] };
+  };
+}
+/**
+ * T3 peut être mis à jour sans que le profil de Dot le sache. Prendre le correctif le plus récent de la même branche, jamais une branche inconnue :
+ * la commande d'envoi pourrait y avoir changé.
+ */
+const t3Bin = process.platform === 'win32' ? 't3.exe' : 't3';
+export function t3Version(home, version) {
+  const [major, minor, patch] = version.split('.').map(Number);
+  let found = [];
+  try {
+    found = readdirSync(join(home, 'runtime', 'versions'))
+      .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+      .map((v) => v.split('.').map(Number))
+      .filter((v) => v[0] === major && v[1] === minor && v[2] >= patch)
+      .filter((v) => existsSync(join(home, 'runtime', 'versions', v.join('.'), t3Bin)))
+      .sort((a, b) => b[2] - a[2]);
+  } catch {}
+  return found[0]?.join('.') || version;
 }
 export function localDelivery(options, root) {
   if (!options?.enabled) return;
   const { home, version } = options;
   check(isAbsolute(home) && /^\d+\.\d+\.\d+$/.test(version), 'Installation T3 invalide.');
-  const bin = join(home, 'runtime', 'versions', version, process.platform === 'win32' ? 't3.exe' : 't3');
   function cli(args, input = '') {
     return new Promise((ok, no) => {
       const p = execFile(
-        bin,
+        // Relu à chaque envoi : T3 peut changer de version pendant que Dot reste ouvert.
+        join(home, 'runtime', 'versions', t3Version(home, version), t3Bin),
         ['thread', ...args, '--base-dir', home, '--json'],
         {
           windowsHide: true,
@@ -380,7 +444,7 @@ export function localDelivery(options, root) {
     question: (f) => pendingQuestion(home, f),
     proof(op, args) {
       const path = join(root, 'attestation-t3.json');
-      const raw = readOwn(path, 512);
+      const raw = readOwn(path, 1024);
       const proof = JSON.parse(raw || '{}');
       const key = hash(op === 'preparer' ? [op, args.ref, args.texte] : [op, args.brouillon]);
       check(

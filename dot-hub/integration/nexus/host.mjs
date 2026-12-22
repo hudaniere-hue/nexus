@@ -4,17 +4,19 @@ import { readOwn } from './notebook.mjs';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkHost } from '../../src/http.mjs';
+import { mailbox, unread } from './mail.mjs';
+
+const causes = {
+  version:
+    'Antigravity a changé de version et Dot ne la connaît pas encore. Mets NEXUS à jour, ou garde l’assistant classique en attendant.',
+};
 
 // Un seul propriétaire par Hub. Aucun chemin, port, réglage ou texte
 // reçu du navigateur ne devient une commande.
-export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoot() } = {}) {
+export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoot(), box } = {}) {
   const slots = new Map();
   function start(mode, origin) {
-    const prior = slots.get(mode);
-    if (prior) {
-      if (mode !== 'dot' || prior.origin !== origin) throw Error();
-      return prior.ready;
-    }
+    if (slots.has(mode)) throw Error();
     const child = fork(
       new URL('./worker.mjs', import.meta.url),
       [mode, origin, simulation ? 'simulation' : 'pc'],
@@ -46,18 +48,107 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
       }
       child.once('error', finished);
       child.once('exit', finished);
-      child.once('message', ({ url }) => {
+      child.once('message', ({ url, reason }) => {
         clearTimeout(timer);
+        if (!url) {
+          // Libérer la place tout de suite, le panneau réessaie une fois.
+          if (slots.get(mode) === slot) slots.delete(mode);
+          reject(Object.assign(Error(), { reason }));
+          return;
+        }
         resolve({ url, lease: slot.lease });
       });
     });
     return slot.ready;
   }
+  // Un message, une réponse. Le téléphone apprend si le Hub est ouvert pour ne jamais écrire dans le même fil que lui.
+  let calls = 0;
+  async function phone(op, body = {}) {
+    if (!slots.has('phone')) await start('phone', 'telephone');
+    const slot = slots.get('phone');
+    await slot.ready;
+    const n = ++calls;
+    return new Promise((resolve, reject) => {
+      const end = (fn, value) => {
+        clearTimeout(timer);
+        slot.child.off('message', listen);
+        slot.child.off('exit', gone);
+        fn(value);
+      };
+      const listen = (m) => m?.type === 'phone' && m.n === n && end(resolve, m);
+      const gone = () => end(reject, Error());
+      const timer = setTimeout(gone, 30000);
+      slot.child.on('message', listen);
+      slot.child.once('exit', gone);
+      slot.child.send({ type: 'phone', n, op, body: { ...body, hub: slots.has('hub') } }, (e) => e && gone());
+    });
+  }
+  // Mails non lus pour le bilan. Une lecture toutes les dix minutes au plus, et jamais plus de six secondes d'attente.
+  let mail, reading;
+  async function courrier() {
+    if (simulation && !box) return null;
+    box ??= mailbox(join(profileRoot, 'hub'));
+    if (!box.ready()) return null;
+    if (!mail || Date.now() - mail.at > 600000) {
+      reading ??= unread(box)
+        .then((value) => (mail = { at: Date.now(), value }))
+        .catch(() => (mail = { at: Date.now() - 480000, value: { erreur: true } }))
+        .finally(() => (reading = null));
+      let timer;
+      await Promise.race([reading, new Promise((ok) => (timer = setTimeout(ok, 6000)))]);
+      clearTimeout(timer);
+    }
+    return mail && Date.now() - mail.at < 3600000 ? mail.value : { erreur: true };
+  }
+  const phoneRoutes = {
+    'GET etat': 'state',
+    'GET fils': 'list',
+    'POST envoyer': 'send',
+    'POST arreter': 'stop',
+    'POST nouveau': 'fresh',
+    'POST reprendre': 'resume',
+  };
+  async function handlePhone(req, res, sendJson) {
+    // NEXUS a déjà vérifié l'origine et, par Tailscale, le compte du propriétaire (checkRequestOrigin).
+    const name = String(req.headers.host || '').replace(/:\d+$/, '');
+    const relayed = Object.keys(req.headers).some((k) => /^(?:x-forwarded-|forwarded$)/.test(k));
+    const mine = /\.ts\.net$/i.test(name) || (['127.0.0.1', 'localhost'].includes(name) && !relayed);
+    const op = phoneRoutes[req.method + ' ' + new URL(req.url, 'http://x').pathname.split('/telephone/')[1]];
+    if (!mine) return sendJson(res, 403, { error: 'Accès réservé à tes appareils.' });
+    if (!op) return sendJson(res, 404, { error: 'Commande inconnue.' });
+    let text = '';
+    if (req.method === 'POST') {
+      req.setEncoding('utf8');
+      for await (const part of req) {
+        text += part;
+        if (text.length > 20000) return sendJson(res, 413, { error: 'Message trop long.' });
+      }
+    }
+    try {
+      const body = text ? JSON.parse(text) : {};
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
+      const r = await phone(op, body);
+      return sendJson(res, r.error ? r.status : 200, r.error ? { error: r.error } : r.data);
+    } catch {
+      return sendJson(res, 503, { error: 'Dot n’a pas pu démarrer sur le PC. Réessaie dans un instant.' });
+    }
+  }
   return {
+    /** Réponses aux agents T3 autorisées par la personne dans la configuration de Dot. */
+    get replies() {
+      try {
+        const { t3 } = JSON.parse(readOwn(join(profileRoot, 'hub', 'dot-options.json'), 2048));
+        return t3?.enabled === true && t3.reply === true;
+      } catch {
+        return false;
+      }
+    },
     get hubOpen() {
       return slots.has('hub');
     },
+    courrier,
     async handle(req, res, sendJson) {
+      if (req.url.startsWith('/api/dot-pc/telephone/')) return handlePhone(req, res, sendJson);
       const port = req.socket.localPort;
       const name = req.headers.host === 'localhost:' + port ? 'localhost' : '127.0.0.1';
       const host = name + ':' + port;
@@ -110,16 +201,21 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
         }
         return sendJson(res, 200, { closed: true });
       }
-      const mode = /^\/api\/dot-pc\/(dot|hub)$/.exec(req.url)?.[1];
+      const mode = /^\/api\/dot-pc\/(hub)$/.exec(req.url)?.[1];
       if (!mode) return sendJson(res, 404, { error: 'Commande inconnue.' });
       try {
+        // Libérer le fil côté téléphone avant que le Hub puisse l'ouvrir.
+        if (slots.has('phone'))
+          for (let i = 0; i < 20 && (await phone('release').catch(() => null))?.data?.occupe; i++)
+            await new Promise((ok) => setTimeout(ok, 1000));
         const session = await start(mode, origin);
         return sendJson(res, 200, { ...session, simulation });
-      } catch {
+      } catch (e) {
         return sendJson(res, 409, {
-          error:
-            mode === 'hub'
-              ? 'Hub indisponible ou déjà ouvert. Vérifie les autres onglets et le guide Configurer Dot · 1.25.'
+          error: Object.hasOwn(causes, e?.reason ?? '')
+            ? causes[e.reason]
+            : mode === 'hub'
+              ? 'Hub indisponible ou déjà ouvert. Vérifie les autres onglets et le guide Configurer Dot.'
               : 'Dot est indisponible. Ferme la version autonome si elle est ouverte puis réessaie.',
         });
       }

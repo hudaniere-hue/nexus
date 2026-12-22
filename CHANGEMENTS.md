@@ -1,5 +1,17 @@
 # Changements
 
+## 1.26.0-mac.alpha.1 (22/12/2026) — Dot · suivis, mails et téléphone
+
+- **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone se règlent ensuite, étapes 8 et 9 de [SETUP-DOT.md](SETUP-DOT.md). Première installation : suis le guide en entier.
+- **Dot s’ouvre de nouveau.** Les correctifs Antigravity 1.6.x sont acceptés. La 1.25 exigeait la 1.6.1 et refusait la 1.6.2. Une autre branche reste refusée, avec un message clair.
+- **Suivis et rappels, même Dot fermé.** « Préviens-moi quand Codex a fini », « Rappelle-moi dans 20 minutes », « Je pars », « Je suis rentré », « Tous les soirs à 19 h, fais-moi le bilan ». NEXUS surveille lui-même, sans IA ni quota. En jeu, absent ou couché, les alertes attendent ton retour, sauf un rappel à heure fixe. Le bouton **Bilan et suivis** les affiche et les annule. Il remplace **Contexte et suivis**, dont les données restent sur le disque.
+- **Mails, sur option.** Dot cherche, lit et résume tes mails Gmail, puis répond ou écrit après « Oui, envoie ». L’accès passe par un script que tu installes dans ton propre compte Google. Un seul destinataire, texte simple, 10 envois par jour. Ni suppression, ni transfert, ni pièce jointe.
+- **Téléphone.** Par Tailscale, une page donne le bilan, règle ta présence et permet d’écrire à Dot. Alertes sur option quand tu es absent, sans nom de projet ni extrait.
+- **Pages Web et nouveautés.** « Chaque lundi, regarde si cette page a changé. » Dot suit aussi les nouveautés officielles d’Antigravity qui le concernent.
+- Dot connaît tes quotas Gemini, Codex et Claude, et répond plus vite.
+- Chaque droit reste séparé. Sans lecture T3, Dot ne voit pas le bilan de tes agents. Sans configuration de Dot, rien de tout cela ne tourne.
+- **Mac** : la clé du courrier va dans le trousseau de ta session et les alertes utilisent les notifications du système.
+
 ## 1.25.2-mac.alpha.1 (20/12/2026) — Dot · validation des réponses T3
 
 - **Le bouton de mise à jour seul ne suffit pas pour le raccourci.** Hors appel, relance la configuration de Dot avec tes options et les droits souhaités, recharge l’extension Edge Dot 1.3.0 puis NEXUS. Voir [SETUP-DOT.md](SETUP-DOT.md).

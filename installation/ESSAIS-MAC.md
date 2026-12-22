@@ -4,7 +4,7 @@ La branche `macos` part du tag public `v1.23.1`. Toutes les modifications et arc
 
 ## Contrôles sur machine éphémère
 
-Le workflow [NEXUS Mac](../.github/workflows/macos.yml) accepte la branche Mac et la candidate isolée `validation/mac-1.25.2-alpha.1`. Il utilise un Mac Apple Silicon, en lecture seule sur le dépôt, sans secrets de publication.
+Le workflow [NEXUS Mac](../.github/workflows/macos.yml) accepte la branche Mac et la candidate isolée `validation/mac-1.26.0-alpha.1`. Il utilise un Mac Apple Silicon, en lecture seule sur le dépôt, sans secrets de publication.
 
 - Compiler le menu Swift, intégrer Node arm64 avec sa licence, contrôler la signature locale et créer le DMG avec les fichiers suivis autorisés.
 - Monter le DMG en lecture seule, lancer son serveur sans Node du système, vérifier le dossier de données externe, la page Projets sur Chrome et le formulaire et le raccourci ⌘K avec WebKit. Copier l’application, ouvrir son exécutable Swift sur un port distinct et vérifier le serveur enfant, le stockage et la signature après lancement.

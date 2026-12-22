@@ -47,7 +47,7 @@ xcrun clang -arch arm64 -mmacosx-version-min=14.0 -framework Carbon -framework A
 codesign --force --sign - "$mac/DotVoiceKeys"
 mkdir -p "$disk/Dot facultatif"
 cp -R "$root/extensions/dot-voix" "$disk/Dot facultatif/"
-cp "$root/SETUP-DOT.md" "$root/dot-hub/GUIDE-DOT.md" "$disk/Dot facultatif/"
+cp "$root/SETUP-DOT.md" "$root/dot-hub/GUIDE-DOT.md" "$root/dot-hub/integration/nexus/mail-script.gs" "$disk/Dot facultatif/"
 
 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -framework AppKit -framework ServiceManagement installation/mac/Nexus.swift -o "$mac/NEXUS"
 icons="$tmp/Nexus.iconset"

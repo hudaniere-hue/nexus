@@ -1,4 +1,4 @@
-# NEXUS 1.25.2-mac.alpha.1 · Activer Dot après la mise à jour
+# NEXUS 1.26.0-mac.alpha.1 · Activer Dot après la mise à jour
 
 **Mise à jour particulière.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. Pour profiter du nouveau Dot, il reste à préparer un coffre, le profil Antigravity et les droits voulus. Les raccourcis demandent aussi une extension Edge. Tu peux conserver l’assistant classique et faire cette configuration plus tard.
 
@@ -11,7 +11,7 @@ IA chargée du setup, annonce cette étape même si la mise à jour est déjà t
 ## 1. Choisir les fonctions et protéger ses données
 
 - Termine les travaux et les appels, enregistre les brouillons, sauvegarde les données NEXUS et le coffre complet, dossiers cachés compris. Garde la même copie et le même dossier de données lors d’une mise à jour. Évite de mélanger deux installations.
-- Le Hub s’utilise sur la machine hôte à `http://127.0.0.1:4242`. Utilise un seul onglet et un port local libre. Le panneau de suivis utilise aussi le port 4266. Sur téléphone ou à distance, le parcours classique reste disponible.
+- Le Hub s’utilise sur la machine hôte à `http://127.0.0.1:4242`. Utilise un seul onglet et un port local libre. Le téléphone passe par Tailscale, voir l’étape 9.
 - **Avant d’accepter le Hub**, décide si tu autorises Google à recevoir à la demande les noms, états et trois dernières entrées du journal de tous tes projets, y compris privés. Les préférences sont fournies à Dot et les souvenirs recherchés peuvent entrer dans son contexte. Si un projet doit rester exclu, garde le Hub désactivé sur cette installation. Relier une note de projet à Obsidian est un choix indépendant.
 - Les outils de projet lisent les états et journaux. Ne donne jamais accès aux images locales non partagées, à leurs aperçus ou dossiers. Les règles du profil bloquent le chemin configuré. Les commandes et connecteurs restent soumis aux droits de ton système et d’Antigravity. Garde les confirmations actives. Une commande libre ou une autre copie de fichier peut dépasser ces protections.
 - Chaque option est indépendante du bouton de mise à jour. Pour parler et écrire avec le Hub, tu peux laisser T3, les raccourcis et les connecteurs désactivés.
@@ -44,7 +44,7 @@ node --version
 npm ci --prefix dot-hub --ignore-scripts --omit=dev --no-audit --no-fund
 ~~~
 
-Installe la CLI officielle Antigravity pour ton compte si nécessaire et vérifie `agy --version`. Le Hub de cette livraison attend exactement **1.6.1**. S’il manque ou si la version diffère, garde le parcours classique en attendant une version compatible. Ne rétrograde pas automatiquement une installation partagée. Le Hub utilise le compte et les quotas Google. La voix et les échanges du Hub peuvent être transmis à Google. Le contrôle refuse notamment les clés API, les crédits supplémentaires et les scripts externes dans les réglages CLI vérifiés. Ne modifie pas un profil partagé pour contourner ce refus. L’application graphique seule ne suffit pas.
+Installe la CLI officielle Antigravity pour ton compte si nécessaire et vérifie `agy --version`. Le Hub de cette livraison accepte les versions **1.6.x**. S’il manque ou si la branche diffère, garde le parcours classique en attendant une version compatible. Ne rétrograde pas automatiquement une installation partagée. Le Hub utilise le compte et les quotas Google. La voix et les échanges du Hub peuvent être transmis à Google. Le contrôle refuse notamment les clés API, les crédits supplémentaires et les scripts externes dans les réglages CLI vérifiés. Ne modifie pas un profil partagé pour contourner ce refus. L’application graphique seule ne suffit pas.
 
 Pour T3, installe d’abord l’Atelier 0.1.16 selon INSTALLER.md et vérifie son ouverture dans NEXUS. Dans l’application, utilise le menu Installer l’Atelier T3. Depuis les sources seulement, utilise `node installation/installer-t3.mjs --oui` après accord. Ne lance pas de mise à jour indépendante de T3.
 
@@ -59,7 +59,7 @@ node installation/dot-hub.mjs --coffre "$HOME/Documents/Coffre NEXUS" --partager
 Ajoute à la fin de cette même ligne les options choisies. Relancer la commande remplace les options précédentes. Pour une configuration complète, ajoute `--raccourcis --t3 --reponses` après validation de chaque droit.
 
 - `--raccourcis` prépare les trois touches de la voix et la validation facultative des réponses T3. Depuis les sources, le compilateur clang des outils de développement Apple est nécessaire. Le DMG prévoit le programme compilé. L’extension de l’étape 6 reste nécessaire.
-- `--t3` permet de consulter et afficher les fils. Les messages récents et questions lus par Dot peuvent être transmis à Google.
+- `--t3` permet de consulter et afficher les fils, de suivre les agents et d’en faire le bilan. Les titres, messages récents et questions lus par Dot peuvent être transmis à Google.
 - `--reponses` exige aussi `--t3`. Dot peut transmettre à un agent un brouillon relu et confirmé. Cette action peut déclencher son travail. Elle ne sert jamais à accepter une permission.
 
 ## 5. Connecter Antigravity
@@ -88,20 +88,45 @@ Pour les touches en arrière-plan, garde NEXUS et le Hub ouverts. L’extension 
 
 ## 7. Activer ses sources
 
-Dans le profil Antigravity de Dot, choisis et autorise séparément les outils de recherche web et les connecteurs disponibles pour Gmail, Drive, Agenda ou les autres services voulus. Vérifie le bon compte, les droits de lecture et les quotas. Une connexion Google ou un connecteur installé ailleurs ne garantit pas cet accès. Ferme puis rouvre Dot après avoir ajouté les plugins.
+Dans le profil Antigravity de Dot, choisis et autorise séparément les outils de recherche web et les connecteurs disponibles pour Drive, Agenda ou les autres services voulus. Vérifie le bon compte, les droits de lecture et les quotas. Une connexion Google ou un connecteur installé ailleurs ne garantit pas cet accès. Ferme puis rouvre Dot après avoir ajouté les plugins.
 
-Si une commande comme `gmail --help` est refusée, contrôle le plugin, sa politique et ses droits dans ce profil. Les règles ajoutent certaines lectures reconnues pour Gmail et Drive lorsque leurs plugins sont détectés. N’accorde pas un accès général pour corriger un refus. Le panneau Contexte et suivis a ses propres sources à configurer séparément.
+Pour les mails, utilise l’étape 8. Le client Google du connecteur `gmail` d’Antigravity refusait toute connexion lors de nos essais du 22 décembre 2026 (erreur 403 restricted_client). Si une commande comme `gdrive --help` est refusée, contrôle le plugin, sa politique et ses droits dans ce profil. Les règles ajoutent certaines lectures reconnues pour Gmail et Drive lorsque leurs plugins sont détectés. N’accorde pas un accès général pour corriger un refus.
 
-**Lecteurs Google indépendants, facultatifs.** Ignore cette procédure si tu utilises seulement les plugins du Hub. Dans Contexte et suivis → Sources → Vérifier mes accès, la détection de plugins dans le profil CLI habituel ne valide pas les comptes du Hub.
+## 8. Relier ses mails, sur option
 
-1. Pour ces lecteurs seulement, utilise un projet Google Cloud que tu contrôles. Active uniquement les API utiles parmi Gmail, Google Calendar, Tasks et Drive. Configure le consentement et le compte de test si nécessaire. Respecte les règles de ton organisation et n’active pas de facturation pour ce test.
-2. Crée un client OAuth 2.0 de type application de bureau. Conserve son JSON exclusivement sous `.local/dot-hub/google-client.json` dans le dossier de données de cette installation, jamais dans le code ou le chat.
-3. Choisis une source puis Lire avec Google et vérifie le compte et le périmètre demandé. Les lectures utilisent les métadonnées Gmail et Drive ou la lecture seule pour Agenda et Tasks. Déconnecter ferme les sessions locales. Retire aussi l’autorisation dans le compte Google si nécessaire.
+Dot peut chercher et lire tes mails Gmail, puis répondre ou écrire après ton accord. L’accès passe par un script privé, installé par toi dans ton compte Google. Une IA peut t’accompagner, mais ne doit ni voir la clé ni te la demander dans une discussion.
 
-## 8. Vérifier avant de dire que tout fonctionne
+**Avant d’accepter.** Le contenu des mails consultés par Dot est transmis à Google Gemini, comme le reste de la conversation. Google accorde au script un accès Gmail complet : les limites ci-dessous viennent de son code, que tu peux lire. Toute personne qui aurait à la fois l’adresse et la clé pourrait lire tes mails.
+
+- Rien ne part sans « Oui, envoie » écrit seul, après relecture du destinataire et du texte. Le contrôle se fait hors du modèle. Un brouillon sert une fois, pendant trois minutes, dans la même conversation.
+- Dot écrit à une personne qui t’a déjà écrit, à qui tu as déjà écrit, ou dont tu tapes toi-même l’adresse.
+- 10 envois par jour, dont 3 à de nouvelles adresses. Un seul destinataire, en texte simple. Le script n’a aucune commande pour supprimer, transférer, mettre en copie ou joindre un fichier.
+- Un mail peut contenir une fausse consigne. Dot doit la signaler et ne pas la suivre. Dans la demi-heure qui suit une lecture, il refuse aussi de surveiller une nouvelle page Web.
+
+1. Ouvre Dot facultatif/mail-script.gs sur l’image disque, ou `dot-hub/integration/nexus/mail-script.gs` dans un éditeur de texte et copie tout.
+2. Sur [script.google.com](https://script.google.com/home/projects/create), crée un projet, remplace son contenu par ce texte et enregistre.
+3. Choisis la fonction **cle** puis **Exécuter**. Google demande ton autorisation et signale une application non validée : c’est ton propre script. La clé s’affiche en bas.
+4. Choisis **Déployer → Nouveau déploiement → Application Web**. Exécuter en tant que : **Moi**. Accès : **Tout le monde**, car le Mac se connecte sans compte. Sans la clé, le script refuse toute demande. Copie l’adresse qui finit par `/exec`.
+5. Dot fermé, lance toi-même la commande suivante dans un terminal et colle l’adresse puis la clé. Elles sont vérifiées, puis gardées dans le trousseau de ta session.
+
+~~~
+node installation/dot-hub.mjs --mails
+~~~
+
+Pour couper l’accès, exécute **couper** dans le script ou supprime le projet Google, puis lance `node installation/dot-hub.mjs --couper-mails`.
+
+## 9. Utiliser le téléphone, sur option
+
+NEXUS doit déjà être accessible depuis ton téléphone par Tailscale, selon INSTALLER.md. Dans l’onglet Dot du téléphone, ouvre **Bilan et alertes de Dot**. La page montre les projets, les agents et les titres des fils, règle ta présence et permet d’écrire à Dot. Elle ne permet pas d’appel vocal. Le Mac doit rester allumé et connecté.
+
+Pour les alertes, installe le module facultatif avec `node outils/dot-extensions/installer.mjs --installer --data-dir "$HOME/Library/Application Support/NEXUS Mac/data"`, puis redémarre NEXUS. La commande npm est nécessaire, même avec l’application. Depuis les sources, retire l’option --data-dir. Sur iPhone, choisis dans Safari **Partager → Sur l’écran d’accueil**, ouvre Dot avec sa nouvelle icône puis touche **Activer les alertes**. Le message transmis par Apple, Google ou Mozilla ne contient qu’une catégorie et un nombre.
+
+## 10. Vérifier avant de dire que tout fonctionne
 
 - Demande « Rappelle-moi tes raccourcis » puis « Préfère des réponses courtes ». Vérifie Préférences de dialogue dans le coffre et la préférence à la prochaine ouverture.
 - Sur un projet de test, vérifie le résumé et la navigation. Dans T3, demande « Montre-moi ce fil ». Contrôle le titre du fil affiché. Pour l’envoi, Dot doit relire le texte et préciser le destinataire. Utilise la touche dédiée après relecture ou écris « Oui, envoie » dans le même fil sous deux minutes. Sans confirmation vérifiable, aucun envoi par cet outil.
+- Dis « Rappelle-moi dans deux minutes de vérifier ce rappel », ferme Dot et contrôle la notification. Dis ensuite « Je pars » puis « Je suis rentré ». Vérifie et annule les suivis d’essai dans **Bilan et suivis**.
+- Si les mails sont reliés, demande « J’ai des nouveaux mails ? ». Pour essayer un envoi, écris à ta propre adresse. Une IA ne doit pas l’envoyer de sa propre initiative.
 - Pour chaque source autorisée, demande une lecture non sensible dont tu connais la réponse. Vérifie la source et la date. Note séparément les commandes refusées, les fonctions non demandées et les essais à faire sur matériel réel.
 - Si le Hub ne s’ouvre pas, vérifie le port, les autres onglets, les modules, la version CLI, la connexion et les permissions. Consulte aussi le guide dot-hub/GUIDE-DOT.md. Une ancienne fenêtre ou un appel actif peut empêcher une deuxième ouverture.
 
