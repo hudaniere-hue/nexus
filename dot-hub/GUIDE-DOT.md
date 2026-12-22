@@ -40,11 +40,35 @@ Dans le coffre, ouvre Dot personnel puis Accueil de Dot. Chaque fiche thématiqu
 
 ## Connecteurs et recherche
 
-Demande « Cherche sur le web et cite tes sources », « Retrouve dans Gmail mon dernier reçu » ou « Quel est mon prochain rendez-vous ? ». Les résultats dépendent du modèle, des outils disponibles dans le profil Antigravity de Dot et des droits du compte. Demande quelle source a effectivement répondu. Un compte Google connecté ne garantit ni Gmail, ni Drive, ni Agenda. Installe et autorise séparément chaque connecteur souhaité. Ne partage jamais de jeton dans le chat. Toute écriture ou transmission demande un accord précis.
+Demande « Cherche sur le web et cite tes sources », « Retrouve ce document dans mon Drive » ou « Quel est mon prochain rendez-vous ? ». Les résultats dépendent du modèle, des outils disponibles dans le profil Antigravity de Dot et des droits du compte. Demande quelle source a effectivement répondu. Un compte Google connecté ne garantit ni Drive, ni Agenda. Les mails se relient à part. Installe et autorise séparément chaque connecteur souhaité. Ne partage jamais de jeton dans le chat. Toute écriture ou transmission demande un accord précis.
 
-## Veille et suivis
+## Suivis et rappels
 
-Dans Contexte et suivis, consulte À suivre et Configurer. Sélectionne les sources souhaitées et teste un rappel sans donnée sensible. Les suivis dépendent des sources configurées et de l’activité du service local. Les comptes de cette vue et les connecteurs Antigravity ont des autorisations distinctes. Ne compte pas sur une alerte quand NEXUS est fermé.
+NEXUS surveille et rappelle lui-même, même quand Dot est fermé, sans IA ni quota. Le PC et NEXUS doivent rester allumés.
+
+- « Préviens-moi si un agent est bloqué », « Préviens-moi quand Codex a fini sur ce projet, seulement si les tests échouent ». Dot reformule et attend ton oui. Il faut avoir autorisé la lecture T3.
+- « Rappelle-moi dans dix minutes… », « Demain à 8 heures… », « Quand je rentre… », « Tous les lundis à 8 h 30… ».
+- « Tous les soirs à 19 h, fais-moi le bilan de mes agents. »
+- « Je pars », « Je suis rentré », « Je vais jouer », « Je vais me coucher ». Pendant une absence, un jeu ou la nuit, les alertes attendent, sauf un rappel à heure fixe. Au retour, Dot donne le bilan.
+- « Quels sont mes suivis ? », « Annule celui-là ». Le bouton **Bilan et suivis** montre la même liste.
+
+Un tour terminé ne prouve pas que le travail est réussi. Le bilan signale les périodes où NEXUS n’a rien pu voir.
+
+## Mails sur option
+
+« J’ai des nouveaux mails ? », « Lis-moi celui de l’assurance », « Réponds que c’est bien reçu », « Écris à prenom@exemple.org que j’arrive à midi ». Dot montre le destinataire, l’objet et le texte exact. Écris « Oui, envoie » seul dans un nouveau message, sous trois minutes. Une correction demande une nouvelle relecture. Pour une personne à qui tu n’as jamais écrit, tape toi-même son adresse.
+
+Dot ne sait ni supprimer, ni transférer, ni mettre en copie, ni joindre un fichier. Dix envois par jour au plus. Si un envoi est annoncé incertain, vérifie tes messages envoyés avant de recommencer. Le bilan compte les mails non lus de la boîte principale, sans les promotions ni les notifications.
+
+## Telephone et alertes
+
+Par Tailscale, l’onglet Dot du téléphone propose **Bilan et alertes de Dot**. Tu y vois où en sont tes agents, tu règles ta présence et tu peux écrire à Dot. Il garde les mêmes outils et les mêmes droits que sur le PC, sans les commandes ni les connecteurs qui demandent une validation sur place. Un seul fil à la fois : si le Hub est ouvert sur le PC, le téléphone utilise un autre fil. Pas d’appel vocal depuis cette page.
+
+## Veille des pages et d’Antigravity
+
+« Chaque lundi, regarde si la page https://exemple.org/actualites a changé. » Dot compare le texte et prévient avec la première nouveauté. Tu peux donner une heure, ou un mot à attendre. Seules les pages publiques sont acceptées. « Qu’est-ce qui a changé sur cette page ? » donne le détail.
+
+NEXUS lit aussi une fois par jour le journal officiel d’Antigravity et prévient si une nouveauté touche Dot. « Coupe la veille Antigravity » l’arrête.
 
 ## Style vocal facultatif
 

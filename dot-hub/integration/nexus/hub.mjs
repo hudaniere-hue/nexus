@@ -10,7 +10,11 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { runtimeRoot } from '../../src/store.mjs';
 import { binary, inspect } from '../../src/providers/cli.mjs';
 import { inAgyProfile, checkConfig } from '../../src/providers/helium.mjs';
-import { VERSION, spawnTerminal } from '../antigravity/terminal.mjs';
+import { spawnTerminal } from '../antigravity/terminal.mjs';
+
+// Antigravity se met à jour seul. Les correctifs 1.6.x sont acceptés, une
+// nouvelle branche doit être essayée avant d'être ajoutée ici.
+export const hubVersion = (value) => /^1\.6\.\d{1,3}$/.test(String(value).trim());
 
 // Canal de navigation éphémère, sans message ni commande entrante.
 export async function navigation(root, origin, keys = false) {
@@ -103,7 +107,8 @@ export async function startHub(onExit, root = join(runtimeRoot(), 'hub'), origin
     const signal = AbortSignal.timeout(16000);
     await checkConfig();
     await checkConfig(join(profile.env.HOME, '.gemini', 'antigravity-cli', 'settings.json'));
-    if ((await inspect('agy', '--version', signal, profile)).trim() !== VERSION) throw Error();
+    if (!hubVersion(await inspect('agy', '--version', signal, profile)))
+      throw Object.assign(Error(), { reason: 'version' });
     const probe = createServer();
     await new Promise((ok, no) => {
       probe.once('error', no);

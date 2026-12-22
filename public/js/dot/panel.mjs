@@ -22,8 +22,7 @@ let root,
   full = false,
   drawer = false,
   closing = Promise.resolve();
-let copied = false;
-let openThread;
+let openThread, phoneLink;
 const voiceMessages = {
   local: 'Choisis This Computer et No Project pour appeler.',
   draft: 'Démarrage impossible. Vérifie le brouillon ou le bouton d’appel.',
@@ -304,6 +303,30 @@ async function readBrief(slot) {
   if (slots.get('hub') !== slot || !text || text.length > 600) throw Error();
   return text;
 }
+// La page du téléphone, servie par NEXUS, sans sa partie mobile. Aucun second écran à maintenir.
+function showFollows() {
+  const dialog = document.createElement('dialog');
+  dialog.style.cssText =
+    'width:min(560px,94vw);height:min(760px,88vh);padding:0;border-radius:18px;border:1px solid #8796a450;overflow:hidden';
+  dialog.setAttribute('aria-label', 'Bilan et suivis');
+  const frame = document.createElement('iframe');
+  frame.src = '/m/index.html?pc';
+  frame.title = 'Bilan et suivis';
+  frame.style.cssText = 'border:0;width:100%;height:calc(100% - 56px);display:block';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'dn-btn';
+  close.textContent = 'Fermer';
+  close.style.cssText = 'display:block;margin:8px auto';
+  close.onclick = () => dialog.close();
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close();
+  };
+  dialog.onclose = () => dialog.remove();
+  dialog.append(frame, close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
 async function previewVoiceStyle() {
   const slot = slots.get('hub');
   if (!slot?.styleUrl || slot.preview) return;
@@ -386,7 +409,7 @@ function drop(mode) {
   const slot = slots.get(mode);
   slots.delete(mode);
   slot?.frame?.remove();
-  if (mode !== 'dot' && slot?.lease) release(slot.lease);
+  if (slot?.lease) release(slot.lease);
   clearInterval(slot?.timer);
   clearTimeout(slot?.guard);
   slot?.stream?.close();
@@ -413,9 +436,6 @@ function render() {
   root.querySelector('[data-keys]').hidden = !slots.get('hub')?.keysUrl;
   root.querySelector('[data-style]').hidden = selected !== 'hub' || !slots.get('hub')?.styleUrl;
   root.querySelector('[data-close-hub]').hidden = selected !== 'hub' || !slots.get('hub')?.frame;
-  if (copied && selected === 'hub' && slots.get('hub')?.frame)
-    note.textContent =
-      'Bilan copié. Colle-le dans la zone de saisie avec Ctrl + V, puis vérifie avant envoi.';
 }
 async function open(mode) {
   selected = mode;
@@ -428,7 +448,7 @@ async function open(mode) {
   slots.set(mode, slot);
   render();
   try {
-    if (mode !== 'dot') await closing;
+    await closing;
     if (slots.get(mode) !== slot) return;
     const request = () =>
       fetch('/api/dot-pc/' + mode, {
@@ -445,7 +465,7 @@ async function open(mode) {
     }
     const data = await response.json();
     if (slots.get(mode) !== slot) {
-      if (mode !== 'dot' && data.lease) release(data.lease);
+      if (data.lease) release(data.lease);
       return;
     }
     if (!response.ok) throw Error(data.error);
@@ -502,7 +522,7 @@ function reduce() {
 export function initDot(ctx) {
   const notice = document.getElementById('dot-setup');
   if (notice && !pc && ['127.0.0.1', 'localhost'].includes(location.hostname) && window === window.top) {
-    const key = 'nexus.dot.setup.1.25';
+    const key = 'nexus.dot.setup.1.26';
     notice.hidden = false;
     try {
       notice.hidden = localStorage.getItem(key) === 'seen';
@@ -514,7 +534,18 @@ export function initDot(ctx) {
       } catch {}
     };
   }
-  if (!pc) return mobile.initDot(ctx);
+  if (!pc) {
+    mobile.initDot(ctx);
+    // Sur le téléphone : bilan, présence et alertes du veilleur.
+    const link = document.createElement('a');
+    link.href = '/m/index.html';
+    link.textContent = 'Bilan et alertes de Dot →';
+    link.style.cssText = 'display:block;padding:14px 16px;font-weight:600';
+    document.getElementById('dot-workspace')?.before(link);
+    link.hidden = true;
+    phoneLink = link;
+    return;
+  }
   if (root) return;
   openThread = ctx.openT3;
   root = document.getElementById('dot-workspace');
@@ -527,14 +558,15 @@ export function initDot(ctx) {
     <button class="dn-btn" type="button" data-mode="hub">Antigravity</button>
     <button class="dn-btn" type="button" data-keys>Raccourcis</button>
     <button class="dn-btn" type="button" data-style hidden>Style vocal</button>
+    <button class="dn-btn" type="button" data-follows>Bilan et suivis</button>
     <button class="dn-btn" type="button" data-memory title="Ouvrir la mémoire personnelle dans Obsidian">Mémoire ↗</button>
-    <button class="dn-btn" type="button" data-mode="dot">Contexte et suivis</button>
     <a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>
     <button class="dn-btn dn-drawer-only" type="button" data-reduce style="margin-left:auto">Réduire</button>
     <button class="dn-btn" type="button" data-close-hub hidden>Fermer Dot</button>
     <small role="status"></small>
   </header>`;
   root.querySelector('[data-keys]').onclick = chooseShortcuts;
+  root.querySelector('[data-follows]').onclick = showFollows;
   root.querySelector('[data-style]').onclick = previewVoiceStyle;
   note = root.querySelector('small');
   memoryButton = root.querySelector('[data-memory]');
@@ -560,16 +592,12 @@ export function initDot(ctx) {
       )
     )
       return;
-    copied = false;
     drop('hub');
     if (drawer) reduce();
     else render();
   };
   for (const button of root.querySelectorAll('[data-mode]'))
-    button.onclick = () => {
-      copied = false;
-      void open(button.dataset.mode);
-    };
+    button.onclick = () => void open(button.dataset.mode);
   for (const toggle of document.querySelectorAll('[data-dot-toggle]')) {
     toggle.title = 'Afficher ou réduire Dot sans quitter cette page';
     toggle.setAttribute('aria-label', toggle.title);
@@ -579,29 +607,23 @@ export function initDot(ctx) {
       void open('hub');
     };
   }
-  window.addEventListener('message', ({ source, origin, data }) => {
-    const slot = slots.get('dot');
-    if (!slot?.frame || source !== slot.frame.contentWindow || origin !== slot.origin) return;
-    if (data?.type === 'dot-ready') {
-      slot.frame.contentWindow.postMessage({ type: 'dot-panel' }, slot.origin);
-    }
-    if (data?.type === 'dot-copied' && selected === 'dot' && !root.hidden) {
-      copied = true;
-      void open('hub');
-    }
-  });
   window.addEventListener('hashchange', syncProject);
-  window.addEventListener('pagehide', () => {
-    drop('dot');
-    drop('hub');
-  });
+  window.addEventListener('pagehide', () => drop('hub'));
   window.addEventListener('pageshow', (e) => {
     if (e.persisted && (full || drawer)) void open(selected);
   });
   render();
 }
 export function showDotView(visible) {
-  if (!pc) return mobile.showDotView(visible);
+  if (!pc) {
+    if (phoneLink && !visible) phoneLink.hidden = true;
+    // Le veilleur ne tourne que si Dot a été activé sur l'ordinateur.
+    if (phoneLink && visible)
+      void fetch('/api/veilleur/mobile/actif', { cache: 'no-store' })
+        .then(async (r) => (phoneLink.hidden = !(r.ok && (await r.json()).actif)))
+        .catch(() => {});
+    return mobile.showDotView(visible);
+  }
   if (!memoryButton || full === visible) return;
   full = visible;
   drawer = false;

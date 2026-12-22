@@ -5,11 +5,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, realpathSync, statSync, copyFileSync, chmodSync, readFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { createInterface } from 'node:readline/promises';
 import { createRequire } from 'node:module';
 import { readOwn, replaceOwn, exactDir, notebook } from '../dot-hub/integration/nexus/notebook.mjs';
 import { inAgyProfile, checkConfig } from '../dot-hub/src/providers/helium.mjs';
 import { binary, inspect } from '../dot-hub/src/providers/cli.mjs';
-import { VERSION } from '../dot-hub/integration/antigravity/terminal.mjs';
+import { hubVersion } from '../dot-hub/integration/nexus/hub.mjs';
+import { cutMail, mailbox, saveMail } from '../dot-hub/integration/nexus/mail.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const app = process.platform === 'darwin' && root.includes('.app/Contents/Resources/');
@@ -94,6 +96,24 @@ export function install({ vault, t3, keys, reply, dir = profile }) {
   };
   replaceOwn(config, previous, JSON.stringify(next, null, 2) + '\n');
 }
+/** Relier Gmail par le script Google de la personne. Essaie d'abord, garde ensuite. N'affiche aucun mail. */
+export async function linkMail(line, dir = profile, options = {}) {
+  await mailbox(dir, { ...options, line }).ask('chercher', { nombre: 1 });
+  await saveMail(dir, line, options.seal);
+}
+async function askMail() {
+  check(process.stdin.isTTY && process.stdout.isTTY, 'Ouvre un terminal interactif : la clé ne doit passer ni par un fichier, ni par une discussion.');
+  const io = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const url = (await io.question('Adresse de l’application Web (finit par /exec) : ')).trim();
+    const key = (await io.question('Clé affichée par « cle » : ')).trim();
+    // Ne pas laisser la clé à l'écran.
+    process.stdout.write('\x1b[1A\x1b[2KClé reçue. Vérification…\n');
+    await linkMail(url + '#' + key);
+  } finally {
+    io.close();
+  }
+}
 async function main() {
   const flags = [
     'connexion',
@@ -105,6 +125,8 @@ async function main() {
     'desactiver',
     'verifier',
     'modules',
+    'mails',
+    'couper-mails',
   ];
   const { values: a } = parseArgs({
     options: {
@@ -116,6 +138,15 @@ async function main() {
     const old = readOwn(options, 2048);
     if (old) replaceOwn(options, old, JSON.stringify({ ...JSON.parse(old), enabled: false }, null, 2) + '\n');
     return console.log('Hub désactivé au prochain démarrage. Notes et profil conservés.');
+  }
+  if (a['couper-mails'])
+    return console.log(
+      (await cutMail(profile)) ? 'Courrier retiré de ce poste. Supprime aussi le script dans ton compte Google.' : 'Aucun courrier relié.',
+    );
+  if (a.mails) {
+    check(JSON.parse(readOwn(options, 2048) || '{}').enabled, 'Active d’abord le Hub de Dot.');
+    await askMail();
+    return console.log('Courrier relié. Ferme puis rouvre Dot.');
   }
   if (a.modules) {
     dependencies();
@@ -140,8 +171,8 @@ async function main() {
   }
   const version = await inspect('agy', '--version', AbortSignal.timeout(8000)).catch(() => '');
   check(
-    version.trim() === VERSION,
-    'Antigravity agy ' + VERSION + ' requis. Vérifier la commande et le PATH.',
+    hubVersion(version),
+    'Antigravity agy 1.6.x requis. Vérifier la commande et le PATH.',
   );
   await checkConfig();
   await checkConfig(join(profile, 'user', '.gemini', 'antigravity-cli', 'settings.json'));
@@ -169,6 +200,8 @@ async function main() {
         (saved.keys ? 'demandés' : 'désactivés') +
         '. T3 ' +
         (saved.t3?.reply ? 'avec confirmation' : saved.t3 ? 'lecture' : 'désactivé') +
+        '. Courrier ' +
+        (existsSync(join(profile, 'courrier.json')) ? 'relié' : 'non relié') +
         '.',
     );
     return console.log(

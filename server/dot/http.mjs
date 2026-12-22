@@ -8,7 +8,7 @@ import { activity, forProject } from './context.mjs';
 import { projectActions } from './tasks.mjs';
 import { listReferences } from './references.mjs';
 import { fail } from './codex.mjs';
-import { validate } from './policy.mjs';
+import { scope, validate } from './policy.mjs';
 
 export function dotHost(helpers, options = {}) {
   const { readBodyJson, sendJson } = helpers;
@@ -226,6 +226,11 @@ export function dotHost(helpers, options = {}) {
   }
   return {
     handle,
+    // Projet confidentiel pour Dot ? null : ses réglages existent mais ne sont pas lisibles.
+    prive(projectId) {
+      if (instance) return scope(instance.store.state.settings, projectId).confidential;
+      return !disabled && existsSync(path.join(dataDir, '.local', 'dot', 'assistant.sqlite')) ? null : false;
+    },
     get busy() {
       return !!instance?.busy;
     },
