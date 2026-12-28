@@ -1,6 +1,6 @@
 # Installer NEXUS : guide pour l'IA qui s'en charge
 
-> **Mise à jour particulière · Dot 1.26.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
 
@@ -12,7 +12,7 @@ Tu es l'IA (Codex, Claude Code ou Antigravity) d'une personne qui veut NEXUS sur
 2. **Jamais de mot de passe, de clé ni de jeton dans la conversation.** Pour une connexion, la personne lance elle-même la commande et se connecte dans son navigateur.
 3. **Rien n'est ouvert vers l'extérieur** : pas de redirection de port, pas de règle de pare-feu, pas d'option `--lan` ou `--tailscale-serve` de T3. NEXUS et T3 n'écoutent que sur 127.0.0.1.
 4. **Les demandes d'accord restent actives** dans T3 et dans Claude. Ne propose jamais le mode « accès complet » ni `--dangerously-skip-permissions`.
-5. **T3 Code en version 0.1.16 exactement**, par le script fourni. Jamais `t3 update`, `t3 up` ni `t3 service install` : l'Atelier dépend de cette version.
+5. **T3 Code en version 0.1.16 pour une première installation**, par le script fourni. Jamais `t3 update`, `t3 up` ni `t3 service install`. Le passage à une autre version se fait seulement par `installation/basculer-t3.mjs`, avec son accord et après lecture de [MISE-A-JOUR-T3.md](MISE-A-JOUR-T3.md). Ne copie jamais toi-même un programme dans `t3\home\runtime\versions` : Dot l'utiliserait aussitôt.
 6. **Ne modifie pas ses consignes personnelles** (`~/.claude/CLAUDE.md`, règles d'Antigravity) sans lui montrer le texte exact et recevoir son accord.
 7. **Ne lis pas ses images** (`data/images`), même pour vérifier.
 8. Une étape échoue : dis-le avec le message d'erreur. N'arrête aucun programme que tu n'as pas lancé (pas de `taskkill /IM node.exe`).
@@ -106,7 +106,7 @@ La page a un bouton « Mettre à jour » (bandeau en haut quand une version sort
 1. Regarde `git status`. Des fichiers modifiés par la personne : montre-les et demande quoi en faire. Ne les écrase pas.
 2. Elle ferme NEXUS (fenêtre de `Lancer-NEXUS.bat`).
 3. `git pull --ff-only`, puis lis `CHANGEMENTS.md` et résume-lui ce qui change pour elle.
-4. Si `CHANGEMENTS.md` annonce une nouvelle version de T3 : relancer l'étape 2, avec son accord.
+4. T3 garde sa version. Pour en changer, avec son accord et NEXUS fermé : `node installation/basculer-t3.mjs`, qui commence par un état des lieux sans rien modifier. Ne relance pas l'étape 2 pour cela.
 5. Elle rouvre NEXUS, puis `node installation/verifier.mjs`.
 
 ## Dépannage

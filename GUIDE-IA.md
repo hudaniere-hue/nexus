@@ -1,6 +1,6 @@
 # NEXUS · Guide court pour les IA
 
-> **Mise à jour particulière · Dot 1.26.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
 
@@ -21,6 +21,8 @@ NEXUS réunit les projets, les outils d’IA et leur mémoire locale. Ce guide s
 | Installation ou mise à jour | [Procédure à lire en entier](INSTALLER.md) |
 | Délégation, droits, file, quotas, Atelier et API | [Référence technique](REFERENCE-IA.md) à consulter avant de déléguer |
 | Voix, partage et missions de Dot | [Guide de Dot](DOT.md) |
+| Publier, annoter et comparer une version | [Livrables](LIVRABLES.md) |
+| Notes privées, partage et décisions | [Guide Obsidian](OBSIDIAN.md) |
 | Historique des versions | [Changements](CHANGEMENTS.md) |
 
 ## Respecter les données et les droits

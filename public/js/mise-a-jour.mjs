@@ -3,6 +3,7 @@
  * Rien ne s'affiche si NEXUS n'a pas été installé avec Git.
  */
 import { escapeHtml, renderMarkdown } from './markdown.mjs';
+import { textesEnAttente } from './texte-en-attente.mjs';
 
 const RELECTURE_MS = 10 * 60 * 1000;
 let etat = null;
@@ -27,7 +28,7 @@ function bandeauHtml() {
     return `<span class="maj-texte"><strong>Mise à jour en cours :</strong> NEXUS redémarre. La page se recharge toute seule (en général moins d’une minute).</span>`;
   }
   const suivi = etat?.suivi;
-  const erreur = message ? `<span class="maj-texte ${message.ton === 'err' ? 'strip-danger' : ''}">${escapeHtml(message.texte)}</span>` : '';
+  const erreur = message ? `<span class="maj-texte ${message.ton === 'err' ? 'strip-danger' : ''}">${escapeHtml(message.texte)}</span>${message.recharger ? ' <button class="btn btn-ghost btn-sm" type="button" data-maj="recharger">Recharger</button>' : ''}` : '';
   if (suivi && suivi.etat === 'retour') {
     return `<span class="maj-texte strip-danger">${escapeHtml(suivi.message || 'La mise à jour n’a pas marché : NEXUS est revenu à la version d’avant.')}</span>
       <button class="btn btn-ghost btn-sm" type="button" data-maj="vu">J’ai compris</button>${erreur}`;
@@ -51,7 +52,7 @@ function bandeauHtml() {
       : `<button class="btn btn-primary btn-sm" type="button" data-maj="lancer">${confirmer === 'lancer' ? 'Confirmer : mettre à jour et redémarrer' : etat.dejaEchouee ? 'Réessayer quand même' : 'Mettre à jour'}</button>`;
     const echec = etat.dejaEchouee ? '<span class="maj-texte strip-warn">Cette version n’a pas démarré sur ce PC la dernière fois (NEXUS est revenu seul en arrière) : mieux vaut attendre une version corrigée.</span>' : '';
     return `<span class="maj-texte"><strong>Mise à jour disponible :</strong> ${v(etat.versionDistante)} (tu as ${v(etat.versionLocale)}).</span>${echec}
-      ${bouton}${confirmer === 'lancer' ? '<span class="maj-texte">Tes données ne sont pas touchées ; une IA qui répond empêche la mise à jour.</span>' : ''}
+      ${bouton}${confirmer === 'lancer' ? `<span class="maj-texte">Tes données enregistrées ne sont pas touchées ; une IA qui répond empêche la mise à jour.${textesEnAttente().length ? ' Envoie ou copie d’abord ' + textesEnAttente().join(', ') + '.' : ''}</span>` : ''}
       ${t3}${notes}${erreur}`;
   }
   if (message) return erreur;
@@ -103,7 +104,12 @@ async function attendreRedemarrage() {
     try {
       const s = await appel('/api/health');
       if (s.ok && s.pid !== redemarrage.pid) {
-        location.reload();
+        const textes = textesEnAttente();
+        if (!textes.length) { location.reload(); return; }
+        // Recharger effacerait ce que la personne a écrit pendant le redémarrage.
+        redemarrage = null;
+        message = { ton: 'info', recharger: true, texte: `NEXUS a redémarré. Cette page garde ${textes.join(', ')} : envoie, enregistre ou copie ce texte, puis recharge la page.` };
+        await relire();
         return;
       }
     } catch { /* pas encore revenu */ }
@@ -143,6 +149,8 @@ async function surClic(e) {
     }
     b.disabled = true;
     await lancer(quoi === 'retour');
+  } else if (quoi === 'recharger') {
+    location.reload();
   } else if (quoi === 'vu') {
     message = null;
     await appel('/api/mise-a-jour/vu', { method: 'POST', body: '{}' }).catch(() => {});

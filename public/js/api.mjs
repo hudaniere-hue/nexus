@@ -57,6 +57,7 @@ export const api = {
   addProjectJournal: (id, payload) => requestJson(`/api/projects/${encodeURIComponent(id)}/journal`, { method: 'POST', body: JSON.stringify(payload) }),
   checkProjectText: (id, text) => requestJson(`/api/projects/${encodeURIComponent(id)}/controle`, { method: 'POST', body: JSON.stringify({ text }) }),
   threadLogDraft: (id, payload = {}) => requestJson(`/api/threads/${encodeURIComponent(id)}/consigner`, { method: 'POST', body: JSON.stringify(payload) }),
+  runHistory: (params, signal) => requestJson('/api/history?' + new URLSearchParams(params), { signal }),
   getRun: (id) => requestJson(`/api/runs/${encodeURIComponent(id)}`),
   getImages: (limit = 60, filtre = '', q = '') => requestJson(`/api/images?limit=${encodeURIComponent(limit)}${filtre ? `&filtre=${encodeURIComponent(filtre)}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   getGpuStatus: (force = false) => requestJson(force ? '/api/images/carte?force=1' : '/api/images/carte'),
@@ -118,6 +119,8 @@ export const api = {
   deleteThread: (id) => requestJson(`/api/threads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   archiveThread: (id, archiver = true) => requestJson(`/api/threads/${encodeURIComponent(id)}/archiver`, { method: 'POST', body: JSON.stringify({ archiver }) }),
   keepAnswer: (id, messageId) => requestJson(`/api/threads/${encodeURIComponent(id)}/garder`, { method: 'POST', body: JSON.stringify({ messageId }) }),
+  /** Fils, livrables et demandes ensemble, pour Ctrl+K. */
+  rechercher: (q, signal) => requestJson(`/api/recherche?q=${encodeURIComponent(q)}`, { signal }),
   searchThreads: (q) => requestJson(`/api/threads/recherche?q=${encodeURIComponent(q)}`),
   listProjectAnswers: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/reponses`),
   readProjectAnswer: (id, name) => requestJson(`/api/projects/${encodeURIComponent(id)}/reponses/${encodeURIComponent(name)}`),
@@ -155,10 +158,17 @@ export const api = {
   t3OuvrirProjet: (projet) => requestJson('/api/t3/projet', { method: 'POST', body: JSON.stringify({ projet }) }),
   t3Discuter: (payload) => requestJson('/api/t3/discuter', { method: 'POST', body: JSON.stringify(payload) }),
   // Panneau Aperçu (IA -> Humain) & Explorateur maison des projets
-  listApercus: ({ projectId = '', onlyPinned = false, q = '' } = {}) => {
+  t3Reponse: ({ projectId, threadId, runId = '', environmentId = '' }) =>
+    requestJson('/api/t3/reponse?' + new URLSearchParams({ projet: projectId, fil: threadId, tour: runId, environnement: environmentId })),
+  listApercus: ({ projectId = '', onlyPinned = false, q = '', threadId, environmentId, kind, documentId,
+    filter, limit, offset, latest = false, compact = false } = {}) => {
     const p = new URLSearchParams();
     if (projectId) p.set('projet', projectId);
     if (onlyPinned) p.set('epingle', '1');
+    for (const [k,v] of Object.entries({fil:threadId, environnement:environmentId, origine:kind, document:documentId,
+      filtre:filter, limit, offset})) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+    if (latest) p.set('recent', '1');
+    if (compact) p.set('compact', '1');
     if (q) p.set('q', q);
     const qs = p.toString();
     return requestJson(`/api/apercus${qs ? `?${qs}` : ''}`);
@@ -166,15 +176,17 @@ export const api = {
   getApercu: (id, markRead = false) => requestJson(`/api/apercus/${encodeURIComponent(id)}${markRead ? '?lu=1' : ''}`),
   createApercu: (payload) => requestJson('/api/apercus', { method: 'POST', body: JSON.stringify(payload) }),
   updateApercu: (id, patch) => requestJson(`/api/apercus/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
-  deleteApercu: (id) => requestJson(`/api/apercus/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteApercu: (id, version) => requestJson(`/api/apercus/${encodeURIComponent(id)}` + (version ? '?version=' + encodeURIComponent(version) : ''), { method: 'DELETE' }),
   addApercuNote: (id, payload) => requestJson(`/api/apercus/${encodeURIComponent(id)}/notes`, { method: 'POST', body: JSON.stringify(payload) }),
-  deleteApercuNote: (id, noteId) => requestJson(`/api/apercus/${encodeURIComponent(id)}/notes/${encodeURIComponent(noteId)}`, { method: 'DELETE' }),
+  updateApercuNote: (id, noteId, patch) => requestJson('/api/apercus/' + encodeURIComponent(id) + '/notes/' + encodeURIComponent(noteId), { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteApercuNote: (id, noteId, version) => requestJson(`/api/apercus/${encodeURIComponent(id)}/notes/${encodeURIComponent(noteId)}` + (version ? '?version=' + encodeURIComponent(version) : ''), { method: 'DELETE' }),
   saveApercuToProject: (id, projectId) => requestJson(`/api/apercus/${encodeURIComponent(id)}/enregistrer`, { method: 'POST', body: JSON.stringify({ projectId }) }),
   listProjectDocuments: (id) => requestJson(`/api/projects/${encodeURIComponent(id)}/documents`),
+  openSavedLivrable: (id, name) => requestJson('/api/projects/' + encodeURIComponent(id) + '/documents/' + encodeURIComponent(name) + '/livrable', { method: 'POST' }),
   readProjectSavedDoc: (id, name) => requestJson(`/api/projects/${encodeURIComponent(id)}/documents/${encodeURIComponent(name)}`),
   listProjectFiles: (id, dir = '') => requestJson(`/api/projects/${encodeURIComponent(id)}/fichiers${dir ? `?dossier=${encodeURIComponent(dir)}` : ''}`),
   readProjectFile: (id, relPath) => requestJson(`/api/projects/${encodeURIComponent(id)}/fichier?chemin=${encodeURIComponent(relPath)}`),
-  pushProjectFileToApercu: (id, chemin, titre = '') => requestJson(`/api/projects/${encodeURIComponent(id)}/fichier/apercu`, { method: 'POST', body: JSON.stringify({ chemin, titre }) }),
+  pushProjectFileToApercu: (id, chemin, titre = '', { parentId = '', reporterNotes = true } = {}) => requestJson(`/api/projects/${encodeURIComponent(id)}/fichier/apercu`, { method: 'POST', body: JSON.stringify({ chemin, titre, parentId, reporterNotes }) }),
 };
 
 /**
@@ -223,33 +235,65 @@ export function subscribeRunStream(runId, { onChunk, onPhase, onDone, onError })
 }
 
 /**
- * Souscrit au flux SSE des aperçus (notifications en temps réel dès qu'une IA pousse un rapport/visuel).
+ * Livrables reçus en direct. Un navigateur n'ouvre que 6 connexions vers un même serveur, tous onglets compris : un seul
+ * onglet tient donc le flux (verrou du navigateur) et transmet aux autres. S'il se ferme, un autre prend la suite.
  */
-export function subscribeApercusStream(onEvent) {
-  let es = null;
-  let closed = false;
-  let retryTimer = null;
+export function subscribeApercusStream(onEvent, onReady) {
+  let closed = false, es = null, retryTimer = null, canal = null, attente = null, rendre = null;
+  const partage = Boolean(globalThis.navigator?.locks && globalThis.BroadcastChannel);
+  const recevoir = (m) => {
+    if (closed) return;
+    if (m?.type === 'pret') onReady?.();
+    else if (m?.type === 'apercu') onEvent?.(m.data);
+  };
+  const diffuser = (m) => { recevoir(m); try { canal?.postMessage(m); } catch { /* canal fermé */ } };
 
-  const connect = () => {
+  const ouvrir = () => {
     if (closed) return;
     es = new EventSource('/api/apercus/flux');
+    es.addEventListener('pret', () => diffuser({ type: 'pret' }));
     es.addEventListener('apercu', (ev) => {
-      try {
-        onEvent?.(JSON.parse(ev.data));
-      } catch {
-        // ignorer paquet malformé
-      }
+      try { diffuser({ type: 'apercu', data: JSON.parse(ev.data) }); } catch { /* paquet malformé */ }
     });
     es.addEventListener('error', () => {
       es?.close();
-      if (!closed) retryTimer = setTimeout(connect, 4000);
+      if (!closed) retryTimer = setTimeout(ouvrir, 4000);
     });
   };
-  connect();
+  const fermer = () => {
+    clearTimeout(retryTimer);
+    es?.close();
+    es = null;
+    attente?.abort();
+    rendre?.();
+    rendre = null;
+    canal?.close();
+    canal = null;
+  };
+  const brancher = () => {
+    if (!partage) return ouvrir();
+    canal = new BroadcastChannel('nexus-apercus');
+    canal.onmessage = (e) => recevoir(e.data);
+    attente = new AbortController();
+    navigator.locks.request('nexus-apercus-flux', { signal: attente.signal }, () => new Promise((fin) => {
+      if (closed || !canal) return fin();
+      rendre = fin;
+      ouvrir();
+    })).catch(() => { /* page quittée avant son tour */ });
+    // Un autre onglet tient déjà le flux : lire la liste sans attendre le prochain message.
+    navigator.locks.query().then((q) => { if (q.held?.some((l) => l.name === 'nexus-apercus-flux') && !rendre) onReady?.(); }, () => {});
+  };
+  // Une page quittée peut rester en mémoire dans le navigateur : elle rend la connexion, et la reprend si on y revient.
+  const partir = () => fermer();
+  const revenir = (e) => { if (e.persisted && !closed) brancher(); };
+  globalThis.addEventListener?.('pagehide', partir);
+  globalThis.addEventListener?.('pageshow', revenir);
+  brancher();
 
   return () => {
     closed = true;
-    clearTimeout(retryTimer);
-    es?.close();
+    globalThis.removeEventListener?.('pagehide', partir);
+    globalThis.removeEventListener?.('pageshow', revenir);
+    fermer();
   };
 }

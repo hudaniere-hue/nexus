@@ -111,9 +111,12 @@ function fondRowHtml(f, names) {
     </div>`;
 }
 
-function projectCardHtml(p, state) {
+function projectCardHtml(p, state, t3) {
   const local = !p.nodeId || p.nodeId === 'local';
+  const atelier = local && t3?.configure && !t3.lectureSeule;
+  const reprise = !atelier && p.dernierFil;
   const tags = [
+    p.t3Perime ? `<span class="badge badge-amber">T3 · ${p.t3DernierReleve ? 'relevé ' + escapeHtml(formatAgo(p.t3DernierReleve)) : 'état inconnu'}</span>` : '',
     p.t3Attend ? `<span class="badge badge-amber">${p.t3Attend} T3 t’attend</span>` : '',
     p.t3Fils ? `<span class="badge badge-cyan">${p.t3Fils} fil${p.t3Fils > 1 ? 's' : ''} T3</span>` : '',
     p.filsActifs ? `<span class="badge badge-muted">${p.filsActifs} échange${p.filsActifs > 1 ? 's' : ''} IA</span>` : '',
@@ -123,15 +126,16 @@ function projectCardHtml(p, state) {
   return `
     <article class="card home-project">
       <div class="flex-between" style="gap:0.5rem;align-items:flex-start"><span class="flex-gap" style="flex-wrap:nowrap;min-width:0"><span class="icon-well ${local ? '' : 'violet'}"><span class="icon-slot" data-icon="${local ? 'folder' : 'server'}"></span></span><h3>${escapeHtml(p.name)}</h3></span><span class="flex-gap" style="flex-wrap:wrap;justify-content:flex-end">${tags}</span></div>
-      ${p.etat ? `<p><strong>Où on en est :</strong> ${escapeHtml(p.etat)}</p>` : '<p class="muted">Pas encore d’état : écris en deux lignes où en est ce projet, les IA le liront au début de chaque fil T3.</p>'}
+      ${p.etat ? `<p><strong>Où on en est :</strong> ${escapeHtml(p.etat)}</p>` : '<p class="muted">Décris en deux lignes où en est ce projet et quelle est la prochaine étape.</p>'}
       ${p.prochaine ? `<p class="muted"><strong>Prochaine étape :</strong> ${escapeHtml(p.prochaine)}</p>` : ''}
       ${p.updatedAt ? `<p class="muted home-small">État mis à jour ${escapeHtml(formatAgo(p.updatedAt))}</p>` : ''}
       <div class="flex-gap">
-        ${local
+        ${atelier
           ? `<button class="btn btn-primary btn-sm" type="button" data-home-t3-open="${escapeHtml(p.id)}"><span class="icon-slot" data-icon="terminal"></span> Ouvrir dans l’Atelier</button>
              <button class="btn btn-ghost btn-sm" type="button" data-home-t3-new="${escapeHtml(p.id)}" title="Démarrer un nouveau fil T3 avec le contexte NEXUS de ce projet">+ Fil avec contexte</button>`
-          : `<button class="btn btn-primary btn-sm" type="button" data-home-ask="${escapeHtml(p.id)}">Demander</button>`}
-        <button class="btn btn-ghost btn-sm" type="button" data-home-project="${escapeHtml(p.id)}">${p.etat ? 'Fiche projet' : 'Écrire l’état'}</button>
+          : reprise ? `<button class="btn btn-primary btn-sm" type="button" data-home-resume="${escapeHtml(p.dernierFil)}">Reprendre</button>` : ''}
+        <button class="btn ${atelier || reprise ? 'btn-ghost' : 'btn-primary'} btn-sm" type="button" data-home-project="${escapeHtml(p.id)}" data-home-section="${p.etat ? '' : 'etat'}">${p.etat ? 'Fiche projet' : 'Écrire l’état'}</button>
+        ${!atelier && !reprise && p.etat ? `<button class="btn btn-ghost btn-sm" type="button" data-home-ask="${escapeHtml(p.id)}">Nouvelle demande</button>` : ''}
       </div>
     </article>`;
 }
@@ -204,7 +208,24 @@ async function load(container, ctx) {
   timer = setTimeout(() => load(container, ctx), home.enCours?.length || home.fonds?.length ? 8000 : 30000);
 }
 
-function t3RecentsHtml(t3, names) {
+export function t3RecentsHtml(t3, names) {
+  if (t3?.lectureSeule || t3?.perime) {
+    const anciens = (t3.anciens || []).slice(0, 4);
+    const titre = t3.lectureSeule ? 'Atelier T3 en lecture seule'
+      : t3.garde?.etat === 'demarrage' ? 'L’Atelier T3 démarre…' : 'Inventaire T3 incomplet';
+    const avertissement = t3.lectureSeule ? t3.diagnostic : t3.garde?.detail || t3.erreur;
+    return `
+      <section class="home-t3-strip" role="status">
+        <div>
+          <strong><span class="dot dot-warn"></span> ${titre}</strong>
+          <div class="muted">${escapeHtml(avertissement || 'Impossible de vérifier tous les fils pour le moment.')}</div>
+          ${anciens.length ? `<details><summary>Derniers fils connus · activité à confirmer</summary>
+            ${anciens.map((f) => `<div>${escapeHtml([names[f.projetId] || f.projetNom, f.titre, f.releveLe ? 'relevé ' + formatAgo(f.releveLe) : 'date inconnue'].filter(Boolean).join(' · '))}</div>`).join('')}
+          </details>` : ''}
+        </div>
+        ${t3.lectureSeule ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-home-act="t3_open">Ouvrir l’Atelier</button>'}
+      </section>`;
+  }
   if (!t3?.disponible) {
     const g = t3?.garde;
     if (!g?.actif) return '';
@@ -316,13 +337,13 @@ function draw(container, ctx, home) {
   const directAttend = (home.attend || []).filter((it) => !it.threadId || it.type === 'accord' || it.type === 'drive');
   const interIaAttend = (home.attend || []).filter((it) => it.threadId && it.type !== 'accord' && it.type !== 'drive');
   const hasLive = home.enCours.length > 0 || (home.fonds || []).length > 0;
-  const allQuiet = directAttend.length === 0 && !hasLive && !home.t3?.echecs;
+  const allQuiet = directAttend.length === 0 && !hasLive && !home.t3?.echecs && !home.t3?.perime && !home.t3?.lectureSeule;
 
   container.innerHTML = `
     <div id="home-page" class="home-page">
       <div class="home-head">
         <div><h2 class="home-hello">${greeting()}. Voici où tu en es.</h2><p class="muted">${escapeHtml(dateLine())}</p></div>
-        <button class="btn btn-ghost" type="button" id="home-new-t3"><span class="icon-slot" data-icon="plus"></span> Fil T3 avec contexte</button>
+        ${!home.t3?.configure ? '<div class="ux-atelier-absent"><span class="muted">Atelier T3 non configuré</span> <button class="btn btn-ghost btn-sm" type="button" data-home-act="t3_open">Configurer l’Atelier</button></div>' : home.t3.lectureSeule ? '' : '<button class="btn btn-ghost" type="button" id="home-new-t3"><span class="icon-slot" data-icon="plus"></span> Fil T3 avec contexte</button>'}
       </div>
 
       <div class="home-bento sans-quota"><div class="home-now">
@@ -352,7 +373,7 @@ function draw(container, ctx, home) {
       </div><div class="home-quotas" id="home-quota" hidden></div></div>
 
       <div class="card-header" style="margin:0.15rem 0 0"><h2 class="card-title">Tes projets</h2><button class="btn btn-ghost btn-sm" type="button" id="home-projects">Tous les projets</button></div>
-      <div class="grid-2" id="home-projets">${home.projets.map((p) => projectCardHtml(p, state)).join('')}</div>
+      <div class="grid-2" id="home-projets">${home.projets.map((p) => projectCardHtml(p, state, home.t3)).join('')}</div>
 
       ${interIaAttend.length ? `
         <details class="card home-interia" id="home-interia" ${interIaOpen ? 'open' : ''}>
@@ -381,7 +402,7 @@ function draw(container, ctx, home) {
   container.querySelector('#home-new-t3')?.addEventListener('click', () => ctx.openT3({ compose: true }));
   container.querySelector('#home-projects')?.addEventListener('click', () => ctx.navigate('projects'));
   container.querySelector('#home-queue')?.addEventListener('click', () => ctx.navigate('queue'));
-  container.querySelectorAll('.home-open').forEach((b) => b.addEventListener('click', () => open(
+  container.querySelectorAll('.home-open:not([data-home-project])').forEach((b) => b.addEventListener('click', () => open(
     b.getAttribute('data-home-thread'),
     b.getAttribute('data-home-run'),
     b.getAttribute('data-home-lot'),
@@ -445,10 +466,10 @@ function draw(container, ctx, home) {
   }));
   container.querySelectorAll('[data-home-t3-open]').forEach((b) => b.addEventListener('click', () => ctx.openT3({ projectId: b.getAttribute('data-home-t3-open') })));
   container.querySelectorAll('[data-home-t3-new]').forEach((b) => b.addEventListener('click', () => ctx.openT3({ projectId: b.getAttribute('data-home-t3-new'), compose: true })));
+  container.querySelectorAll('[data-home-resume]').forEach((b) => b.addEventListener('click', () => ctx.openThread(b.dataset.homeResume)));
   container.querySelectorAll('[data-home-ask]').forEach((b) => b.addEventListener('click', () => ctx.openDemande(b.getAttribute('data-home-ask'))));
   container.querySelectorAll('[data-home-project]').forEach((b) => b.addEventListener('click', () => {
-    ui.selectedProjectId = b.getAttribute('data-home-project');
-    ctx.navigate('projects');
+    ctx.openProject(b.dataset.homeProject, b.dataset.homeSection ?? 'actions');
   }));
   container.querySelector('#home-all-missions')?.addEventListener('click', () => ctx.navigate('missions'));
   container.querySelector('#home-add-idea')?.addEventListener('click', () => ctx.openNewIdeaModal());

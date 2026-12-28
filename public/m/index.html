@@ -2,170 +2,98 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-title" content="Dot">
-<meta name="theme-color" content="#f4f3f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#17151f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f3f3f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
 <title>Dot</title>
 <link rel="manifest" href="/m/manifest.json">
 <link rel="icon" href="/nexus-icon.png">
 <link rel="apple-touch-icon" href="/nexus-icon.png">
-<style>
-:root{color-scheme:light;--fond:#f4f3f8;--carte:#fff;--texte:#211d2e;--doux:#69637a;--trait:#e2dfeb;--iris:#5640ac;--sur:#fff;--alerte:#a8431d;--ok:#2b6e4f}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--fond:#17151f;--carte:#221f2d;--texte:#eeecf5;--doux:#a8a2ba;--trait:#363145;--iris:#a897f0;--sur:#17151f;--alerte:#f0a07e;--ok:#86cfae}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--fond);color:var(--texte);font:17px/1.45 -apple-system,system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 18px) max(18px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) max(18px,env(safe-area-inset-left))}
-main{max-width:560px;margin:auto}
-h1{font-size:30px;letter-spacing:-.02em;margin:0}
-h2{font-size:15px;font-weight:600;color:var(--doux);margin:26px 0 8px}
-p{margin:0 0 10px}small{color:var(--doux);font-size:14px}ul+p{margin-top:10px}
-.tete{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:16px}
-.lieux{display:grid;grid-template-columns:repeat(4,1fr);background:var(--trait);border-radius:13px;padding:3px}
-.lieux button{border:0;background:none;color:var(--texte);font:inherit;font-size:15px;min-height:44px;border-radius:10px;padding:0}
-.lieux button[aria-pressed=true]{background:var(--carte);font-weight:600;color:var(--iris)}
-ul{list-style:none;margin:0;padding:0;background:var(--carte);border-radius:14px}
-li{padding:12px 15px;border-top:1px solid var(--trait)}li:first-child{border:0}
-li b{display:block;font-weight:600;overflow-wrap:anywhere}li.urgent b{color:var(--alerte)}
-.carte{background:var(--carte);border-radius:14px;padding:15px}
-.ligne{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:44px}
-.ligne+.ligne{border-top:1px solid var(--trait);margin-top:10px;padding-top:10px}
-input[type=checkbox]{width:26px;height:26px;accent-color:var(--iris);flex:none}
-.bouton{font:inherit;font-weight:600;min-height:48px;width:100%;border:0;border-radius:12px;background:var(--iris);color:var(--sur);padding:0 16px}
-.ecrire{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:14px}.repondre{display:flex;align-items:center;min-height:44px;color:var(--iris);font-weight:600;text-decoration:none}.bloc{display:block}.suivi{display:flex;justify-content:space-between;align-items:center;gap:12px}.suivi b{font-weight:500}.suivi button{font:inherit;font-size:15px;color:var(--alerte);background:none;border:1px solid var(--trait);border-radius:10px;min-height:44px;padding:0 12px;flex:none}.bouton.leger{background:none;color:var(--iris);border:1px solid var(--trait);margin-top:10px}
-button:disabled{opacity:.5}button:focus-visible,input:focus-visible{outline:3px solid var(--iris);outline-offset:2px}
-#message{min-height:24px;margin-top:14px;color:var(--ok)}#message.erreur{color:var(--alerte)}
-ol{padding-left:22px;margin:0}ol li{border:0;padding:3px 0}
-</style>
+<link rel="stylesheet" href="/m/dot.css">
+<script type="module" src="/m/dot.mjs"></script>
 </head>
 <body>
-<main>
-  <div class="tete"><h1>Dot</h1><small id="heure"></small></div>
-  <div class="lieux" role="group" aria-label="Où es-tu ?">
-    <button data-lieu="maison" aria-pressed="false">Maison</button><button data-lieu="absent" aria-pressed="false">Absent</button><button data-lieu="jeu" aria-pressed="false">En jeu</button><button data-lieu="nuit" aria-pressed="false">Nuit</button>
+<svg hidden>
+  <symbol id="i-maison" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-absent" viewBox="0 0 24 24"><path d="M11 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M10 12h11m-4-4 4 4-4 4"/></symbol>
+  <symbol id="i-jeu" viewBox="0 0 24 24"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.6 2.6 0 0 1-4.6 2.1L15.5 15h-7l-1.7 2.300a2.6 2.6 0 0 1-4.6-2.100l.9-4.600A4.5 4.5 0 0 1 7.5 7zM8.5 9.500v3M7 11h3m5-.8h.01M17 12h.01"/></symbol>
+  <symbol id="i-nuit" viewBox="0 0 24 24"><path d="M20.5 14.200A8.5 8.5 0 1 1 9.8 3.500a7 7 0 0 0 10.7 10.700z"/></symbol>
+  <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol>
+  <symbol id="i-suite" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-retour" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-jour" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4m8-4v4"/></symbol>
+  <symbol id="i-neuf" viewBox="0 0 24 24"><path d="M12 3.500c.8 5 3 7.400 8.500 8.500-5.500 1.100-7.700 3.500-8.500 8.500-.8-5-3-7.400-8.500-8.500 5.500-1.100 7.700-3.500 8.500-8.500z"/></symbol>
+  <symbol id="i-depart" viewBox="0 0 24 24"><path d="M5 12h13m-5-6 6 6-6 6"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 7l8.5 6 8.5-6"/></symbol>
+  <symbol id="i-fini" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.700L16 9.5"/></symbol>
+  <symbol id="i-suivi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.3 2"/></symbol>
+  <symbol id="i-alerte" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.500h-17S6 15 6 9zm4 11a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 20h6m-3-4v4"/></symbol>
+  <symbol id="i-verifier" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.500v5.500m0 3.200h.01"/></symbol>
+  <symbol id="i-crayon" viewBox="0 0 24 24"><path d="m5 19 .9-3.900L16.3 4.700a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.300L8.9 18.100z"/></symbol>
+  <symbol id="i-envoi" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+  <symbol id="i-arret" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-fils" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+</svg>
+
+<main id="accueil">
+  <div class="barre">
+    <div class="lieux" role="group" aria-label="Où es-tu ?">
+      <button type="button" data-lieu="maison" aria-pressed="false"><svg><use href="#i-maison"/></svg><span>Maison</span></button>
+      <button type="button" data-lieu="absent" aria-pressed="false"><svg><use href="#i-absent"/></svg><span>Absent</span></button>
+      <button type="button" data-lieu="jeu" aria-pressed="false"><svg><use href="#i-jeu"/></svg><span>En jeu</span></button>
+      <button type="button" data-lieu="nuit" aria-pressed="false"><svg><use href="#i-nuit"/></svg><span>Nuit</span></button>
+    </div>
+    <button type="button" class="rond" id="reglages" aria-label="Réglages"><svg><use href="#i-reglages"/></svg></button>
   </div>
-  <a class="bouton ecrire" href="/m/fil.html">Écrire à Dot</a>
-  <p id="message" role="status">Lecture…</p>
-  <div id="bilan"></div>
-  <h2>Suivis et rappels</h2>
-  <ul id="suivis"></ul>
-  <div id="zone-alertes"><h2>Alertes sur ce téléphone</h2>
-  <section class="carte" id="alertes"></section></div>
+  <header class="etat">
+    <i class="orbe pense" id="orbe" aria-hidden="true"></i>
+    <div>
+      <h1 id="phrase">Un instant…</h1>
+      <p id="detail"></p>
+      <button type="button" class="bouton" id="ressayer" hidden>Réessayer</button>
+    </div>
+  </header>
+  <div id="urgent"></div>
+  <div id="reste"></div>
+  <p id="periode"></p>
 </main>
-<script type="module">
-const $ = (s) => document.querySelector(s);
-const el = (nom, texte, classe) => { const e = document.createElement(nom); if (texte) e.textContent = texte; if (classe) e.className = classe; return e; };
-const etats = { question: 'pose une question', accord: 'attend ton accord', attente: 'attend ton intervention' };
-let vue, abonnement = null, occupe = false, sur = '';
-// Même page dans NEXUS sur le PC : le bilan et les suivis, sans la partie propre au téléphone.
-const surPc = new URLSearchParams(location.search).has('pc');
-if (surPc) { $('.ecrire').remove(); $('#zone-alertes').remove(); }
-function dire(texte = '', erreur = false) { $('#message').textContent = texte; $('#message').classList.toggle('erreur', erreur); }
-async function appel(nom, corps) {
-  const r = await fetch('/api/veilleur/mobile/' + nom, { cache: 'no-store', signal: AbortSignal.timeout(20000), ...(corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {}) }).catch(() => null);
-  if (!r) throw Error('Ton PC ne répond pas. Vérifie Tailscale et que le PC est allumé.');
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(d.error || 'NEXUS a refusé la demande.');
-  return d;
-}
-const octets = (x) => Uint8Array.from(atob(x.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(x.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
-const possible = () => isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const installee = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const relie = () => !!(abonnement && vue?.alertes.appareils.includes(abonnement.id));
-async function identifiant(s) {
-  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.endpoint));
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
-}
-function liste(titre, rangs, phrase, urgent) {
-  if (!rangs.length) return;
-  const ul = el('ul');
-  for (const x of rangs) { const li = el('li', '', urgent ? 'urgent' : ''); li.append(el('b', x.agent + ' ' + phrase(x)), el('small', [x.projet, x.titre].filter(Boolean).join(' · '), 'bloc'), el('small', x.quand));
-    if (x.repondre && !surPc) { const l = el('a', x.etat === 'question' ? 'Voir et répondre' : 'Lire et répondre', 'repondre'); l.href = '/m/fil.html?texte=' + encodeURIComponent(x.etat === 'question' ? `Lis-moi la question du fil « ${x.titre} » (${x.projet}).` : `Que dit la dernière réponse du fil « ${x.titre} » (${x.projet}), et qu’attend-elle de moi ?`); li.append(l); }
-    if (x.etat === 'accord' && !surPc) li.append(el('small', 'Cet accord se donne sur le PC, dans T3.', 'bloc'));
-    ul.append(li); }
-  $('#bilan').append(el('h2', titre), ul);
-}
-function interrupteur(texte, coche, action) {
-  const l = el('label', '', 'ligne'), c = el('input'); c.type = 'checkbox'; c.checked = coche; c.onchange = () => action(c.checked);
-  l.append(el('span', texte), c); return l;
-}
-function bouton(texte, action, leger) { const b = el('button', texte, 'bouton' + (leger ? ' leger' : '')); b.onclick = action; b.disabled = occupe; return b; }
-function dessiner() {
-  for (const b of document.querySelectorAll('[data-lieu]')) b.setAttribute('aria-pressed', String(b.dataset.lieu === vue.presence));
-  $('#heure').textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  $('#bilan').replaceChildren();
-  if (vue.journee && (vue.journee.aujourdhui || vue.journee.demain)) {
-    const ul = el('ul');
-    for (const [quand, quoi] of [['Aujourd’hui', vue.journee.aujourdhui], ['Demain', vue.journee.demain]]) if (quoi) { const li = el('li'); li.append(el('b', quand), el('small', quoi[0].toUpperCase() + quoi.slice(1), 'bloc')); ul.append(li); }
-    $('#bilan').append(el('h2', 'Ta journée'), ul);
-  }
-  if (vue.courrier && vue.courrier.nonLus) {
-    const ul = el('ul'), n = vue.courrier.nonLus;
-    for (const m of vue.courrier.liste) { const li = el('li'); li.append(el('b', m.de), el('small', m.objet || 'Sans objet', 'bloc'), el('small', m.quand)); ul.append(li); }
-    $('#bilan').append(el('h2', n >= 10 ? 'Mails non lus : 10 ou plus' : n > 1 ? n + ' mails non lus' : '1 mail non lu'), ul);
-  }
-  liste('Ils ont besoin de toi', vue.attendent, (x) => etats[x.etat] || 'attend', true);
-  liste('À vérifier', vue.problemes, (x) => (x.etat ? 'ne donne plus signe d’activité' : 'a signalé un problème'), true);
-  liste('Terminés', vue.termines, () => 'a fini');
-  if (!vue.attendent.length && !vue.problemes.length) $('#bilan').append(el('p', vue.enCours ? `Personne n’a besoin de toi. ${vue.enCours} ${vue.enCours > 1 ? 'travaux' : 'travail'} en cours.` : 'Personne n’a besoin de toi.'));
-  const bas = [vue.periode.depuisLeDepart ? 'Depuis ton départ, ' + vue.periode.de : 'Depuis ' + vue.periode.de, ...vue.limites].join('. ');
-  $('#bilan').append(el('p')); $('#bilan').lastChild.append(el('small', bas));
-  $('#suivis').replaceChildren(...(vue.suivis.length ? vue.suivis.map((x) => {
-    const li = el('li', '', 'suivi'), t = el('span'), b = el('button', sur === x.id ? 'Confirmer' : 'Annuler');
-    t.append(el('b', x.texte), el('small', x.quand)); b.disabled = occupe;
-    b.setAttribute('aria-label', (sur === x.id ? 'Confirmer l’annulation : ' : 'Annuler : ') + x.texte);
-    b.onclick = () => { if (sur !== x.id) { sur = x.id; return dessiner(); } sur = ''; void agir(() => appel('annuler', { id: x.id }), 'Annulé.'); };
-    li.append(t, b); return li;
-  }) : [el('li', 'Aucun. Demande à Dot : « Préviens-moi si… », « Rappelle-moi… » ou « Tous les soirs à 19 h, fais-moi le bilan ».')]));
-  if (surPc) return;
-  const a = $('#alertes'); a.replaceChildren();
-  if (!vue.alertes.cle) a.append(el('p', 'Alertes indisponibles : l’extension d’envoi manque sur le PC.'));
-  else if (!possible()) {
-    a.append(el('p', 'Pour recevoir des alertes sur iPhone, pose Dot sur l’écran d’accueil :'));
-    const ol = el('ol'); for (const t of ['Touche Partager dans Safari.', 'Choisis « Sur l’écran d’accueil », puis Ajouter.', 'Ouvre Dot avec sa nouvelle icône.']) ol.append(el('li', t)); a.append(ol);
-  } else if (!relie()) {
-    a.append(el('p', 'Quand tu es noté Absent, tu seras prévenu si un agent est bloqué ou t’attend. L’alerte ne dit ni le projet ni l’agent.'), bouton('Activer les alertes', activer));
-    if (!installee()) a.append(el('p')), a.lastChild.append(el('small', 'Sur iPhone, ouvre d’abord Dot depuis l’écran d’accueil.'));
-  } else {
-    a.append(interrupteur('Si un agent est bloqué ou m’attend, pendant mes absences', vue.absence, (active) => agir(() => appel('absence', { active }), active ? 'Surveillance des absences activée.' : 'Surveillance des absences coupée.')),
-      bouton('Envoyer un essai', () => agir(async () => { const { joints } = await appel('essai', { id: abonnement.id }); if (!joints) throw Error('L’essai n’est pas parti. Réactive les alertes.'); }, 'Essai envoyé, il arrive dans quelques secondes.'), true),
-      bouton('Couper sur ce téléphone', couper, true));
-  }
-}
-async function actualiser() { vue = await appel('etat'); dessiner(); }
-async function agir(fn, succes) {
-  if (occupe) return; occupe = true; dessiner(); dire('…');
-  let texte = succes, rate = false;
-  try { await fn(); } catch (e) { texte = e.message; rate = true; }
-  occupe = false;
-  await actualiser().catch((e) => { texte = e.message; rate = true; });
-  dire(texte, rate);
-}
-const activer = () => agir(async () => {
-  // La demande doit suivre directement le toucher, sinon iOS la refuse.
-  const accord = await Notification.requestPermission();
-  if (accord !== 'granted') throw Error('Notifications refusées. Autorise-les dans Réglages → Notifications → Dot.');
-  await navigator.serviceWorker.register('/m/sw.js', { scope: '/m/', updateViaCache: 'none' });
-  const reg = await navigator.serviceWorker.ready;
-  const cle = octets(vue.alertes.cle);
-  let s = await reg.pushManager.getSubscription();
-  if (s && String(new Uint8Array(s.options.applicationServerKey)) !== String(cle)) { await s.unsubscribe(); s = null; }
-  s ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle });
-  const { endpoint, keys } = s.toJSON();
-  const { id } = await appel('abonner', { appareil: { endpoint, keys } });
-  abonnement = { id };
-  await appel('absence', { active: true });
-}, 'Alertes activées. Passe en Absent quand tu pars.');
-const couper = () => agir(async () => {
-  const s = await (await navigator.serviceWorker.getRegistration('/m/'))?.pushManager.getSubscription();
-  await appel('retirer', { id: abonnement.id }); await s?.unsubscribe(); abonnement = null;
-}, 'Alertes coupées sur ce téléphone.');
-for (const b of document.querySelectorAll('[data-lieu]')) b.onclick = () => agir(() => appel('presence', { mode: b.dataset.lieu }), { maison: 'Bon retour. Voici ce qui s’est passé.', absent: 'Noté, bonne route.', jeu: 'Noté, bon jeu. Rien ne s’affichera.', nuit: 'Bonne nuit. Les alertes attendent demain.' }[b.dataset.lieu]);
-setInterval(() => { if (!document.hidden && !occupe && !sur) actualiser().catch(() => {}); }, 30000);
-addEventListener('visibilitychange', () => { if (!document.hidden && !occupe) actualiser().then(() => dire()).catch((e) => dire(e.message, true)); });
-try {
-  if (!surPc && possible()) { const s = await (await navigator.serviceWorker.getRegistration('/m/'))?.pushManager.getSubscription(); if (s) abonnement = { id: await identifiant(s) }; }
-  await actualiser(); dire();
-} catch (e) { dire(e.message, true); }
-</script>
+
+<div id="appel-dot"><button type="button" id="ecrire"><i class="orbe" aria-hidden="true"></i><span>Écris à Dot</span><svg><use href="#i-crayon"/></svg></button></div>
+
+<section class="vue" id="discussion" aria-label="Discussion avec Dot" hidden>
+  <header>
+    <button type="button" class="rond" id="retour" aria-label="Retour au bilan"><svg><use href="#i-retour"/></svg></button>
+    <h2 id="titre">Dot</h2>
+    <button type="button" class="rond" id="fils" aria-label="Fils"><svg><use href="#i-fils"/></svg></button>
+  </header>
+  <div class="fil" id="fil" aria-live="polite"></div>
+  <form>
+    <textarea rows="1" maxlength="4000" placeholder="Écris à Dot" aria-label="Message pour Dot" enterkeyhint="enter"></textarea>
+    <button class="envoi" id="envoyer" aria-label="Envoyer"><svg><use href="#i-envoi"/></svg></button>
+  </form>
+</section>
+
+<section class="vue" id="agent" aria-label="Répondre à un agent" hidden>
+  <header>
+    <button type="button" class="rond" id="agent-retour" aria-label="Retour au bilan"><svg><use href="#i-retour"/></svg></button>
+    <h2 id="agent-titre">Agent</h2>
+    <span class="rond"></span>
+  </header>
+  <div class="fil" id="agent-fil" aria-live="polite"></div>
+  <form hidden>
+    <textarea rows="1" maxlength="4000" aria-label="Ta réponse"></textarea>
+    <button class="envoi" aria-label="Relire avant d’envoyer"><svg><use href="#i-envoi"/></svg></button>
+  </form>
+</section>
+
+<p id="message" role="status"></p>
+<dialog id="feuille" aria-labelledby="feuille-titre">
+  <div class="tete"><h2 id="feuille-titre"></h2><button type="button" id="fermer">Fermer</button></div>
+  <div id="feuille-corps"></div>
+</dialog>
 </body>
 </html>

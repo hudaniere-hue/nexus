@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { isForbiddenContextPath } from './project-context.mjs';
 
 /**
  * Récupération des fichiers créés par Gemini (agy) : plans, artefacts, notes…
@@ -39,24 +40,31 @@ function brainDir() {
   return path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
 }
 
-async function listFiles(dir, rel = '') {
-  const out = [];
+// N'accepter que les noms relatifs produits par la collecte. Un nom reçu par SSH ne sert jamais de chemin local.
+function artifactName(raw) {
+  if (typeof raw !== 'string' || raw.length > 1024 || /[:\x00-\x1f\x7f]/.test(raw)) return '';
+  const name = raw.replaceAll('\\', '/');
+  if (/(^|\/)(data\/images|t3\/home)(\/|$)/i.test(name)) return '';
+  if (name.split('/').some((s) => !s || s === '.' || s === '..' || s.toLowerCase() === '.system_generated' || isForbiddenContextPath(s.toLowerCase()))) return '';
+  return name;
+}
+
+async function* listFiles(dir, rel = '') {
   let entries;
   try {
     entries = await fs.readdir(path.join(dir, rel), { withFileTypes: true });
   } catch {
-    return out;
+    return;
   }
   for (const e of entries) {
     const r = rel ? path.join(rel, e.name) : e.name;
+    if (!artifactName(r)) continue;
     if (e.isDirectory()) {
-      if (e.name === '.system_generated') continue;
-      out.push(...await listFiles(dir, r));
+      yield* listFiles(dir, r);
     } else if (e.isFile()) {
-      out.push(r);
+      yield r;
     }
   }
-  return out;
 }
 
 /**
@@ -87,11 +95,10 @@ export async function collectLocalArtifacts(ref, sinceMs, conversationId = '') {
 
     const files = [];
     let total = 0;
-    for (const rel of await listFiles(full)) {
-      if (files.length >= ARTIFACT_MAX_FILES) break;
-      const fst = await fs.stat(path.join(full, rel)).catch(() => null);
+    for await (const rel of listFiles(full)) {
+      const fst = await fs.lstat(path.join(full, rel)).catch(() => null);
       // Seulement les fichiers écrits pendant CET appel (une conversation reprise garde les anciens).
-      if (!fst || fst.mtimeMs < sinceMs - 5000) continue;
+      if (!fst?.isFile() || fst.mtimeMs < sinceMs - 5000) continue;
       const isText = ARTIFACT_TEXT_EXTS.includes(path.extname(rel).toLowerCase());
       const fits = fst.size <= ARTIFACT_MAX_FILE_BYTES && total + fst.size <= ARTIFACT_MAX_TOTAL_BYTES;
       let text = null;
@@ -100,6 +107,7 @@ export async function collectLocalArtifacts(ref, sinceMs, conversationId = '') {
         if (text !== null) total += fst.size;
       }
       files.push({ name: rel.split(path.sep).join('/'), size: fst.size, text });
+      if (files.length >= ARTIFACT_MAX_FILES) break;
     }
     return { dir: full, conversationId: d.name, files };
   }
@@ -112,13 +120,45 @@ function formatSize(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 }
 
-/** Texte ajouté à la réponse affichée. */
-export function formatArtifacts(result) {
-  if (!result || !result.files?.length) return '';
-  const parts = ['', '', '=== FICHIERS CRÉÉS PAR GEMINI ===', `(sur le PC où il a tourné : ${result.dir})`];
-  for (const f of result.files) {
-    parts.push('', `--- ${f.name} (${formatSize(f.size)}) ---`);
-    parts.push(f.text !== null && f.text !== undefined ? f.text.trimEnd() : '(fichier non affiché : pas du texte, ou trop gros)');
+/**
+ * Même sortie lisible pour la console, les outils et les archives. Les bornes sont en unités JS
+ * (stdout.slice(start, end)) : le fichier, retours à la ligne compris, n'est stocké qu'une fois.
+ * Les deux transports passent ici avant tout affichage, y compris si un PC distant annonce une taille erronée.
+ */
+export function artifactOutput(answer, result, runId, slot) {
+  const artifacts = [];
+  const names = new Set();
+  let total = 0;
+  let stdout = answer;
+  for (const f of result?.files || []) {
+    if (names.size >= ARTIFACT_MAX_FILES) break;
+    const name = artifactName(f?.name);
+    if (!name || names.has(name) || !Number.isSafeInteger(f.size) || f.size < 0) continue;
+    if (!names.size) {
+      const dir = typeof result.dir === 'string' && !/[\r\n]/.test(result.dir) ? result.dir.slice(0, 1024) : '';
+      stdout += `${answer ? '\n\n' : ''}=== FICHIERS CRÉÉS PAR GEMINI ===\n(sur le PC où il a tourné : ${dir})`;
+    }
+    names.add(name);
+    stdout += `\n\n--- ${name} (${formatSize(f.size)}) ---\n`;
+    const text = f.text;
+    const size = typeof text === 'string' ? Math.max(f.size, Buffer.byteLength(text)) : Infinity;
+    if (typeof text !== 'string' || !ARTIFACT_TEXT_EXTS.includes(path.posix.extname(name).toLowerCase()) ||
+        size > ARTIFACT_MAX_FILE_BYTES || total + size > ARTIFACT_MAX_TOTAL_BYTES || text.includes('\0')) {
+      stdout += '(fichier non affiché : pas du texte, ou trop gros)';
+      continue;
+    }
+    total += size;
+    const start = stdout.length;
+    stdout += text;
+    if (!text.trim()) continue;
+    const id = 'gemini-' + crypto.createHash('sha256').update(JSON.stringify([runId, slot, name])).digest('hex').slice(0, 24);
+    artifacts.push({ id, name, size: f.size, start, end: stdout.length });
   }
-  return `${parts.join('\n')}\n`;
+  return names.size ? { stdout, answerEnd: answer.length, artifacts } : { stdout };
+}
+
+/** Interface historique : le texte à ajouter à la réponse affichée. */
+export function formatArtifacts(result) {
+  const { stdout } = artifactOutput('', result, '', '');
+  return stdout ? `\n\n${stdout}\n` : '';
 }

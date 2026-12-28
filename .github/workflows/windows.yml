@@ -1,0 +1,46 @@
+name: NEXUS sur Windows
+on:
+  push:
+    branches: [main, "validation/windows-*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.16.0', '24.x', '26.x']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Préparer un espace local sans compte
+        shell: pwsh
+        run: |
+          $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          if (-not (Test-Path -LiteralPath $chrome)) { throw "Chrome est requis pour les essais de rendu." }
+          "NEXUS_TEST_CHROMIUM=$chrome" >> $env:GITHUB_ENV
+          # Le dossier temporaire du serveur a un nom abrégé (RUNNER~1), que NEXUS refuse pour un coffre : prendre un chemin réel.
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "NEXUS_DATA_DIR=$env:RUNNER_TEMP\nexus-fixture" >> $env:GITHUB_ENV
+          "T3CODE_HOME=$env:RUNNER_TEMP\atelier-fictif" >> $env:GITHUB_ENV
+      - name: Tester le serveur, la page et les parcours Chromium
+        shell: pwsh
+        env:
+          NEXUS_PORT: '56237'
+          NEXUS_NO_QUOTA: '1'
+          NEXUS_NO_DRIVE_WATCH: '1'
+          NEXUS_NO_MAJ_CHECK: '1'
+        run: npm.cmd test

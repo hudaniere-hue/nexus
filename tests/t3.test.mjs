@@ -1,3 +1,4 @@
+import { simulationAtelier } from './aide-atelier.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -42,6 +43,7 @@ before(async () => {
   await fs.mkdir(path.join(t3HomeDir, 'userdata'), { recursive: true });
   await fs.writeFile(path.join(t3HomeDir, 'userdata', 'environment-id'), 'env-test-123\n', 'utf8');
   await fs.writeFile(path.join(t3HomeDir, 'userdata', 'settings.json'), JSON.stringify({
+    defaultRuntimeMode: 'approval-required',
     providerInstances: { antigravity: { driver: 'antigravity', enabled: true } },
   }), 'utf8');
 
@@ -72,10 +74,16 @@ before(async () => {
   ]), 'utf8');
 
   t3Mod = await import('../server/t3.mjs');
+  const simulation = simulationAtelier(data => {
+    calls.push({ lancement:data });
+    return {threadId:'thr-new-99'};
+  });
   t3Mod.setT3TestHooks({
+    projets:[{id:'p-local',dossier:projDir}], transport:simulation.transport,
     ping: async () => true,
     runner: async (args, input) => {
       calls.push({ args, input });
+      if (args[0] === 'auth' && args[1] === 'session') return simulation.runner(args);
       if (args[0] === 'auth' && args[1] === 'pairing') {
         return JSON.stringify({ credential: 'TOK-1234' });
       }
@@ -90,9 +98,6 @@ before(async () => {
       }
       if (args[0] === 'thread' && args[1] === 'show') {
         return JSON.stringify({ thread: { status: 'idle' }, messages: [{ role: 'assistant', text: 'OK' }] });
-      }
-      if (args[0] === 'thread' && args[1] === 'start') {
-        return JSON.stringify({ threadId: 'thr-new-99' });
       }
       throw new Error(`Commande inattendue : ${args.join(' ')}`);
     },
@@ -169,12 +174,14 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
     assert.equal(r1.status, 200);
     assert.equal(r1.body.id, 'thr-new-99');
     assert.equal(r1.body.page, 'http://127.0.0.1:4771/env-test-123/thr-new-99');
-    const start1 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
-    assert.ok(start1);
-    assert.ok(start1.args.includes('--option'));
-    assert.ok(start1.args.includes('effort=high'));
-    assert.match(start1.input, /Toujours répondre en français/);
-    assert.match(start1.input, /projet consigner proj-local-t3/);
+    const start1 = calls.find(c => c.lancement)?.lancement;
+    assert.equal(start1.runtimeMode,'approval-required');
+    assert.equal(start1.projectId,'p-local');
+    assert.deepEqual(start1.modelSelection,{instanceId:'claudeAgent',model:'claude-sonnet-5-5',options:[{id:'effort',value:'high'}]});
+    assert.match(start1.message, /Toujours répondre en français/);
+    assert.match(start1.message, /projet consigner proj-local-t3/);
+    assert.ok(calls.every(c => !c.args?.includes('Corrige le bouton')));
+    assert.equal(calls.filter(c => c.lancement).length,1);
 
     calls = [];
     const r2 = await apiJson('/api/t3/discuter', {
@@ -182,11 +189,9 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
       body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Analyse le module', provider: 'antigravity', modele: 'gemini-4-neon', effort: 'high', avecContexte: false }),
     });
     assert.equal(r2.status, 200);
-    const start2 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
-    assert.ok(start2.args.includes('antigravity'));
-    // T3 veut le modèle seul et l'effort en option (le nom « gemini-4-neon-high » est refusé par T3).
-    assert.deepEqual(start2.args.slice(start2.args.indexOf('--model'), start2.args.indexOf('--model') + 4), ['--model', 'gemini-4-neon', '--option', 'thought_level=high']);
-    assert.equal(start2.input, 'Analyse le module');
+    const start2 = calls.find(c => c.lancement)?.lancement;
+    assert.deepEqual(start2.modelSelection,{instanceId:'antigravity',model:'gemini-4-neon',options:[{id:'thought_level',value:'high'}]});
+    assert.equal(start2.message,'Analyse le module');
 
     calls = [];
     const r3 = await apiJson('/api/t3/discuter', {
@@ -194,9 +199,8 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
       body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Planifie', provider: 'antigravity', modele: 'gemini-pro-orchestrator-neon', effort: 'medium', avecContexte: false }),
     });
     assert.equal(r3.status, 200);
-    const start3 = calls.find((c) => c.args[0] === 'thread' && c.args[1] === 'start');
-    assert.ok(start3.args.includes('gemini-pro-orchestrator-neon'));
-    assert.ok(!start3.args.includes('--option'), 'Orchestrator : pas de réglage d’effort dans T3');
+    const start3 = calls.find(c => c.lancement)?.lancement;
+    assert.deepEqual(start3.modelSelection,{instanceId:'antigravity',model:'gemini-pro-orchestrator-neon'});
 
     calls = [];
     const legacy = await apiJson('/api/t3/discuter', {
@@ -204,9 +208,8 @@ describe('Intégration Atelier T3 : routes et Accueil', () => {
       body: JSON.stringify({ projet: PROJ_LOCAL, texte: 'Reprise', provider: 'antigravity', modele: 'gemini-4-hydrogen', effort: 'xhigh', avecContexte: false }),
     });
     assert.equal(legacy.body.modele, 'gemini-helium');
-    const start = calls.find(c => c.args[0] === 'thread' && c.args[1] === 'start');
-    const i = start.args.indexOf('--model');
-    assert.deepEqual(start.args.slice(i, i + 4), ['--model', 'gemini-helium', '--option', 'thought_level=xhigh']);
+    const start = calls.find(c => c.lancement)?.lancement;
+    assert.deepEqual(start.modelSelection,{instanceId:'antigravity',model:'gemini-helium',options:[{id:'thought_level',value:'xhigh'}]});
   });
 
   it('GET /api/home remonte les fils T3 en attente, en cours et les compteurs projet', async () => {

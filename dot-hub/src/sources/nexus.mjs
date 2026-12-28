@@ -2,13 +2,18 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { basename, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, clean, fail, getJSON, hash, iso, norm, timeOf, trim, words } from '../core.mjs';
 import { cleanEnv } from '../providers/cli.mjs';
 
-export const nexusHome = process.env.DOT_NEXUS_ROOT || fileURLToPath(new URL('../../../', import.meta.url));
+// Dossier voisin sur le poste de développement, dossier parent quand Dot est livré dans NEXUS.
+const beside = fileURLToPath(new URL('../../../nexus-ia/', import.meta.url));
+export const nexusHome =
+  process.env.DOT_NEXUS_ROOT ||
+  (existsSync(beside) ? beside : fileURLToPath(new URL('../../../', import.meta.url)));
 export const base = 'http://127.0.0.1:4242';
 const idOK = (id) => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/.test(id);
 const call = (route, signal) =>

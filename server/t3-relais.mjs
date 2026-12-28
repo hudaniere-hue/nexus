@@ -17,9 +17,17 @@ function ajouterAuBrouillon(d,channel,projetDuBrouillon) {
   if(!channel)return;
   const reply=(ok,code)=>{channel.postMessage({ok,code});channel.close();};
   try{
-    if(!/^\/draft\/[^/]+$/.test(location.pathname)||d.chemin!==location.pathname)return reply(false,'onglet');
-    const current=projetDuBrouillon(decodeURIComponent(location.pathname.slice(7)));
+    if(document.visibilityState==='hidden'||!/^\/draft\/[^/]+$/.test(location.pathname)||d.chemin!==location.pathname)return reply(false,'onglet');
+    const id=decodeURIComponent(location.pathname.slice(7));
+    const current=projetDuBrouillon(id);
     if(!current||current.projectId!==d.projetT3||!d.projetT3||current.promotedTo)return reply(false,'projet');
+    // L'ancien tiroir de passage ne donne que le projet et la route. Le pont v1 exige aussi le fil et son environnement.
+    if(d.version!==undefined&&(d.version!==1||current.threadId!==d.threadId||current.environmentId!==d.environmentId))return reply(false,'onglet');
+    if(Object.keys(d).some(k=>!['type','version','texte','chemin','projetT3','threadId','environmentId'].includes(k)))return reply(false,'onglet');
+    const memeCible=()=>{
+      const b=projetDuBrouillon(id);
+      return location.pathname===d.chemin&&b&&b.projectId===current.projectId&&b.threadId===current.threadId&&b.environmentId===current.environmentId;
+    };
     if(typeof d.texte!=='string'||!d.texte.trim()||d.texte.length>48000||d.texte.includes('\0'))return reply(false,'taille');
     const editors=[...document.querySelectorAll('[data-testid="composer-editor"][contenteditable="true"][role="textbox"]')]
       .filter(el=>el.getClientRects().length&&el.getAttribute('aria-disabled')!=='true');
@@ -42,10 +50,11 @@ function ajouterAuBrouillon(d,channel,projetDuBrouillon) {
     range.selectNodeContents(field.lastElementChild||field);range.collapse(false);
     const selection=window.getSelection();
     selection.removeAllRanges();selection.addRange(range);
+    if(!memeCible()||!field.isConnected||field.textContent!==before)return reply(false,'champ');
     // L'événement passe par le traitement de collage de l'éditeur de T3. Il ne touche pas au presse-papiers Windows.
     field.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clip}));
     setTimeout(()=>{
-      if(location.pathname!==d.chemin||!field.isConnected)return reply(false,'incertain');
+      if(!memeCible()||!field.isConnected)return reply(false,'incertain');
       const now=normalize(field.textContent);
       const ok=now===normalize(before+value);
       reply(ok,ok?'ajoute':field.textContent===before?'champ':'incertain');
@@ -56,23 +65,19 @@ function ajouterAuBrouillon(d,channel,projetDuBrouillon) {
 /** Script ajouté à la page de T3. Il ne parle qu'aux adresses de NEXUS données ici, et ne lit aucun texte de conversation. */
 export function pontScript(origins) {
   return `(() => {
-  if (window.parent === window) return;
+  if (window.parent === window || (window.top && window.parent !== window.top)) return;
   const permis = ${JSON.stringify(origins)};
   let origine = '';
   try { origine = (location.ancestorOrigins && location.ancestorOrigins[0]) || new URL(document.referrer).origin; } catch {}
   if (!permis.includes(origine)) return;
   const lire = (cle) => { try { return JSON.parse(localStorage.getItem(cle) || 'null'); } catch { return null; } };
-  // Brouillon (fil pas encore envoyé) : T3 note son projet dans le navigateur.
+  // T3 0.1.16 et 0.1.18 (format 9). Seules les métadonnées de cette entrée nous intéressent, jamais le texte de draftsByThreadKey.
   const projetDuBrouillon = (id) => {
-    const vu = new Set();
-    const chercher = (o, n) => {
-      if (!o || typeof o !== 'object' || n > 6 || vu.has(o)) return null;
-      vu.add(o);
-      if (o[id] && typeof o[id] === 'object' && o[id].projectId) return o[id];
-      for (const v of Object.values(o)) { const r = chercher(v, n + 1); if (r) return r; }
-      return null;
-    };
-    return chercher(lire('t3code:composer-drafts:v1'), 0);
+    const lu = lire('t3code:composer-drafts:v1');
+    const fils = lu?.version === 9 && lu.state?.draftThreadsByThreadKey;
+    const f = fils && Object.hasOwn(fils, id) && fils[id];
+    if (!f || f.promotedTo || ![f.projectId, f.threadId, f.environmentId].every(v => typeof v === 'string' && /^[a-z0-9][\\w.:-]{0,119}$/i.test(v))) return null;
+    return { projectId: f.projectId, threadId: f.threadId, environmentId: f.environmentId };
   };
   // Clair ou sombre comme NEXUS, seulement si T3 utilise le thème « NEXUS Studio » (un autre choix fait dans T3 est respecté).
   const suivreTheme = (mode) => {
@@ -86,23 +91,36 @@ export function pontScript(origins) {
       window.dispatchEvent(new StorageEvent('storage', { key: CLE, oldValue: avant, newValue: mode, storageArea: localStorage }));
     } catch {}
   };
-  let dernier = '';
+  let dernier = '', signaleA = 0;
   let appelDot = false;
   const dire = () => {
-    const m = location.pathname.match(/^\\/draft\\/([^/]+)/);
-    const b = m ? projetDuBrouillon(decodeURIComponent(m[1])) : null;
-    const msg = { type: 'nexus-t3', chemin: location.pathname, projetT3: (b && b.projectId) || '' };
+    const m = location.pathname.match(/^\\/draft\\/([^/]+)$/);
+    let b;
+    try { if (m) b = projetDuBrouillon(decodeURIComponent(m[1])); } catch {}
+    const msg = { type: 'nexus-t3', version: 1, chemin: location.pathname, projetT3: b?.projectId || '',
+      threadId: b?.threadId || '', environmentId: b?.environmentId || '' };
     const cle = JSON.stringify(msg);
-    if (cle === dernier) return;
+    // Le signal de vie n'annonce jamais de capacité native. Le parent périme une cible silencieuse.
+    if (cle === dernier) {
+      if (Date.now() - signaleA < 2000 || !/^\\/[^/]+\\/[^/]+$/.test(location.pathname)) return;
+      msg.veille = true;
+    }
     dernier = cle;
+    signaleA = Date.now();
     window.parent.postMessage(msg, origine);
   };
   setInterval(dire, 500);
+  window.addEventListener('popstate', dire);
+  window.addEventListener('pagehide', () => {
+    dernier = '';
+    window.parent.postMessage({ type: 'nexus-t3-quitte', version: 1 }, origine);
+  });
+  window.addEventListener('pageshow', dire);
   dire();
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== origine || !e.data) return;
     const d = e.data;
-    if(d.type==='nexus-notes-brouillon')return (${ajouterAuBrouillon.toString()})(d,e.ports[0],projetDuBrouillon);
+    if(d.type==='nexus-notes-brouillon' && e.ports?.length===1)return (${ajouterAuBrouillon.toString()})(d,e.ports[0],projetDuBrouillon);
     if (d.type === 'nexus-recharger') location.reload();
     if (d.type === 'nexus-dot-appel') appelDot = d.actif === true;
     if (d.type === 'nexus-theme' && (d.mode === 'light' || d.mode === 'dark')) suivreTheme(d.mode);
@@ -136,7 +154,7 @@ export function nouveauFilPath({ projetT3, environnement, dossier, mode }) {
 }
 
 /**
- * Nouveau fil dans un projet précis. T3 0.1.16 n'a pas d'adresse pour cela : il garde ses brouillons dans le navigateur.
+ * Nouveau fil dans un projet précis. T3 (0.1.16 et 0.1.18) n'a pas d'adresse pour cela : il garde ses brouillons dans le navigateur.
  * Cette page, ouverte à la place de T3, ajoute un brouillon vide (ou reprend celui du projet), puis ouvre T3 dessus.
  * Aucun autre brouillon n'est touché. Si T3 change ce format, la page va simplement à l'accueil de T3.
  */
@@ -152,18 +170,26 @@ const PAGE_NOUVEAU = `<!doctype html><html lang="fr"><head><meta charset="utf-8"
     if (lu.version !== 9 || !lu.state || typeof lu.state !== 'object') throw 0;
     const fils = lu.state.draftThreadsByThreadKey ||= {};
     const parProjet = lu.state.logicalProjectDraftThreadKeyByLogicalProjectKey ||= {};
-    lu.state.draftsByThreadKey ||= {};
+    const drafts = lu.state.draftsByThreadKey ||= {};
+    if ([fils, parProjet, drafts].some(v => !v || typeof v !== 'object' || Array.isArray(v))) throw 0;
     lu.state.stickyModelSelectionByProvider ||= {};
     lu.state.stickyOptionsByModelByProvider ||= {};
     const cle = env + ':' + (q.get('dossier') || '').toLowerCase();
-    const deja = Object.entries(fils).filter(([, f]) => f && f.projectId === projet && f.environmentId === env && !f.promotedTo).map(([id]) => id);
+    const deja = Object.entries(fils).filter(([id, f]) => f && f.projectId === projet && f.environmentId === env &&
+      !f.promotedTo && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/.test(id) && typeof f.threadId === 'string').map(([id]) => id);
     let id = deja.includes(parProjet[cle]) ? parProjet[cle] : deja[0];
     if (!id) {
       id = crypto.randomUUID();
       fils[id] = { threadId: crypto.randomUUID(), environmentId: env, projectId: projet, logicalProjectKey: cle, createdAt: new Date().toISOString(), ...(mode ? { runtimeMode: mode } : {}), interactionMode: 'default', branch: null, worktreePath: null, envMode: 'local', startFromOrigin: false, promotedTo: null };
-      parProjet[cle] = id;
-      localStorage.setItem(CLE, JSON.stringify(lu));
     }
+    // T3 consulte le mode du compositeur avant celui du projet. Un brouillon repris garde son texte, ses pièces et son mode.
+    const neuf = !deja.includes(id);
+    const draft = Object.hasOwn(drafts,id) ? drafts[id] : {};
+    if (!draft || typeof draft !== 'object' || Array.isArray(draft)) throw 0;
+    drafts[id] = { prompt: '', attachments: [], ...draft, ...(neuf && mode ? { runtimeMode: mode } : {}) };
+    // Un brouillon né dans T3 peut être classé par dépôt Git. Lui ajouter notre clé ferait remplacer son projet par un chemin.
+    if (fils[id].logicalProjectKey === cle) parProjet[cle] = id;
+    localStorage.setItem(CLE, JSON.stringify(lu));
     localStorage.setItem('t3code:last-used-project:v1', JSON.stringify(env + ':' + projet));
     but = '/draft/' + encodeURIComponent(id);
   } catch {}
@@ -244,7 +270,7 @@ export function createT3Relay({ port, cible, nexusPort }) {
       // Le navigateur valide chaque parent, y compris le relais T3 entre NEXUS et l’aperçu.
       const parents = asset && isHtml && answer.statusCode === 200 ? `'self' ${ancestors}` : ancestors;
       out['content-security-policy'] = rewriteCsp(out['content-security-policy'], parents);
-      const html = wantsPage && !asset && isHtml;
+    const html = wantsPage && !/^\/api(?:\/|$)/i.test(req.url) && isHtml;
       if (wantsPage && !asset && answer.statusCode === 503) { answer.resume(); wait(); return; }
       if (!html || answer.statusCode !== 200) {
         res.writeHead(answer.statusCode || 502, out);

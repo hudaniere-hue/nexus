@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const T3_VERSION = '0.1.16'; // figée : l'Atelier dépend du format de cette version
+export { T3_VERSION } from '../server/t3-version.mjs';
 export const NODE_MIN = [22, 16];
 
 export function option(nom, defaut = '') {

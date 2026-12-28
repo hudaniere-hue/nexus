@@ -8,8 +8,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { validLabel, validFile, directory, readNote, checkEmbeds, MAX_NOTE_BYTES } from './fichiers-notes.mjs';
 import { assertSafeId } from './security.mjs';
 import { isForbiddenContextPath, assertPrivacy } from './project-context.mjs';
-import { wikiLinks, fold } from '../public/js/coffre.mjs';
-import { noteBody } from '../public/js/obsidian-format.mjs';
+import { wikiLinks, fold, sourceLink } from '../public/js/coffre.mjs';
+import { noteBody, splitNexusNote } from '../public/js/obsidian-format.mjs';
 
 export const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 export const hash = (s) => createHash('sha256').update(s).digest('hex');
@@ -73,21 +73,41 @@ function validateBody(text) {
   if (Buffer.byteLength(text) > MAX_NOTE_BYTES) throw fail('Limite d’édition de 128 Kio.', 413);
   checkEmbeds(text);
 }
+// Les lignes de l'index ne contiennent ni le texte ni une autorisation. Un nouveau
+// relevé de fichier (taille, identité ou dates différentes) remplace aussi son index.
+const rows = new WeakMap(), searches = new WeakMap();
+function searchable(raw) {
+  if (!searches.has(raw)) searches.set(raw, fold(raw.file + '\n' + noteBody(raw.text)));
+  return searches.get(raw);
+}
 function details(raw) {
+  if (rows.has(raw)) return rows.get(raw);
   const { text, signature, ...row } = raw;
-  const body = noteBody(text);
-  const kind = text.match(/^\uFEFF?---\r?\nprojet: .+\r?\norigine: (.+?)\r?\n/)?.[1];
+  const parts = splitNexusNote(text);
+  const body = parts.body.trim();
+  const property = (key) => {
+    const matches = [...parts.prefix.matchAll(new RegExp('^' + key + ':[ \\t]*["\']?([\\w-]+)["\']?[ \\t]*\\r?$', 'gm'))];
+    return matches.length === 1 ? matches[0][1] : '';
+  };
+  const kind = property('origine');
   const tags = [...new Set(Array.from(body.matchAll(/(?:^|\s)#([\p{L}0-9_/-]+)/gu), (m) => m[1]))].slice(0, 40);
-  const source =
-    body.match(/\[Revoir dans l’Atelier\]\(http:\/\/127\.0\.0\.1:\d+\/#\/discussion\/[\w-]+\/([\w-]+)\)/)?.[1] ||
-    '';
+  const id = property('nexus-livrable');
+  const source = /^ap-[a-z0-9-]{4,48}$/.test(id) ? id : sourceLink(body)?.id || '';
+  const revision = Number(property('nexus-revision'));
+  const archive = property('nexus-archive');
   const summary = body
     .replace(/^# .+\r?\n/, '')
     .replace(/[*#>_~\[\]]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 135);
-  return { ...row, tags, links: wikiLinks(body), kind: kinds.includes(kind) ? kind : 'note', source, summary };
+  const item = {
+    ...row, tags, links: wikiLinks(body), kind: kinds.includes(kind) ? kind : 'note', source, summary,
+    ...(source && revision > 0 && Number.isSafeInteger(revision) ? { sourceRevision: revision } : {}),
+    ...(source && versionValid(archive) ? { archiveKey: archive } : {}),
+  };
+  rows.set(raw, item);
+  return item;
 }
 function stamp(st) {
   return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join('-');
@@ -106,11 +126,31 @@ const paths = (dest, nonce) => ({
   held: path.join(path.dirname(dest), '.nexus-' + nonce + '.ancien'),
   temp: path.join(path.dirname(dest), '.nexus-' + nonce + '.tmp'),
 });
-async function checkedText(file) {
+async function checkedBytes(file, max = MAX_NOTE_BYTES) {
   const st = await fs.lstat(file);
-  if (!st.isFile() || st.nlink !== 1 || st.size > MAX_NOTE_BYTES || path.relative(file, await fs.realpath(file)))
+  if (!st.isFile() || st.nlink !== 1 || st.size > max || path.relative(file, await fs.realpath(file)))
     throw changed();
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await fs.readFile(file));
+  return fs.readFile(file);
+}
+async function checkedText(file) {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await checkedBytes(file));
+}
+export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const attachmentName = (name) => typeof name === 'string' &&
+  /^[a-f0-9]{64}\.(?:png|jpg|gif|webp|(?:html|svg|markdown|text|code)\.txt)$/.test(name);
+// Au plus 40 images intégrées et, si nécessaire, le texte du rapport.
+const validAssets = (names) => Array.isArray(names) && names.length <= 41 && names.every(attachmentName);
+const attachmentConflict = () => fail('Pièce jointe modifiée. Vérifie le fichier dans Obsidian.', 409);
+export async function readAttachment(dir, name) {
+  if (!attachmentName(name)) throw fail('Nom de pièce jointe refusé.', 404);
+  const folder = await directory(dir).catch(() => {
+    throw fail('Dossier des pièces jointes inaccessible.', 404);
+  });
+  const bytes = await checkedBytes(path.join(folder, name), MAX_ATTACHMENT_BYTES).catch(() => {
+    throw fail('Pièce jointe absente ou inaccessible.', 404);
+  });
+  if (!name.startsWith(hash(bytes) + '.')) throw attachmentConflict();
+  return bytes;
 }
 async function durable(file, text) {
   const h = await fs.open(file, 'wx');
@@ -127,15 +167,24 @@ async function install(temp, dest, conflict) {
   } catch (e) {
     if (e.code === 'EEXIST') throw conflict();
     if (!['EPERM', 'ENOTSUP', 'EXDEV', 'ENOSYS', 'EINVAL'].includes(e.code)) throw e;
-    await fs.copyFile(temp, dest, 1);
+    await fs.copyFile(temp, dest, fs.constants.COPYFILE_EXCL).catch((err) => {
+      if (err.code === 'EEXIST') throw conflict();
+      throw err;
+    });
   }
   await fs.unlink(temp);
 }
-async function putNew(dir, file, body, conflict) {
-  const temp = path.join(dir, '.nexus-' + randomUUID() + '.tmp');
+export async function putNew(dir, file, body, conflict, nonce = randomUUID(), beforeInstall) {
+  const dest = path.join(dir, file);
+  const { temp } = paths(dest, nonce);
+  await durable(temp, body).catch(async (e) => {
+    if (e.code !== 'EEXIST') await removeTemp(temp);
+    throw e;
+  });
   try {
-    await durable(temp, body);
-    await install(temp, path.join(dir, file), conflict);
+    if (beforeInstall) await beforeInstall();
+    await directory(dir);
+    await install(temp, dest, conflict);
   } finally {
     await removeTemp(temp);
   }
@@ -151,6 +200,17 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
   }
   for (const [id, f] of Object.entries(folders)) verifyFolder(id, f);
   const settings = { name: path.basename(vault), folders, port };
+  // L'inventaire et la préparation peuvent être longs. Repasser par la liaison
+  // vérifie aussi le bail, les dossiers réels et l'éligibilité du projet.
+  async function assertWritable(ctx) {
+    const now = project ? await project(ctx.id) : ctx;
+    if (!now || now.id !== ctx.id || now.p?.id !== ctx.id || now.binding !== ctx.binding ||
+        now.root !== ctx.root || now.meta !== ctx.meta || now.guard !== ctx.guard ||
+        now.p.path !== ctx.p.path || (now.p.nodeId || 'local') !== (ctx.p.nodeId || 'local'))
+      throw notAllowed();
+    if (ctx.p.editPolicy === 'none' || now.p.editPolicy === 'none')
+      throw fail('Édition interdite pour ce projet.', 403);
+  }
   async function read(ctx, file, diskCache = false) {
     if (!relfile(file)) throw missing();
     const rel = file.split('/'),
@@ -197,6 +257,25 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
     async function visit(root, parts) {
       const entries = await fs.readdir(root, { withFileTypes: true });
       entries.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      // Borner les lectures en vol et consommer les résultats dans l'ordre du
+      // parcours. Les plafonds et le traitement des sous-dossiers restent identiques.
+      const batch = [];
+      async function flush() {
+        const results = await Promise.allSettled(batch.map(({ name, file }) =>
+          readChecked(ctx, root, name, file, true)));
+        for (const [i, result] of results.entries()) {
+          if (result.status === 'rejected') {
+            if (result.reason.statusCode === 413) oversized.push(batch[i].name.slice(0, -3));
+            else omitted.count++;
+          } else if (bytes + result.value.size > MAX_TOTAL) {
+            omitted.count++;
+          } else {
+            files.push(result.value);
+            bytes += result.value.size;
+          }
+        }
+        batch.length = 0;
+      }
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
         if (entry.isSymbolicLink()) {
@@ -204,6 +283,7 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
           continue;
         }
         if (entry.isDirectory()) {
+          if (batch.length) await flush();
           if (!part(entry.name) || parts.length >= MAX_DEPTH || ++dirs > 500) {
             omitted.count++;
             continue;
@@ -220,30 +300,146 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
           omitted.count++;
           continue;
         }
-        try {
-          const file = [...parts, entry.name].join('/');
-          if (!relfile(file)) {
-            omitted.count++;
-            continue;
-          }
-          const n = await readChecked(ctx, root, entry.name, file, true);
-          if (bytes + n.size > MAX_TOTAL) {
-            omitted.count++;
-            continue;
-          }
-          files.push(n);
-          bytes += n.size;
-        } catch (e) {
-          if (e.statusCode === 413) oversized.push(entry.name.slice(0, -3));
-          else omitted.count++;
+        const file = [...parts, entry.name].join('/');
+        if (!relfile(file)) {
+          omitted.count++;
+          continue;
         }
+        batch.push({ name: entry.name, file });
+        if (batch.length >= 12 || files.length + batch.length >= MAX_FILES ||
+            bytes + batch.length * MAX_NOTE_BYTES >= MAX_TOTAL) await flush();
       }
+      if (batch.length) await flush();
     }
     await visit(ctx.root, []);
     files.sort((a, b) => b.modified.localeCompare(a.modified) || a.file.localeCompare(b.file, 'fr'));
     return { files, skipped: omitted.count + oversized.length, incomplete: omitted.count > 0, oversized };
   }
-  async function create(ctx, input) {
+  const documentJournal = (ctx) => path.join(ctx.meta, 'livrable.json');
+  const finishDocument = (ctx) => removeTemp(documentJournal(ctx));
+  // Les pièces restent hors du coffre jusqu'au contrôle atomique du projet et
+  // de la version de la source. Le témoin ne contient que leurs noms vérifiables.
+  const stagedAsset = (ctx, nonce, i) => path.join(ctx.meta, '.nexus-' + nonce + '-' + i + '.tmp');
+  async function discardAssets(ctx, pending) {
+    for (const i of pending.assets.keys()) await removeTemp(stagedAsset(ctx, pending.nonce, i));
+  }
+  async function stageAssets(ctx, pending, attachments) {
+    if (!pending.assets.length) return;
+    const dir = path.join(ctx.root, 'Fichiers');
+    const exists = await statIfPresent(dir);
+    if (exists) await directory(dir);
+    for (const [i, name] of pending.assets.entries()) {
+      if (exists && await statIfPresent(path.join(dir, name))) await readAttachment(dir, name);
+      await durable(stagedAsset(ctx, pending.nonce, i), attachments.get(name));
+    }
+  }
+  async function publishDocument(ctx, pending, temp, dest, conflict, resuming = false) {
+    await assertWritable(ctx);
+    if (pending.assets.length) {
+      const dir = await ensure(path.join(ctx.root, 'Fichiers'));
+      for (const [i, name] of pending.assets.entries()) {
+        const file = path.join(await directory(dir), name);
+        const nonce = pending.nonce + '-' + i;
+        // La copie locale permet un lien exclusif même si le registre et le
+        // coffre sont sur deux disques. En reprise, seul son nom privé disparaît.
+        if (resuming) await removeTemp(paths(file, nonce).temp);
+        if (!(await statIfPresent(file))) {
+          const bytes = await checkedBytes(stagedAsset(ctx, pending.nonce, i), MAX_ATTACHMENT_BYTES);
+          if (!name.startsWith(hash(bytes) + '.')) throw attachmentConflict();
+          await putNew(dir, name, bytes, attachmentConflict, nonce, () => assertWritable(ctx));
+        }
+        await readAttachment(dir, name);
+        await checkpoint('document-asset');
+      }
+      await assertWritable(ctx);
+    }
+    await directory(ctx.root);
+    if (hash(await checkedBytes(temp)) !== pending.fingerprint) throw changed();
+    await install(temp, dest, conflict);
+  }
+  async function createDocument(ctx, file, body, document, conflict) {
+    const nonce = randomUUID();
+    const dest = path.join(ctx.root, file);
+    const { temp } = paths(dest, nonce);
+    const pending = {
+      nonce, file, projectId: ctx.id, binding: ctx.binding, fingerprint: hash(body),
+      id: document.id, version: document.version, pinned: document.pinned,
+      decision: document.decision, assets: [...(document.attachments?.keys() ?? [])],
+    };
+    if (!validAssets(pending.assets)) throw attachmentConflict();
+    await atomJson(documentJournal(ctx), pending);
+    try {
+      // Même si l'original était déjà épinglé, un Markdown complet ne doit
+      // jamais faire reprendre une préparation de pièces restée inachevée.
+      await stageAssets(ctx, pending, document.attachments);
+      await durable(temp, body);
+      await checkpoint('document-staged');
+      await document.retain();
+    } catch (e) {
+      await discardAssets(ctx, pending);
+      await removeTemp(temp);
+      await finishDocument(ctx);
+      throw e;
+    }
+    // Pour un original déjà lié, l'épinglage seul ne prouve pas que cette
+    // demande a validé sa version. Un changement de titre ultérieur est permis.
+    if (pending.pinned) {
+      pending.confirmed = true;
+      await atomJson(documentJournal(ctx), pending);
+    }
+    await checkpoint('document-pinned');
+    await publishDocument(ctx, pending, temp, dest, conflict);
+    await discardAssets(ctx, pending);
+    await checkpoint('document-installed');
+  }
+  async function resumeDocument(ctx, retained) {
+    // Une lecture ne doit ni publier, ni abandonner la saisie en attente.
+    if (ctx.p.editPolicy === 'none') return null;
+    const pending = await readJson(documentJournal(ctx), null);
+    if (!pending) return null;
+    if (pending.assets === undefined) pending.assets = []; // Témoin antérieur à la préparation des pièces.
+    const { nonce, file, fingerprint, id } = pending;
+    if (
+      pending.projectId !== ctx.id || pending.binding !== ctx.binding || !uidValid(nonce) ||
+      !validAssets(pending.assets) ||
+      !validFile(file) || !versionValid(fingerprint) || !/^ap-[a-z0-9-]{4,48}$/.test(id)
+    ) throw fail('Témoin de livrable illisible. Vérifie le registre.', 409);
+    await assertWritable(ctx);
+    const published = () => read(ctx, pending.file).catch((e) => {
+      if (![404, 413].includes(e.statusCode)) throw e;
+    });
+    const dest = path.join(await directory(ctx.root), file);
+    const { temp } = paths(dest, nonce);
+    const staged = await statIfPresent(temp);
+    const current = await statIfPresent(dest);
+    if (staged) {
+      if (!staged.isFile()) throw changed();
+      // Un arrêt entre link et unlink laisse les deux noms du même fichier.
+      // Une décision saisie ne peut pas être reconstituée depuis le livrable.
+      const occupied = current && pending.decision === true && staged.nlink === 1 &&
+        (await published())?.fingerprint !== fingerprint;
+      if ((!current || occupied) && staged.size <= MAX_NOTE_BYTES &&
+          await retained(pending) && hash(await checkedBytes(temp)) === fingerprint) {
+        if (occupied) {
+          const names = new Set((await fs.readdir(ctx.root)).map(norm));
+          const base = file.slice(0, -3).slice(0, 100);
+          let n = 2;
+          do {
+            pending.file = base + ' (' + n++ + ').md';
+          } while (names.has(norm(pending.file)));
+          await assertWritable(ctx);
+          await atomJson(documentJournal(ctx), pending);
+        }
+        await publishDocument(ctx, pending, temp, path.join(ctx.root, pending.file), changed, true);
+      } else await removeTemp(temp);
+    }
+    await discardAssets(ctx, pending);
+    const note = await published();
+    if (note?.fingerprint === fingerprint && details(note).source === id) return note;
+    await finishDocument(ctx);
+    return null;
+  }
+  async function create(ctx, input, document = null) {
     const title = typeof input.title === 'string' ? input.title.normalize('NFC').trim() : '';
     const kind = input.kind ?? 'note';
     const text = typeof input.text === 'string' ? input.text.replace(/\r\n?/g, '\n').trim() : '';
@@ -251,6 +447,7 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
       throw fail('Titre simple requis, sans extension ni caractères réservés.');
     validateBody(text);
     const sub = input.folder || '';
+    if (document && sub) throw missing();
     const file = (sub ? sub + '/' : '') + title + '.md';
     if (!relfile(file)) throw missing();
     const back = 'http://127.0.0.1:' + port + '/#/projets/' + encodeURIComponent(ctx.id);
@@ -261,6 +458,7 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
       'origine: ' + kind,
       'creation: ' + iso(),
       'nexus-id: ' + uid,
+      ...(document ? Object.entries(document.metadata).map(([k, v]) => k + ': ' + JSON.stringify(v)) : []),
       '---',
       '',
       text,
@@ -271,10 +469,12 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
     ].join('\n');
     validateBody(body);
     await assertPrivacy(ctx.p, title + '\n' + body);
+    await assertWritable(ctx);
     const dir = await safeSubdir(ctx.root, sub ? sub.split('/') : [], true);
     const conflict = () => fail('Ce titre existe dans ce dossier. Ouvre la note ou utilise un autre titre.', 409);
     if ((await fs.readdir(dir)).some((f) => norm(f) === norm(title + '.md'))) throw conflict();
-    await putNew(dir, title + '.md', body, conflict);
+    if (document) await createDocument(ctx, file, body, document, conflict);
+    else await putNew(dir, title + '.md', body, conflict, undefined, () => assertWritable(ctx));
     const result = await read(ctx, file);
     if (result.text !== body) throw changed();
     return result;
@@ -305,6 +505,7 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
     if (old.version !== version) throw changed();
     if (old.text === text) return old;
     await assertPrivacy(ctx.p, old.title + '\n' + text);
+    await assertWritable(ctx);
     const dir = await histories(ctx, uid);
     const dest = path.join(ctx.root, file);
     const before = path.join(dir, Date.now() + '-' + old.fingerprint + '.md');
@@ -319,9 +520,11 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
       await durable(temp, text);
       await checkpoint('prepared');
       if ((await read(ctx, file)).version !== version) throw changed();
+      await assertWritable(ctx);
       await fs.rename(dest, held);
       await checkpoint('held');
       if ((await checkedText(held)) !== old.text) throw changed();
+      await assertWritable(ctx);
       await directory(path.dirname(dest));
       await install(temp, dest, changed);
       await checkpoint('installed');
@@ -369,6 +572,7 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
     cache.delete(dest);
   }
   async function snapshot(ctx, raw) {
+    await assertWritable(ctx);
     const name = raw.version + '.md';
     const dir = await ensure(path.join(ctx.meta, 'copies'));
     await fs.writeFile(path.join(dir, name), raw.text, { flag: 'wx' }).catch((e) => {
@@ -388,10 +592,14 @@ export function createDisk({ vault, folders, port, project, checkpoint = async (
   return {
     settings,
     project,
+    assertWritable,
     recover,
+    resumeDocument,
+    finishDocument,
     scan,
     read,
     details,
+    searchable,
     create,
     save,
     history,

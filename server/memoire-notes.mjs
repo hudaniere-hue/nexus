@@ -8,10 +8,14 @@ import { fold } from '../public/js/coffre.mjs';
 import { noteBody, splitNexusNote } from '../public/js/obsidian-format.mjs';
 import { checkEmbeds } from './fichiers-notes.mjs';
 import { assertPrivacy } from './project-context.mjs';
-import { apercusEvents } from './apercus.mjs';
+import { apercusEvents, getApercu } from './apercus.mjs';
 
 export const DEFAULT_MODE = 'autonome';
 const modes = ['manuel', 'assiste', 'autonome'];
+export function checkMode(mode) {
+  if (!modes.includes(mode)) throw fail('Mode inconnu.');
+  return mode;
+}
 const normalize = (s) =>
   fold(s)
     .replace(/[^\p{L}\d]+/gu, ' ')
@@ -74,8 +78,8 @@ const readState = async (c) =>
   getState(c).catch(() => {
     throw invalidRegistry();
   });
-export async function initializeMemory(c) {
-  const data = { ...blank(), binding: c.binding };
+export async function initializeMemory(c, mode = DEFAULT_MODE) {
+  const data = { ...blank(), binding: c.binding, mode: checkMode(mode) };
   await atomJson(catalog(c), data);
   await atomJson(c.guard, { binding: c.binding, digest: digest(data) });
 }
@@ -104,6 +108,37 @@ function recordFor(data, n, files) {
     r.identity ? r.identity === n.identity : r.fingerprint === n.fingerprint,
   );
   return previous && currentFor(files, previous)?.file === n.file ? previous : null;
+}
+// Même règle que recordFor / currentFor pour un inventaire entier. Ne jamais
+// attribuer le partage d'une note à une copie dont l'identité est ambiguë.
+function inventory(data, files, incomplete) {
+  const paths = new Map(), identities = new Map(), fingerprints = new Map();
+  const byFile = new Map(), moved = new Map();
+  const add = (map, key, item) => map.set(key, map.has(key) ? null : item);
+  for (const n of files) {
+    paths.set(n.file, n);
+    if (n.identity) add(identities, n.identity, n);
+    add(fingerprints, n.fingerprint, n);
+  }
+  const current = (r) => {
+    const n = paths.get(r.file);
+    if (n && compatible(r, n)) return n;
+    return r.identity ? identities.get(r.identity) : fingerprints.get(r.fingerprint);
+  };
+  for (const r of data.records) {
+    const n = paths.get(r.file);
+    if (n && compatible(r, n)) add(byFile, r.file, r);
+    add(moved, r.identity || r.fingerprint, r);
+  }
+  const record = (n) => {
+    const exact = byFile.get(n.file);
+    if (exact || incomplete) return exact || null;
+    const sameId = n.identity && moved.has(n.identity);
+    if (sameId && moved.has(n.fingerprint)) return null;
+    const previous = moved.get(sameId ? n.identity : n.fingerprint);
+    return previous && current(previous) === n ? previous : null;
+  };
+  return { current, record };
 }
 function bind(data, n, record) {
   const r = record || { uid: randomUUID() };
@@ -135,7 +170,7 @@ async function publish(c, data) {
   await atomJson(next, data);
   await atomJson(c.guard, { binding: c.binding, digest: digest(data), previous: previous.digest });
   await fs.rename(next, catalog(c));
-  apercusEvents.emit('change', { type: 'memoire-notes', projectId: c.id, revision: data.revision });
+  apercusEvents.emit('change', { type: 'memoire-notes', projectId: c.id, revision: data.revision, mode: data.mode });
 }
 function screen(text, sharing = false) {
   const hint =
@@ -171,10 +206,31 @@ export function createMemory(disk) {
     queue = job.catch(() => {});
     return job;
   };
+  // Le retrait d'un partage et le refus d'une proposition restent accessibles
+  // en lecture seule. La publication d'une note ou d'un partage exige les droits actuels.
+  const publishWrite = async (c, data) => {
+    await disk.assertWritable(c);
+    await publish(c, data);
+  };
   const ctx = async (id) => {
     const c = await disk.project(id);
     await disk.recover(c);
     const data = await readState(c);
+    const document = await disk.resumeDocument(c, async (pending) => {
+      const doc = await getApercu(pending.id, { includeContent: false }).catch((e) => {
+        if (e.statusCode !== 404) throw e;
+      });
+      return doc?.projectId === c.id && doc.lieAuCoffre && doc.epingle &&
+        (!pending.pinned || pending.confirmed === true || pending.version === doc.majLe);
+    });
+    if (document) {
+      if (!atPath(data, document)) {
+        bind(data, document, null);
+        remember(data, 'Note privée récupérée', 'NEXUS', document);
+        await publishWrite(c, data);
+      }
+      await disk.finishDocument(c);
+    }
     const intent = path.join(c.meta, 'ajout.json');
     const interrupted = await readJson(intent, null);
     if (interrupted) {
@@ -232,26 +288,30 @@ export function createMemory(disk) {
       ...(withText ? { text: n.text } : {}),
     };
   }
-  async function refs(c, data, files = null) {
-    if (!data.records.some((r) => r.ref)) return [];
-    files ??= (await disk.scan(c)).files;
-    const result = [];
-    for (const r of data.records.filter((r) => r.ref)) {
-      const n = currentFor(files, r);
+  async function refs(c, data, index = null) {
+    const shared = data.records.filter((r) => r.ref);
+    if (!shared.length) return [];
+    index ??= inventory(data, (await disk.scan(c)).files);
+    const check = async (r) => {
+      const n = index.current(r);
       const item = exposed(r, n);
       try {
         await disk.approved(c, r.ref);
       } catch {
         item.status = 'copie indisponible';
         item.date = null;
+        item.managed = false;
         item.stale = true;
       }
-      result.push(item);
-    }
+      return item;
+    };
+    const result = [];
+    for (let i = 0; i < shared.length; i += 8)
+      result.push(...await Promise.all(shared.slice(i, i + 8).map(check)));
     return result;
   }
   async function get(c, data, q) {
-    if (q.has('references')) return { references: await refs(c, data), mode: data.mode };
+    if (q.has('references')) return { references: await refs(c, data), mode: data.mode, revision: data.revision };
     if (q.has('reference')) {
       const r = data.records.find((r) => r.ref?.version === q.get('reference'));
       if (!r?.ref) throw invalid();
@@ -266,18 +326,38 @@ export function createMemory(disk) {
     }
     if (q.has('note')) {
       const n = await disk.read(c, q.get('note'));
-      return show(data, n, true, await identify(c, data, n));
+      const r = await identify(c, data, n);
+      const row = show(data, n, true, r);
+      if (row.revision) {
+        try {
+          await disk.approved(c, r.ref);
+        } catch {
+          row.linked = row.managed = false;
+          row.unavailable = true;
+        }
+      }
+      return row;
     }
     const { files, skipped, incomplete } = await disk.scan(c);
+    const index = inventory(data, files, incomplete);
+    const references = await refs(c, data, index);
+    const unavailable = new Set(references.filter((ref) => !ref.date).map((ref) => ref.version));
     const query = fold(q.get('q') || '')
       .trim()
       .slice(0, 180);
     const notes = files
-      .filter((n) => !query || fold(n.file + '\n' + noteBody(n.text)).includes(query))
-      .map((n) => show(data, n, false, recordFor(data, n, incomplete ? null : files)));
-    return { notes, skipped, incomplete, mode: data.mode, references: await refs(c, data, files) };
+      .filter((n) => !query || disk.searchable(n).includes(query))
+      .map((n) => {
+        const row = show(data, n, false, index.record(n));
+        if (unavailable.has(row.revision)) {
+          row.linked = row.managed = false;
+          row.unavailable = true;
+        }
+        return row;
+      });
+    return { notes, skipped, incomplete, mode: data.mode, revision: data.revision, references };
   }
-  async function userWrite(c, data, input) {
+  async function userWrite(c, data, input, document = null) {
     if (input.action === 'retirer') {
       const r = data.records.find((r) => r.ref && r.ref.version === input.version);
       if (!r) throw invalid();
@@ -289,10 +369,11 @@ export function createMemory(disk) {
     }
     requireWrite(c);
     if (input.action === 'creer') {
-      const n = await disk.create(c, { ...input, kind: input.kind === 'ia' ? 'note' : input.kind });
+      const n = await disk.create(c, { ...input, kind: input.kind === 'ia' ? 'note' : input.kind }, document);
       bind(data, n, null);
       remember(data, 'Note créée', 'Toi', n);
-      await publish(c, data);
+      await publishWrite(c, data);
+      if (document) await disk.finishDocument(c);
       return { file: n.file, version: n.version };
     }
     const raw = await disk.read(c, input.file);
@@ -307,7 +388,7 @@ export function createMemory(disk) {
       r.ref = await disk.snapshot(c, raw);
       delete r.owned;
       remember(data, 'Version partagée sur demande', 'Toi', raw);
-      await publish(c, data);
+      await publishWrite(c, data);
       return { ok: true };
     }
     if (input.action !== 'enregistrer') throw fail('Action de note inconnue.');
@@ -316,12 +397,19 @@ export function createMemory(disk) {
       delete r.owned;
       bind(data, n, r);
       remember(data, 'Note modifiée', 'Toi', n);
-      await publish(c, data);
+      await publishWrite(c, data);
     }
     return show(data, n, true);
   }
   const obsidian = {
     settings: disk.settings,
+    // Jamais alimenté par le JSON de l'éditeur ni par un outil d'IA.
+    fromDocument(id, input, document) {
+      return serial(async () => {
+        const [c, data] = await ctx(id);
+        return userWrite(c, data, { ...input, action: 'creer' }, document);
+      });
+    },
     request(id, method, url, input) {
       return serial(async () => {
         const [c, data] = await ctx(id);
@@ -493,6 +581,7 @@ export function createMemory(disk) {
               ? 'Inventaire incomplet'
               : '';
     let result;
+    await disk.assertWritable(c);
     if (reason) {
       if (data.pending.length >= 50) throw fail('Relis les propositions en attente.', 409);
       item.reason = reason;
@@ -507,7 +596,7 @@ export function createMemory(disk) {
         return result;
       }
     }
-    await publish(c, data);
+    await publishWrite(c, data);
     await clearIntent(c);
     return result;
   }
@@ -541,19 +630,21 @@ export function createMemory(disk) {
         )
           throw fail('Une note correspondante existe déjà. Vérifie-la avant de poursuivre.', 409);
       }
+      await disk.assertWritable(c);
       await markIntent(c, data, item);
       result = await writeMemory(c, data, item, true);
     } else if (b.action === 'refuser') remember(data, 'Proposition refusée', 'Toi', item);
     else throw fail('Décision inconnue.');
     data.pending = data.pending.filter((p) => p.id !== item.id);
-    await publish(c, data);
+    if (b.action === 'accepter') await publishWrite(c, data);
+    else await publish(c, data);
     await clearIntent(c);
     return result;
   }
   async function policy(b) {
     const [c, data] = await ctx(b.projectId);
     if (Object.hasOwn(b, 'mode')) {
-      if (!modes.includes(b.mode)) throw fail('Mode inconnu.');
+      checkMode(b.mode);
       if (b.revision !== data.revision) throw fail('La mémoire a changé. Rouvre ses réglages.', 409);
       if (b.mode !== data.mode) {
         data.mode = b.mode;

@@ -1,8 +1,13 @@
+import { bindPalette, dismiss, displayDialog, navAliases, trapTab } from './commandes.mjs';
 import { api } from './api.mjs';
 import { setAgyModels, setLocalModels } from './models.mjs';
 import { hydrateIcons } from './icons.mjs';
 import { demarrerTheme } from './theme.mjs';
 import { demarrerMiseAJour } from './mise-a-jour.mjs';
+import { declarerPertes, declarerTextes, fichiersDesFormulaires, garderLesTextes, textesDesFormulaires } from './texte-en-attente.mjs';
+import { demarrerGarde, garder, inventaire, retrouverTous } from './brouillons-gardes.mjs';
+import { garderLesDemandes } from './brouillons.mjs';
+import { garderLesFiches } from './views/project-fiche.mjs';
 import { escapeHtml } from './markdown.mjs';
 import { renderArena } from './views/arena.mjs';
 import { renderDashboard } from './views/dashboard.mjs';
@@ -23,10 +28,12 @@ import { alertsOn, setAlerts, showAlert, startTurnWatch } from './turn-watch.mjs
 
 import { notesConfiguration, attachNotes, manageNotes, noteCreated, renderNotes, notesPalette, refreshNotesPalette } from './views/notes/atelier.mjs';
 import { afficherPillsNav, montrerT3, ouvrirDansT3, preparerPassage } from './views/t3.mjs';
-import { initApercu, toggleApercuPanel } from './views/t3-apercu.mjs';
+import { initApercu, mountLivrables, toggleApercuPanel } from './views/t3-apercu.mjs';
+import { publication } from './views/livrables-actions.mjs';
 import { initDot, showDotView } from './dot/panel.mjs';
 
 const VIEW_META = {
+  livrables: { title: 'Livrables', subtitle: 'Consulte tes résultats, compare les versions et prépare tes corrections' },
   obsidian: { title: 'Obsidian', subtitle: 'Notes, liens et mémoire des projets' },
   dot: { title: 'Mon assistant', subtitle: 'Conversation, mémoire et missions' },
   dashboard: { title: 'Accueil', subtitle: 'Ce qui t’attend, tes fils T3 et l’état de chaque projet' },
@@ -34,7 +41,7 @@ const VIEW_META = {
   projects: { title: 'Projets', subtitle: 'État, journal et contexte donné aux IA ; activité récente, Git et snapshots' },
   lots: { title: 'Lots', subtitle: 'Les lots préparés pour l’appli Gemini : lequel envoyer, lequel attend sa réponse, lequel est intégré' },
   queue: { title: 'File et quota', subtitle: 'Ce qui tourne, ce qui attend, ce qu’il reste' },
-  images: { title: 'Images', subtitle: 'Créées sur ce PC par ta carte graphique : sans quota, rien ne sort de la machine' },
+  images: { title: 'Studio', subtitle: 'Création d’images sur ce PC · Reformulation du texte selon l’IA choisie' },
   fleet: { title: 'Machines', subtitle: 'Ce PC et tes autres PC, joints par SSH' },
   library: { title: 'Historique', subtitle: 'Toutes les demandes passées, les skills d’Antigravity et les préférences' },
   threads: { title: 'Échanges IA', subtitle: 'Fils utilisés par tes IA entre elles (et par nexus.mjs)' },
@@ -44,7 +51,7 @@ const VIEW_META = {
 };
 
 /** Adresse de chaque écran (après le #) : recharger la page ou revenir en arrière garde l'écran. */
-const ROUTES = { obsidian: 'connaissances', dashboard: 'cockpit', dot: 'dot', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
+const ROUTES = { livrables: 'livrables', obsidian: 'connaissances', dashboard: 'cockpit', dot: 'dot', demande: 'demande', missions: 'missions', arena: 'duel', threads: 'fils', t3: 'discussion', projects: 'projets', images: 'images', lots: 'lots', queue: 'file', fleet: 'flotte', library: 'bibliotheque' };
 
 const appState = {
   data: null,
@@ -89,11 +96,33 @@ function syncSidebarMode() {
   const shell = document.querySelector('.app-shell');
   const inT3 = appState.activeView === 't3';
   const focus = inT3 && Boolean(appState.ui.focusMode);
-  const rail = inT3 && !focus && !appState.ui.railExpanded;
+  const compact = matchMedia('(max-width:820px)').matches;
+  const rail = inT3 && !compact && !focus && !appState.ui.railExpanded;
+  const sidebar = document.getElementById('sidebar');
+  const menu = document.getElementById(inT3 ? 't3-mobile-menu' : 'toggle-sidebar-btn');
+  const expanded = compact && sidebar.classList.contains('open') && !focus;
+  if (!expanded) sidebar.classList.remove('open');
+  const hidden = focus || (compact && !expanded);
+  const hadFocus = sidebar.contains(document.activeElement);
+  sidebar.inert = hidden;
+  menu?.setAttribute('aria-expanded', String(expanded));
+  if (hidden && hadFocus) (compact ? menu : document.getElementById('t3-focus-btn'))?.focus({preventScroll:true});
+  document.getElementById('t3-focus-btn')?.setAttribute('aria-pressed', String(focus));
+  document.getElementById('t3-rail-btn')?.setAttribute('aria-expanded', String(!rail && !focus));
   shell?.classList.toggle('focus-mode', focus);
   shell?.classList.toggle('rail-mode', rail);
   document.getElementById('t3-focus-btn')?.classList.toggle('active', focus);
   document.getElementById('t3-rail-btn')?.classList.toggle('active', !rail && !focus);
+}
+
+function toggleSidebar(open) {
+  const sidebar = document.getElementById('sidebar');
+  const next = open ?? !sidebar.classList.contains('open');
+  if (next) appState.ui.focusMode = false;
+  sidebar.classList.toggle('open', next);
+  syncSidebarMode();
+  if (next) sidebar.querySelector('.nav-item.active, #close-sidebar')?.focus({preventScroll:true});
+  else document.getElementById(appState.activeView === 't3' ? 't3-mobile-menu' : 'toggle-sidebar-btn')?.focus({preventScroll:true});
 }
 
 function setFocusMode(on) {
@@ -169,15 +198,23 @@ function updateSidebarHealth() {
   document.getElementById('machine-meta').textContent = `${env.host} · ${env.cores}T · ${env.totalMemGB} Go RAM`;
   document.getElementById('sidebar-health').title = 'Cliquer pour revérifier les outils installés';
   document.getElementById('sound-toggle-label').textContent = settings.soundEnabled ? 'Sons ON' : 'Sons OFF';
+  if (env.essai) {
+    for (const id of ['agy','claude','codex','ssh']) {
+      document.getElementById('status-' + id).textContent = 'Démo';
+      document.getElementById('dot-' + id).className = 'dot dot-muted';
+    }
+    document.getElementById('sidebar-health').title = 'Démo locale, les outils de la machine ne sont pas interrogés';
+  }
 }
 
 function openGenericModal(htmlContent, bindFn) {
   const backdrop = document.getElementById('generic-modal');
   const card = document.getElementById('generic-modal-card');
   card.innerHTML = htmlContent;
-  backdrop.classList.remove('hidden');
+  backdrop.setAttribute('aria-label', card.querySelector('h2,h3')?.textContent.trim() || 'Dialogue NEXUS');
   hydrateIcons(card);
-  const close = () => backdrop.classList.add('hidden');
+  displayDialog(backdrop);
+  const close = () => dismiss(backdrop);
   card.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', close));
   bindFn?.(card, close);
 }
@@ -377,6 +414,9 @@ function openNewIdeaModal() {
 async function openSnapshotRestoreModal(project, snapId) {
   try {
     const preview = await api.previewSnapshot(project.id, snapId);
+    const changements = preview.willOverwrite.length + preview.willRecreate.length;
+    const blocage = preview.abimes?.length ? `Ce snapshot est abîmé (${preview.abimes.length} fichier${preview.abimes.length > 1 ? 's' : ''}) : ${preview.abimes.slice(0, 5).join(', ')}. Il ne peut pas être restauré.`
+      : preview.obstacles?.length ? `Restauration impossible pour l’instant : ${preview.obstacles.slice(0, 5).join(', ')}. Fichier verrouillé, remplacé par un dossier ou situé hors du projet.` : '';
     openGenericModal(`
       <div class="card-header">
         <h2 class="card-title">Aperçu avant restauration</h2>
@@ -389,16 +429,19 @@ async function openSnapshotRestoreModal(project, snapId) {
           <div class="kpi-card"><div class="kpi-label">Écrasés</div><div class="kpi-value" style="color:var(--amber)">${preview.willOverwrite.length}</div></div>
           <div class="kpi-card"><div class="kpi-label">Recréés</div><div class="kpi-value" style="color:var(--cyan)">${preview.willRecreate.length}</div></div>
         </div>
-        ${(preview.willOverwrite.length + preview.willRecreate.length) > 0 ? `
+        ${changements ? `
           <div class="cmd-preview" style="max-height:170px;overflow-y:auto">${escapeHtml([
             ...preview.willOverwrite.map((f) => `[MODIFIÉ] ${f}`),
             ...preview.willRecreate.map((f) => `[MANQUANT -> RECRÉÉ] ${f}`),
           ].join('\n'))}</div>
-        ` : '<p class="muted">Tous les fichiers actuels sont déjà identiques à ce snapshot.</p>'}
-        <p class="muted" style="margin:0;font-size:0.78rem">Par sécurité, NEXUS créera automatiquement un snapshot de l’état actuel juste avant de restaurer.</p>
+        ` : blocage ? '' : '<p class="muted">Tous les fichiers actuels sont déjà identiques à ce snapshot.</p>'}
+        ${blocage ? `<p role="alert" class="strip-danger" style="margin:0">${escapeHtml(blocage)}</p>` : ''}
+        ${preview.incomplet || preview.horsCopie ? `<p class="muted" style="margin:0;font-size:0.78rem">Ce snapshot ne contient pas tout le projet : ${escapeHtml([preview.incomplet, preview.horsCopie].filter(Boolean).join(', '))}. Ces fichiers ne changeront pas.</p>` : ''}
+        ${preview.reserves ? '<p class="muted" style="margin:0;font-size:0.78rem">Les données de NEXUS et de l’Atelier contenues dans ce snapshot sont laissées de côté.</p>' : ''}
+        <p class="muted" style="margin:0;font-size:0.78rem">Avant de restaurer, NEXUS copie chaque fichier remplacé, même volumineux. Si une étape échoue, tout revient à l’état actuel. Les fichiers créés depuis restent en place.</p>
         <div class="flex-between">
           <button class="btn btn-ghost" type="button" data-close-modal>Annuler</button>
-          <button class="btn btn-danger" type="button" id="confirm-restore-btn">Confirmer et restaurer</button>
+          <button class="btn btn-danger" type="button" id="confirm-restore-btn" ${blocage || !changements ? 'disabled' : ''}>Confirmer et restaurer</button>
         </div>
       </div>
     `, (card, close) => {
@@ -410,11 +453,12 @@ async function openSnapshotRestoreModal(project, snapId) {
           const res = await api.restoreSnapshot(project.id, snapId);
           appState.ui.projectSnapshots[project.id] = await api.listSnapshots(project.id);
           close();
-          notify(`Restauré : ${res.restoredCount} fichier(s). Backup auto créé.`, 'ok');
+          notify(`Restauré : ${res.remplaces} fichier(s) remplacé(s), ${res.recrees} recréé(s).${res.safetyBackup ? ' L’état d’avant est gardé dans la liste (auto).' : ''}`, 'ok');
           renderCurrentView();
         } catch (err) {
           notify(err.message, 'err');
           btn.disabled = false;
+          btn.textContent = 'Confirmer et restaurer';
         }
       });
     });
@@ -428,6 +472,7 @@ async function openSnapshotRestoreModal(project, snapId) {
 function currentHash() {
   const ui = appState.ui;
   const view = appState.activeView;
+  if (view === 'livrables') return '#/livrables' + (ui.lvId ? '/' + encodeURIComponent(ui.lvId) : '');
   if (view === 'obsidian' || view === 'projects') {
     const id = ui.selectedProjectId;
     const file = view === 'obsidian' && id && ui.noteRoute;
@@ -443,11 +488,12 @@ function currentHash() {
 }
 
 /** Écrit l'adresse de l'écran affiché. L'accueil sans rien dans l'adresse reste tel quel (raccourci du bureau). */
-function syncHash() {
+function syncHash({ replace = false } = {}) {
   const hash = currentHash();
   if (location.hash === hash) return;
   if (!location.hash && hash === '#/cockpit') return;
-  location.hash = hash;
+  if (replace) history.replaceState(null, '', hash);
+  else location.hash = hash;
 }
 
 /** Lit l'adresse et règle l'écran en conséquence. Renvoie false si l'adresse ne désigne aucun écran. */
@@ -462,23 +508,44 @@ function applyHash() {
     sub = '';
   }
   const ui=appState.ui;
+  ui.lvExpectedProject = '';
+  ui.livrableSection = '';
+  if (view === 'livrables') {
+    ui.lvNewContext = true;
+    if (sub && !/^ap-[a-z0-9-]{4,48}$/.test(sub)) return false;
+    ui.lvId = sub;
+    ui.lvTarget = null;
+    ui.lvDecision = false;
+  }
   if (['t3','obsidian','projects'].includes(view)) {
     const [id,part]=String(m[2]||'').split('/');
     if(id&&!/^[\w-]{1,80}$/.test(id))return false;
     ui.noteRoute='';ui.reportId='';ui.reportProject='';
     if(view==='obsidian'||view==='projects'){
-      if(id)ui.selectedProjectId=id;
+      if (id || view === 'projects') ui.selectedProjectId = id || null;
       if(part&&view==='obsidian')try{ui.noteRoute=decodeURIComponent(part);}catch{return false;}
     }else if(id&&part&&/^ap-[\w-]+$/.test(part)){
-      ui.reportProject=id;ui.reportId=part;ui.openReport=true;
+      // Les liens enregistrés avant 1.29 restent lisibles même avec T3 arrêté.
+      ui.lvId = part;
+      ui.lvTarget = { projectId:id };
+      ui.lvExpectedProject = id;
+      ui.lvNewContext = true;
+      ui.lvDecision = false;
+      ui.openReport = false;
+      appState.activeView = 'livrables';
+      if (appState.data) history.replaceState(null, '', '#/livrables/' + encodeURIComponent(part));
+      return true;
     }
   }
   appState.activeView = view;
   if (view === 'threads') appState.ui.threadId = sub === 'nouveau' ? 'new' : sub;
-  if (view === 'library' && sub) appState.ui.selectedHistoryRunId = sub;
+  if (view === 'library') {
+    ui.selectedHistoryRunId = sub || null;
+    ui.livrableRunId = sub;
+  }
   if (view === 'lots') appState.ui.lotId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(sub) ? sub : '';
   // #/demande/<projet> : la page s'ouvre sur ce projet (les données doivent être chargées).
-  if (view === 'demande' && sub && appState.data && appState.ui.demande?.projectId !== sub && appState.data.projects.some((x) => x.id === sub)) {
+  if (view === 'demande' && appState.data && appState.ui.demande?.projectId !== sub) {
     presetDemande(buildContext(), sub);
   }
   return true;
@@ -575,6 +642,59 @@ function quotaGate(btn, usesAgy) {
   return false;
 }
 
+/** Chaque route identifie une révision précise. Ouvrir un résultat ne lance jamais d'IA. */
+async function openLivrable(args = {}) {
+  const view = appState.activeView;
+  const ui = appState.ui;
+  let id = args.id || '';
+  if (!id && typeof args.contenu === 'string') {
+    const item = await api.createApercu(publication(args));
+    id = item.id;
+    if (view !== appState.activeView) {
+      notify('Le livrable reste disponible dans la bibliothèque.', 'info');
+      return;
+    }
+  }
+  if (appState.activeView !== 'livrables') ui.lvRetour = appState.activeView;
+  ui.lvId = id;
+  ui.lvNewContext = !id || Boolean(args.target || args.threadId || args.projectId);
+  ui.lvExpectedProject = '';
+  ui.lvTarget = args.target || (args.threadId ? { kind: args.kind || 'nexus', threadId: args.threadId,
+    projectId: args.projectId || '', environmentId: args.environmentId || '', projetT3: args.projetT3 || '' }
+    : args.projectId ? { projectId: args.projectId } : null);
+  ui.lvDecision = args.decision === true;
+  navigate('livrables');
+}
+
+function toggleLivrables() {
+  const view = appState.activeView;
+  if (view === 't3' || view === 'livrables') return toggleApercuPanel();
+  const ui = appState.ui;
+  if (view === 'threads' && ui.threadId && ui.threadId !== 'new') {
+    const id = ui.threadId;
+    return api.getThread(id).then(f => {
+      if (appState.activeView !== view || ui.threadId !== id) return;
+      return openLivrable({ target:{ kind:'nexus', threadId:id, projectId:f.projectId || '' } });
+    }).catch(err => notify(err.message, 'err'));
+  }
+  const projectId = ['projects','obsidian'].includes(view) ? ui.selectedProjectId
+    : view === 'missions' ? ui.missionProjectId : view === 'demande' ? ui.demande?.projectId : '';
+  return openLivrable({ target: projectId ? {projectId} : null });
+}
+
+function prepareReply(id, texte, slot) {
+  const ui = appState.ui;
+  ui.threadId = id;
+  ui.threadReplies ||= new Map();
+  ui.threadReplies.set(id, [ui.threadReplies.get(id)?.trimEnd(), texte].filter(Boolean).join('\n\n'));
+  if (['a','b'].includes(slot?.toLowerCase())) {
+    ui.threadTargetFor = id;
+    ui.threadTarget = slot.toLowerCase();
+  }
+  ui.livrableReply = id;
+  navigate('threads');
+}
+
 function buildContext() {
   return {
     // Lu à chaque usage : un écran qui se redessine lui-même après un rafraîchissement voit les données à jour.
@@ -591,14 +711,17 @@ function buildContext() {
     prepareT3: preparerPassage,
     notify,
     refreshState,
+    recheckTools,
     navigate,
     syncHash,
+    openProject,
     quotaGate,
     // « Nouvelle demande », au besoin déjà réglée sur un projet (undefined : on garde le brouillon en cours).
     // extra (1.10.0) : { title, text } pour une demande déjà écrite (« Travailler cette piste »).
     openDemande: (projectId, extra) => {
-      if (projectId !== undefined) presetDemande(buildContext(), projectId, extra);
+      if (projectId !== undefined && !presetDemande(buildContext(), projectId, extra)) return false;
       navigate('demande');
+      return true;
     },
     refreshQuota: loadQuotas,
     openModal: openGenericModal,
@@ -624,8 +747,11 @@ function buildContext() {
       if (appState.data?.missions?.find((m) => m.id === missionId)?.recommendedNodeId) ui.missionNodeId = undefined;
       navigate('missions');
     },
+    openLivrable,
+    prepareReply,
     openRunInHistory: (runId) => {
       appState.ui.selectedHistoryRunId = runId;
+      appState.ui.livrableRunId = runId;
       navigate('library');
     },
     openThread: (threadId) => {
@@ -641,6 +767,7 @@ function buildContext() {
     },
     toggleFocusMode,
     toggleRailMode,
+    toggleSidebar,
     updateNavPills: (home) => afficherPillsNav(home),
     sendIdeaToMission: (ideaId) => {
       const idea = appState.data.ideas.find((i) => i.id === ideaId);
@@ -662,7 +789,7 @@ function renderCurrentView() {
   if (!appState.data) return;
   const container = document.getElementById('view-container');
   const meta = VIEW_META[appState.activeView] || VIEW_META.dashboard;
-  document.getElementById('page-title').textContent = meta.title;
+  document.getElementById('page-title').textContent = meta.title + (appState.data.env?.essai ? ' · Démo locale' : '');
   document.getElementById('page-subtitle').textContent = meta.subtitle;
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -676,17 +803,23 @@ function renderCurrentView() {
   if (!inT3 && appState.ui.focusMode) appState.ui.focusMode = false;
   syncSidebarMode();
   const inDot = appState.activeView === 'dot';
-  container.hidden = inT3 || inDot;
-  container.style.display = inT3 || inDot ? 'none' : '';
+  const inLibrary = appState.activeView === 'livrables';
+  // Au retour de F10, les anciens boutons du fil ne doivent pas redevenir
+  // actifs pendant la lecture de sa nouvelle version.
+  if (container.hidden && appState.activeView === 'threads') container.replaceChildren();
+  container.hidden = inT3 || inDot || inLibrary;
+  container.style.display = container.hidden ? 'none' : '';
+  document.body.classList.toggle('in-livrables', inLibrary);
   montrerT3(inT3, appState.data, ctx);
   showDotView(inDot);
   renderNotes(container,ctx);
+  mountLivrables(ctx);
   if(inT3 && appState.ui.openReport && appState.ui.reportId){
     const {reportProject:projectId,reportId:apercuId}=appState.ui;
     appState.ui.openReport=false;
     ouvrirDansT3({projectId,apercuId},appState.data,ctx).catch(e=>notify(e.message,'err'));
   }
-  if (inT3 || inDot) return;
+  if (inT3 || inDot || inLibrary) return;
   if (appState.activeView === 'dashboard') renderDashboard(container, ctx);
   else if (appState.activeView === 'demande') renderDemande(container, ctx);
   else if (appState.activeView === 'missions') renderMissions(container, ctx);
@@ -700,13 +833,48 @@ function renderCurrentView() {
   else if (appState.activeView === 'library') renderLibrary(container, ctx);
 }
 
+function openProject(id, section = '') {
+  appState.ui.selectedProjectId = id || null;
+  appState.ui.livrableSection = section;
+  navigate('projects');
+}
+
 function navigate(viewName) {
   // Un lien profond ne doit pas choisir une note homonyme dans le projet suivant.
   if (viewName !== 'obsidian' || !appState.ui.vaultSelection) appState.ui.noteRoute = '';
   if (viewName !== 'obsidian') appState.ui.vaultSelection = null;
+  if (viewName !== 'projects') appState.ui.livrableSection = '';
+  if (viewName !== 'livrables') {
+    appState.ui.lvId = '';
+    appState.ui.lvTarget = null;
+    appState.ui.lvDecision = false;
+  }
   appState.activeView = VIEW_META[viewName] ? viewName : 'dashboard';
   document.getElementById('sidebar').classList.remove('open');
   renderCurrentView();
+}
+
+async function recheckTools() {
+  const {ui} = appState;
+  if (ui.localChecking) return;
+  ui.localChecking = true;
+  const source = document.activeElement?.id;
+  const btn = document.getElementById('check-local-tools');
+  if (btn) { btn.disabled = true; btn.textContent = 'Vérification…'; }
+  try {
+    await refreshState({silent:true, force:true});
+    notify('Outils revérifiés.', 'ok');
+  } catch (err) {
+    notify(err.message, 'err');
+  } finally {
+    ui.localChecking = false;
+    if (appState.activeView === 'fleet') {
+      renderCurrentView();
+      if (source === 'check-local-tools' && document.activeElement === document.body) {
+        document.getElementById(source)?.focus({preventScroll:true});
+      }
+    }
+  }
 }
 
 async function refreshState({ silent = false, force = false } = {}) {
@@ -728,39 +896,47 @@ async function refreshState({ silent = false, force = false } = {}) {
 /* Palette Ctrl+K */
 function setupPalette() {
   const modal = document.getElementById('palette-modal');
-  const input = document.getElementById('palette-input');
-  const list = document.getElementById('palette-list');
 
   const getItems = () => {
     const items = [
       {
+        id: 'composer',
         label: 'Atelier (T3) : Nouveau fil avec contexte NEXUS',
         badge: 'Atelier',
         action: () => buildContext().openT3({ compose: true }),
       },
       {
+        id: 'focus',
         label: appState.ui.focusMode ? 'Afficher la barre latérale NEXUS (F9)' : 'Mode Focus : replier la barre latérale (F9)',
         badge: 'Affichage',
         action: () => toggleFocusMode(),
       },
       {
-        label: 'Atelier (T3) : Ouvrir / fermer le panneau Aperçu (F10)',
-        badge: 'Aperçu',
-        action: () => {
-          if (appState.activeView !== 't3') navigate('t3');
-          toggleApercuPanel();
-        },
+        id: 'livrables-fil',
+        label: 'Ouvrir ou fermer les livrables du fil (F10)',
+        badge: 'Livrables',
+        action: toggleLivrables,
       },
       ...Object.entries(VIEW_META).filter(([id])=>id!=='obsidian'||!!appState.data?.obsidian).map(([key, val]) => ({
+        id: 'page:' + key,
+        names: [val.title, ...(navAliases[key] || [])],
         label: `Page : ${val.title}`,
         badge: 'Navigation',
-        action: () => navigate(key),
+        action: () => key === 'livrables' ? openLivrable() : navigate(key),
       })),
+      ...[
+        { id:'preferences', label:'Préférences', names:['préférences', 'réglages'] },
+        { id:'skills', label:'Compétences et skills', names:['compétences', 'skills'] },
+      ].map(item => ({ ...item, badge:'Historique', action: () => {
+        appState.ui.librarySection = item.id;
+        navigate('library');
+      }})),
     ];
     if (appState.data) {
       for (const p of appState.data.projects) {
         if (!p.nodeId || p.nodeId === 'local') {
           items.push({
+            id: 'atelier:' + p.id,
             label: `Atelier (T3) → ${p.name}`,
             badge: 'Ouvrir dans T3',
             action: () => buildContext().openT3({ projectId: p.id }),
@@ -769,6 +945,7 @@ function setupPalette() {
       }
       for (const m of appState.data.missions) {
         items.push({
+          id: 'mission:' + m.id,
           label: `Mission : ${m.title}`,
           badge: m.category || (m.recommendedAgent === 'claude' ? 'Claude' : 'agy'),
           action: () => buildContext().launchMissionById(m.id),
@@ -776,12 +953,10 @@ function setupPalette() {
       }
       for (const p of appState.data.projects) {
         items.push({
+          id: 'projet:' + p.id,
           label: `Fiche projet : ${p.name}`,
           badge: p.tag || 'Projets',
-          action: () => {
-            appState.ui.selectedProjectId = p.id;
-            navigate('projects');
-          },
+          action: () => openProject(p.id),
         });
       }
     }
@@ -789,84 +964,125 @@ function setupPalette() {
     return items;
   };
 
-  const renderList = () => {
-    const q = input.value.trim().toLowerCase();
-    const filtered = getItems().filter((it) => it.label.toLowerCase().includes(q) || it.badge.toLowerCase().includes(q));
-    list.innerHTML = filtered.slice(0, 14).map((it, idx) => `
-      <button class="palette-item ${idx === 0 ? 'active' : ''}" type="button" data-pal-idx="${idx}">
-        <span>${escapeHtml(it.label)}</span>
-        <span class="badge badge-muted">${escapeHtml(it.badge)}</span>
-      </button>
-    `).join('') || '<div class="empty-state">Aucun résultat.</div>';
-
-    list.querySelectorAll('.palette-item').forEach((btn, idx) => {
-      btn.addEventListener('click', () => {
-        modal.classList.add('hidden');
-        filtered[idx]?.action();
-      });
-    });
+  const quand = (d) => (d && Number.isFinite(Date.parse(d)) ? new Date(d).toLocaleDateString('fr-FR') : '');
+  const ouvertures = {
+    t3: ['Fil T3', (r) => buildContext().openT3({ projectId: r.projetId, threadUrl: r.page })],
+    echange: ['Échange IA', (r) => buildContext().openThread(r.id)],
+    livrable: ['Livrable', (r) => openLivrable({ id: r.id })],
+    demande: ['Demande', (r) => buildContext().openRunInHistory(r.id)],
   };
-
-  const open = () => {
-    modal.classList.remove('hidden');
-    input.value = '';
-    renderList();
-    input.focus();
-    refreshNotesPalette().then(()=>{if(!modal.classList.contains('hidden')) renderList();}).catch(()=>{});
-
+  const chercher = async (q, signal) => {
+    const { resultats, indisponibles } = await api.rechercher(q, signal);
+    return {
+      etat: indisponibles.length ? `Sans réponse : ${indisponibles.join(', ')}.` : '',
+      items: resultats.filter((r) => ouvertures[r.type]).map((r) => {
+        const [badge, ouvrir] = ouvertures[r.type];
+        return { id: r.type + ':' + r.id, label: r.titre, badge: r.clos ? badge + ' · clos' : badge,
+          detail: [r.projet, quand(r.date), r.extrait].filter(Boolean).join(' · '), action: () => ouvrir(r) };
+      }),
+    };
   };
-
-  document.getElementById('open-palette-btn').addEventListener('click', open);
-  input.addEventListener('input', renderList);
-  input.addEventListener('keydown', e=>{
-    if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
-    const entries=[...list.querySelectorAll('.palette-item')];
-    if(!entries.length)return;
-    e.preventDefault();
-    const current=entries.findIndex(btn=>btn.classList.contains('active'));
-    if(e.key==='Enter'){entries[Math.max(0,current)]?.click();return;}
-    const next=(current+(e.key==='ArrowDown'?1:-1)+entries.length)%entries.length;
-    entries.forEach((btn,i)=>btn.classList.toggle('active',i===next));
-    entries[next].scrollIntoView({block:'nearest'});
-  });
-  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
-  document.getElementById('generic-modal').addEventListener('click', (e) => {
-    if (e.target.id === 'generic-modal') e.target.classList.add('hidden');
-  });
-
+  const toggle = bindPalette(getItems, refreshNotesPalette, chercher);
   window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]:not(#palette-modal)')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (modal.classList.contains('hidden')) open();
-      else modal.classList.add('hidden');
-    } else if (e.key === 'F9' && appState.activeView === 't3') {
+      if (!e.repeat) toggle();
+    } else if ((e.key === 'F9' || e.key === 'F10') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!modal.classList.contains('hidden') || !document.getElementById('generic-modal').classList.contains('hidden')) return;
+      if (e.key === 'F9' ? appState.activeView !== 't3' : appState.activeView === 'dot') return;
       // F9, pas Ctrl+B : T3 se sert déjà de Ctrl+B. Le pont du relais transmet F9 quand le curseur est dans T3.
       e.preventDefault();
-      toggleFocusMode();
-    } else if (e.key === 'F10' && appState.activeView === 't3') {
-      e.preventDefault();
-      if (!e.repeat) toggleApercuPanel();
-    } else if (e.key === 'Escape') {
-      modal.classList.add('hidden');
-      document.getElementById('generic-modal').classList.add('hidden');
+      if (e.repeat) return;
+      if (e.key === 'F9') toggleFocusMode();
+      else toggleLivrables();
     }
   });
 }
 
+/** Textes commencés avant un rechargement : remis en place, puis gardés au fil de la frappe. */
+function retrouverLesTextes() {
+  const { ui } = appState;
+  ui.threadReplies = new Map(retrouverTous('reponse').map(([id, v]) => [id, String(v.texte || '')]));
+  garder('reponse', () => [...ui.threadReplies].map(([id, texte]) => [id, texte?.trim() ? { texte } : null]));
+  garderLesDemandes(ui);
+  garderLesFiches(ui);
+  declarerTextes(() => textesDesFormulaires(ui));
+  declarerPertes(() => fichiersDesFormulaires(ui));
+  demarrerGarde();
+}
+
+/** Dire une fois ce qui a été retrouvé : un brouillon qu'on ne sait pas là ne sert à rien. */
+function annoncerLesTextes(gardes) {
+  const nom = (id) => appState.data?.projects?.find((p) => p.id === id)?.name;
+  const lignes = [...new Set(gardes.map(({ nom: ecran, id }) => {
+    if (ecran === 'reponse') return 'une réponse dans Échanges IA';
+    if (ecran === 'remarque') return 'une remarque dans Livrables';
+    if (id && !nom(id)) return ''; // projet retiré depuis
+    const pour = id ? ` pour ${nom(id)}` : '';
+    return { demande: 'une demande' + pour, echange: 'un échange' + pour, atelier: 'un fil T3' + pour, fiche: 'l’état ou le journal' + (id ? ` de ${nom(id)}` : '') }[ecran] || '';
+  }).filter(Boolean))];
+  if (lignes.length) notify(`Brouillon retrouvé : ${lignes.slice(0, 3).join(', ')}${lignes.length > 3 ? `, et ${lignes.length - 3} de plus` : ''}.`, 'info');
+}
+
 async function boot() {
+  const gardes = inventaire();
   hydrateIcons(document);
   demarrerTheme();
+  retrouverLesTextes();
+  garderLesTextes();
   demarrerMiseAJour();
   setupPalette();
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => navigate(btn.getAttribute('data-view')));
+    btn.addEventListener('click', () => {
+      const view = btn.getAttribute('data-view');
+      if (view === 'livrables') return openLivrable();
+      navigate(view);
+    });
   });
 
-  document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
-    document.getElementById('sidebar').classList.toggle('open');
+  const sidebar = document.getElementById('sidebar');
+  const prefs = document.getElementById('display-menu');
+  const topbar = document.querySelector('.topbar');
+  const mobile = matchMedia('(max-width:820px)');
+  const layout = () => {
+    const width = topbar.clientWidth;
+    if (!width) return;
+    // Le retour de la barre latérale réduit la largeur utile au-delà de 820 px.
+    // Les libellés complets des commandes occupent alors davantage de place.
+    const group = width < (mobile.matches ? 650 : 910);
+    if (group === prefs.hasAttribute('popover')) return;
+    const trigger = document.getElementById('display-toggle');
+    const active = document.activeElement;
+    topbar.classList.toggle('ux-compact', group);
+    if (group) {
+      if (prefs.contains(active)) trigger.focus({preventScroll:true});
+      prefs.setAttribute('popover', 'auto');
+    } else {
+      if (prefs.matches(':popover-open')) prefs.hidePopover();
+      prefs.removeAttribute('popover');
+      if (active === trigger) prefs.querySelector('button')?.focus({preventScroll:true});
+      else if (prefs.contains(active)) active.focus({preventScroll:true});
+    }
+  };
+  layout();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(layout).observe(topbar);
+  else window.addEventListener('resize', layout);
+  mobile.addEventListener('change', () => { syncSidebarMode(); layout(); });
+  document.getElementById('toggle-sidebar-btn').addEventListener('click', () => toggleSidebar());
+  document.getElementById('close-sidebar').addEventListener('click', () => toggleSidebar(false));
+  document.addEventListener('pointerdown', event => {
+    if (sidebar.classList.contains('open') && !event.target.closest('#sidebar,#toggle-sidebar-btn,#t3-mobile-menu,dialog')) toggleSidebar(false);
   });
+  document.addEventListener('keydown', event => {
+    if (!sidebar.classList.contains('open') || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleSidebar(false);
+    } else trapTab(event, sidebar);
+  }, true);
 
   document.getElementById('quick-mission-btn').addEventListener('click', () => buildContext().openT3());
 
@@ -928,9 +1144,13 @@ async function boot() {
   });
 
   // Outils installés : gardés 10 minutes par le serveur ; un clic sur l'encadré les revérifie.
-  document.getElementById('sidebar-health').addEventListener('click', async () => {
-    await refreshState({ silent: true, force: true }).catch((err) => notify(err.message, 'err'));
-    notify('Outils revérifiés.', 'ok');
+  const health = document.getElementById('sidebar-health');
+  health.addEventListener('click', recheckTools);
+  health.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) recheckTools();
+    }
   });
 
   document.getElementById('t3-quotas')?.addEventListener('click', async (event) => {
@@ -951,6 +1171,7 @@ async function boot() {
 
   try {
     await refreshState({ silent: true });
+    annoncerLesTextes(gardes);
     // L'adresse est relue une fois les données là (#/demande/<projet> a besoin de la liste des projets).
     applyHash();
     renderCurrentView();

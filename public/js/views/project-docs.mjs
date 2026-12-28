@@ -5,7 +5,7 @@
  * - « Documents associés » : aperçus rattachés au projet + fichiers gardés dans data/projets/<id>/documents/.
  * - « Explorateur du dossier » : navigation en lecture seule dans le dossier du projet (secrets & images privées exclus).
  * Tout fichier visualisable s'affiche directement à droite (Markdown/Mermaid/Chart.js, HTML isolé, SVG/image, code),
- * et peut être envoyé en un clic dans le panneau Aperçu de l'Atelier T3 ou ouvert dans un nouvel onglet.
+ * et peut être envoyé en un clic dans le lecteur de Livrables ou ouvert dans un nouvel onglet.
  */
 import { api } from '../api.mjs';
 import { renderDocumentView } from '../apercu-render.mjs';
@@ -15,6 +15,7 @@ import { surTheme } from '../theme.mjs';
 
 let activeViewerController = null;
 let themeUnsub = null;
+let receiptObserver = null;
 
 function formatSize(bytes) {
   if (!bytes) return '0 o';
@@ -103,7 +104,7 @@ export function docsHtml(project, ui) {
       const aps = st.apercus.filter((a) => !q || `${a.titre} ${a.auteur} ${a.sourcePath}`.toLowerCase().includes(q));
       const sav = st.enregistres.filter((d) => !q || d.nom.toLowerCase().includes(q));
       if (aps.length) {
-        rows.push('<div class="muted" style="font-size:0.72rem;font-weight:700;padding:0.2rem 0.25rem;text-transform:uppercase;letter-spacing:0.04em">Aperçus du projet</div>');
+        rows.push('<div class="muted" style="font-size:0.72rem;font-weight:700;padding:0.2rem 0.25rem;text-transform:uppercase;letter-spacing:0.04em">Livrables du projet</div>');
         for (const a of aps) {
           const active = st.selected?.kind === 'apercu' && st.selected.key === a.id;
           rows.push(`
@@ -131,7 +132,7 @@ export function docsHtml(project, ui) {
         }
       }
       if (!rows.length) {
-        return '<div class="empty-state" style="padding:1rem">Aucun document associé pour l’instant. Enregistre un aperçu depuis l’Atelier T3 ou explore le dossier du projet dans l’onglet d’à côté.</div>';
+        return '<div class="empty-state" style="padding:1rem">Aucun document associé pour l’instant. Conserve une réponse dans Livrables ou explore le dossier du projet dans l’onglet d’à côté.</div>';
       }
       return rows.join('');
     }
@@ -196,7 +197,7 @@ export function docsHtml(project, ui) {
             </div>
             ${sel ? `
               <div class="flex-gap">
-                <button type="button" class="btn btn-primary btn-sm" id="pdoc-open-t3" title="Afficher dans le panneau Aperçu de l’Atelier T3"><span class="icon-slot" data-icon="eye"></span> Dans Aperçu (T3)</button>
+                <button type="button" class="btn btn-primary btn-sm" id="pdoc-open-livrable" title="Comparer, annoter ou exporter dans Livrables"><span class="icon-slot" data-icon="eye"></span> Dans Livrables</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="pdoc-open-tab" title="Ouvrir dans un nouvel onglet"><span class="icon-slot" data-icon="external"></span></button>
                 <button type="button" class="btn btn-ghost btn-sm" id="pdoc-download" title="Télécharger ce fichier"><span class="icon-slot" data-icon="save"></span></button>
               </div>` : ''}
@@ -220,11 +221,23 @@ async function mountSelectedViewer(container, st, ctx) {
   if (!host || !st.selected?.doc || st.loadingDoc || st.docError) return;
   activeViewerController?.destroy();
   themeUnsub?.();
-  activeViewerController = await renderDocumentView(host, st.selected.doc, {
+  receiptObserver?.disconnect();
+  const sel = st.selected;
+  const controller = await renderDocumentView(host, sel.doc, {
     rawUrl: st.selected.rawUrl,
     onCopied: () => ctx.notify('Code copié.', 'ok'),
   });
+  if (!host.isConnected || st.selected !== sel) { controller.destroy(); return; }
+  activeViewerController = controller;
   themeUnsub = surTheme(() => activeViewerController?.syncTheme?.());
+  if (sel.kind === 'apercu' && !sel.doc.lu && typeof IntersectionObserver === 'function') {
+    receiptObserver = new IntersectionObserver(([entry], observer) => {
+      if (!entry.isIntersecting || !host.isConnected || st.selected !== sel || document.hidden) return;
+      observer.disconnect();
+      api.updateApercu(sel.key,{lu:true}).then(() => { sel.doc.lu = true; }).catch(() => {});
+    });
+    receiptObserver.observe(host);
+  }
 }
 
 export function bindProjectDocs(container, ctx, project, rerender) {
@@ -267,16 +280,20 @@ export function bindProjectDocs(container, ctx, project, rerender) {
   });
 
   const openDocument = async (loader) => {
+    const request = st.request = (st.request || 0) + 1;
     st.loadingDoc = true;
     st.docError = '';
     rerender();
     try {
-      st.selected = await loader();
+      const next = await loader();
+      if (request === st.request) st.selected = next;
     } catch (err) {
-      st.docError = err.message;
+      if (request === st.request) st.docError = err.message;
     } finally {
-      st.loadingDoc = false;
-      rerender();
+      if (request === st.request) {
+        st.loadingDoc = false;
+        if (ctx.activeView() === 'projects' && ctx.ui.selectedProjectId === project.id) rerender();
+      }
     }
   };
 
@@ -284,7 +301,7 @@ export function bindProjectDocs(container, ctx, project, rerender) {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-pdoc-apercu');
       openDocument(async () => {
-        const doc = await api.getApercu(id, true);
+        const doc = await api.getApercu(id);
         const rawUrl = `/api/apercus/${encodeURIComponent(id)}/rendu`;
         return { kind: 'apercu', key: id, titre: doc.titre, format: doc.format, rawUrl, downloadUrl: `${rawUrl}?telecharger=1`, tabUrl: `/apercu.html?id=${encodeURIComponent(id)}`, doc };
       });
@@ -321,31 +338,23 @@ export function bindProjectDocs(container, ctx, project, rerender) {
     if (st.selected?.downloadUrl) location.assign(st.selected.downloadUrl);
   });
 
-  section.querySelector('#pdoc-open-t3')?.addEventListener('click', async () => {
+  section.querySelector('#pdoc-open-livrable')?.addEventListener('click', async (e) => {
     const sel = st.selected;
-    if (!sel) return;
+    if (!sel || st.loadingDoc) return;
+    const button = e.currentTarget;
+    button.disabled = true;
     try {
-      if (sel.kind === 'apercu') {
-        ctx.openT3({ projectId: project.id, apercuId: sel.key });
-        return;
+      const item = sel.kind === 'apercu' ? { id:sel.key }
+        : sel.kind === 'file' ? await api.pushProjectFileToApercu(project.id, sel.key, sel.titre)
+        : await api.openSavedLivrable(project.id, sel.key);
+      if (sel.kind !== 'apercu') st.loaded = false;
+      if (st.selected === sel && !st.loadingDoc && ctx.ui.selectedProjectId === project.id && ctx.activeView() === 'projects') {
+        await ctx.openLivrable({ id:item.id, projectId:project.id });
       }
-      if (sel.kind === 'file') {
-        const created = await api.pushProjectFileToApercu(project.id, sel.key, sel.titre);
-        ctx.openT3({ projectId: project.id, apercuId: created.id });
-        return;
-      }
-      // Document enregistré dans NEXUS : on le pousse comme aperçu pour l'ouvrir à droite de T3
-      const payload = sel.doc.binary
-        ? null
-        : { titre: sel.titre, format: sel.format, contenu: sel.doc.contenu || '', projectId: project.id, auteur: 'Toi', sourcePath: sel.key };
-      if (!payload) {
-        window.open(sel.tabUrl, '_blank', 'noopener');
-        return;
-      }
-      const created = await api.createApercu(payload);
-      ctx.openT3({ projectId: project.id, apercuId: created.id });
     } catch (err) {
       ctx.notify(err.message, 'err');
+    } finally {
+      button.disabled = false;
     }
   });
 }

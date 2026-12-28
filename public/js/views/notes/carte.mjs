@@ -1,11 +1,10 @@
 import { $, icon, button, esc } from './ui.mjs';
-import { neighbours } from '../../coffre.mjs';
 
 export const linkButton = (note, map = false) =>
   `<button type="button" class="nv-link-card" data-do="n-visit" data-id="${esc(note.id)}" data-file="${esc(note.file)}" ${map ? 'data-map="1"' : ''}>${icon('note')}<span>${esc(note.title)}</span>${icon('arrow')}</button>`;
 
 export function relations(w, n) {
-  const graph = neighbours(n, w.folders, w.notes);
+  const graph = w.index.neighbours(n);
   const links = (title, items) =>
     `<h4>${title}<span>${items.length}</span></h4>${items.map((item) => linkButton(item)).join('') || '<p class="nv-hint">Aucune pour le moment.</p>'}`;
   return `<aside class="nv-related"><div class="nv-row"><strong>Liens de la note</strong><div class="nv-spacer"></div>${button('n-map', 'graph', '', 'Voir sur la carte')}</div>
@@ -18,7 +17,7 @@ export function relations(w, n) {
 
 // Une carte centrée sur la note. Les lignes montrent les liens réels, la couleur distingue le second projet.
 export function graphView(w, n, host) {
-  const graph = neighbours(n, w.folders, w.notes);
+  const graph = w.index.neighbours(n);
   const items = [...new Set([...graph.outbound, ...graph.inbound])];
   host.innerHTML = `<div class="nv-map-view">
     <div class="nv-row"><div><h2>Carte locale</h2><p>Choisis une note pour explorer ses liens.</p></div><div class="nv-spacer"></div>${w.full ? '' : button('n-page', 'book', 'Lire la note')}</div>

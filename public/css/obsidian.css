@@ -1470,6 +1470,26 @@ body.nv {
   display: grid;
   gap: 9px;
 }
+.nv .nc-decision-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+}
+.nv .nc-decision-fields label:first-child,
+.nv .nc-decision-fields label:last-child {
+  grid-column: 1 / -1;
+}
+.nv .nv-dialog .nc-decision-fields textarea {
+  min-height: 76px;
+}
+.nv .nc-decisions summary {
+  cursor: pointer;
+  color: var(--cyan);
+}
+.nv .nc-decisions[open] {
+  max-height: 25dvh;
+  overflow: auto;
+}
 .nv .nc-mode-card {
   display: flex !important;
   flex-direction: row !important;

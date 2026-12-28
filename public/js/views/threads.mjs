@@ -3,12 +3,16 @@ import { connected, newNote } from './obsidian.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { bindMarkdownCopyButtons, escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { copyRich, copyRichMessage } from '../output-tools.mjs';
-import { EFFORT_LABELS, EFFORT_ORDER, EFFORT_SHORT, EFFORT_TIMEOUT_SEC, clampEffort, effortOptionsHtml, findModel, modelOptionsHtml } from '../models.mjs';
+import { EFFORT_LABELS, EFFORT_ORDER, EFFORT_SHORT, EFFORT_TIMEOUT_SEC, clampEffort, effortOptionsHtml, findModel, modelOptionsHtml, threadTimeoutSelection } from '../models.mjs';
 import { JOURNAL_PLACEHOLDER, saveWithCheck } from './project-fiche.mjs';
 import { formatDuration, formatTimeoutChoice, statusInfo } from '../format.mjs';
-import { bindContextBlock, contextBlockHtml, contextPayload, newContextState } from '../attachments-ui.mjs';
+import { fromAdvanced } from './demande.mjs';
+import { describeParts, discardSent, formDraft, projectTarget, targetChanged, touchDraft, useDraft } from '../brouillons.mjs';
+import { bindContextBlock, contextBlockHtml, contextPayload, readingFiles } from '../attachments-ui.mjs';
 import { agentMissingMessage, nodeHasAgent, pickAvailableAgent } from '../node-agents.mjs';
 import { nodeName, projectNodeId, projectOptionsHtml } from '../tag-filter.mjs';
+import { threadWriteMismatch } from '../thread-project.mjs';
+import { highlightSource, showMessageLivrables } from '../sources-livrables.mjs';
 
 /**
  * Page « Conversations » : discussion suivie entre l'utilisateur et une ou deux IA qui gardent chacune
@@ -64,7 +68,7 @@ function timeoutOptionsHtml(selected) {
   const choices = [300, 600, 1200, 2400, 3600];
   if (current && !choices.includes(current)) choices.push(current);
   const auto = `Automatique, selon l’effort (${['low', 'medium', 'high', 'xhigh'].map((e) => `${EFFORT_LABELS[e].split(' (')[0]} ${formatTimeoutChoice(EFFORT_TIMEOUT_SEC[e])}`).join(', ')})`;
-  return `<option value="0" ${current ? '' : 'selected'}>${auto}</option>`
+  return `<option value="0" ${current ? '' : 'selected'} title="${escapeHtml(auto)}" aria-label="${escapeHtml(auto)}">Auto · selon l’effort</option>`
     + choices.sort((x, y) => x - y).map((s) => `<option value="${s}" ${current === s ? 'selected' : ''}>${formatTimeoutChoice(s)} au plus</option>`).join('');
 }
 
@@ -79,9 +83,13 @@ function timeAgo(iso) {
 export function renderThreads(container, ctx) {
   stopLive();
   const { ui } = ctx;
+  const requestedId = ui.threadId;
+  const token = ui.threadRender = Symbol();
+  const active = () => ui.threadRender === token && container.isConnected && ui.threadId === requestedId && (!ctx.activeView || ctx.activeView() === 'threads');
+  // Les corrections en brouillon ne doivent jamais réapparaître dans un autre fil.
+  ui.threadReplies ||= new Map();
   ctx.syncHash?.();
-  if (!ui.threadContext) ui.threadContext = newContextState();
-  if (!ui.threadDraft) ui.threadDraft = {};
+  if (requestedId === 'new' && !ui.threadDraft) useDraft(ui,formDraft(ctx,'',true),true);
   // Page déjà affichée (envoi, tour suivant) : on garde le contenu et la position pendant le chargement,
   // sinon la page remonte tout en haut.
   const scroller = document.scrollingElement || document.documentElement;
@@ -89,20 +97,65 @@ export function renderThreads(container, ctx) {
   if (keepY === null) container.innerHTML = '<div class="card muted">Chargement des fils…</div>';
   api.listThreads()
     .then(async (list) => {
+      if (!active()) return;
       // État de Google Drive (dossiers de Mon Drive/NEXUS) : une fois par affichage de la page.
-      if (!ui.gdrive) ui.gdrive = await api.gdriveStatus().catch(() => ({ available: false, folders: [] }));
+      if (!ui.gdrive) {
+        const drive = await api.gdriveStatus().catch(() => ({ available: false, folders: [] }));
+        if (!active()) return;
+        ui.gdrive = drive;
+      }
       let thread = null;
       // File d'attente (vague 4) : le tour lancé dans la conversation ouverte attend-il encore sa place ?
       const waitingRow = list.find((t) => t.id === ui.threadId && t.queued);
       ui.threadQueued = waitingRow ? { id: waitingRow.id, ahead: waitingRow.queueAhead || 0 } : null;
-      if (ui.threadId && ui.threadId !== 'new') {
+      let error = '';
+      if (requestedId && requestedId !== 'new') {
         // Ouvert dans la page : ses réponses sont lues (l'accueil ne le signale plus).
-        thread = await api.getThread(ui.threadId, true).catch(() => null);
-        if (!thread) ui.threadId = '';
+        thread = await api.getThread(requestedId, true).catch((err) => { error = err.message; return null; });
       }
-      if (!container.isConnected) return;
+      if (!active()) return;
+      if (error) ui.threadId = '';
+      const back = ctx.state.ui?.livrableMessageId || ctx.state.ui?.livrableRunId ? ctx.state.ui : ui;
+      const { livrableMessageId, livrableRunId } = back;
+      const jumping = Boolean(livrableMessageId || livrableRunId);
+      const message = jumping && thread?.messages.find(m =>
+        (!livrableMessageId || m.id === livrableMessageId) && (!livrableRunId || m.runId === livrableRunId));
+      if (message) {
+        ui.threadOpenMsgs ||= {};
+        const open = ui.threadOpenMsgs[thread.id] ||= [];
+        if (!open.includes(message.id)) open.push(message.id);
+      }
       draw(container, ctx, list, thread);
-      if (ui.threadScrollEnd && thread) {
+      if (jumping) {
+        back.livrableMessageId = '';
+        back.livrableRunId = '';
+        ui.threadScrollEnd = false;
+        ui.threadFindJump = false;
+        const target = message && [...container.querySelectorAll('[data-msg-id]')].find(card => card.dataset.msgId === message.id);
+        if (target) highlightSource(target);
+        else {
+          ctx.notify(error || 'Le message d’origine est introuvable dans ce fil.', 'err');
+          if (livrableRunId && ctx.openRunInHistory) {
+            const link = document.createElement('button');
+            link.type = 'button';
+            link.className = 'btn btn-ghost btn-sm';
+            link.textContent = 'Rechercher l’exécution d’origine dans l’historique';
+            link.addEventListener('click', () => {
+              ui.livrableRunId = livrableRunId;
+              ctx.openRunInHistory(livrableRunId);
+            });
+            container.querySelector('#thread-main').prepend(link);
+            highlightSource(link);
+          }
+        }
+      } else if (error) {
+        ctx.notify(error, 'err');
+      } else if (thread && ui.livrableReply === thread.id && container.querySelector('#thread-reply')) {
+        ui.livrableReply = '';
+        ui.threadScrollEnd = false;
+        ui.threadFindJump = false;
+        highlightSource(container.querySelector('#thread-reply'));
+      } else if (ui.threadScrollEnd && thread) {
         // Après un envoi : on descend sur la réponse en cours (ou le dernier message).
         ui.threadScrollEnd = false;
         ui.threadFindJump = false;
@@ -116,7 +169,7 @@ export function renderThreads(container, ctx) {
         scroller.scrollTop = keepY;
       }
     })
-    .catch((err) => { container.innerHTML = `<div class="card">${escapeHtml(err.message)}</div>`; });
+    .catch((err) => { if (active()) container.innerHTML = `<div class="card">${escapeHtml(err.message)}</div>`; });
 }
 
 function emptyConsultHtml(list) {
@@ -134,7 +187,6 @@ function emptyConsultHtml(list) {
       </div>
       <div class="flex-gap">
         <button class="btn btn-primary btn-sm" type="button" id="thread-go-t3"><span class="icon-slot" data-icon="terminal"></span> Ouvrir l’Atelier (T3)</button>
-        <button class="btn btn-ghost btn-sm" type="button" id="thread-open-advanced"><span class="icon-slot" data-icon="plus"></span> Nouvel échange deux IA / Gemini Drive</button>
       </div>
     </div>`;
 }
@@ -148,10 +200,10 @@ function draw(container, ctx, list, thread) {
       <div class="card threads-list" style="display:grid;gap:0.75rem;align-content:start">
         <div class="card-header" style="margin-bottom:0">
           <h2 class="card-title"><span class="icon-slot" data-icon="messages"></span> Échanges IA</h2>
-          <button class="btn btn-ghost btn-sm" type="button" id="thread-ask-btn"><span class="icon-slot" data-icon="plus"></span> Demande ponctuelle</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="thread-ask-btn"><span class="icon-slot" data-icon="plus"></span> Nouvelle demande</button>
         </div>
         <p class="muted" style="margin:0;font-size:0.78rem">Fils utilisés par tes IA entre elles (<code>nexus.mjs</code>).
-          <button class="btn-link" type="button" id="thread-new-btn">Formulaire avancé (deux IA, Gemini Drive)</button></p>
+          ${showForm ? '' : '<button class="btn-link" type="button" id="thread-new-btn">Échange à deux IA / Gemini Drive</button>'}</p>
         <div class="thread-tools">
           <input type="text" inputmode="search" id="thread-search" value="${escapeHtml(ui.threadSearch || '')}" placeholder="Chercher dans les échanges (titre ou texte)" aria-label="Chercher dans les échanges">
           <div class="choice-row" id="thread-filters" role="group" aria-label="Filtrer les échanges">${filtersHtml(list, ui)}</div>
@@ -162,12 +214,11 @@ function draw(container, ctx, list, thread) {
     </section>`;
   hydrateIcons(container);
 
-  container.querySelector('#thread-new-btn').addEventListener('click', () => { ui.threadId = 'new'; renderThreads(container, ctx); });
-  container.querySelector('#thread-open-advanced')?.addEventListener('click', () => { ui.threadId = 'new'; renderThreads(container, ctx); });
+  container.querySelector('#thread-new-btn')?.addEventListener('click', () => { ui.threadId = 'new'; renderThreads(container, ctx); });
   container.querySelector('#thread-go-t3')?.addEventListener('click', () => ctx.openT3?.());
-  container.querySelector('#thread-ask-btn').addEventListener('click', () => ctx.openDemande(thread?.projectId || undefined));
+  container.querySelector('#thread-ask-btn').addEventListener('click', () => showForm ? fromAdvanced(ctx) : ctx.openDemande(thread ? thread.projectId || '' : undefined));
   // Téléphone : un seul panneau à la fois, ce bouton revient à la liste des fils.
-  container.querySelector('#thread-back')?.addEventListener('click', () => { ui.threadId = ''; renderThreads(container, ctx); });
+  if (!showForm) container.querySelector('#thread-back')?.addEventListener('click', () => { ui.threadId = ''; renderThreads(container, ctx); });
   bindList(container, ctx, list, thread?.id || '');
   if (showForm) bindNewThread(container, ctx);
   else if (thread) bindThread(container, ctx, thread);
@@ -179,10 +230,10 @@ function participantDraft(ctx, slot) {
   const { ui, state } = ctx;
   const d = ui.threadDraft;
   const fallback = slot === 'a' ? { agent: 'agy', nodeId: 'local' } : { agent: 'claude', nodeId: 'local' };
-  const nodeId = state.nodes.some((n) => n.id === d[`${slot}Node`]) ? d[`${slot}Node`] : fallback.nodeId;
-  const node = state.nodes.find((n) => n.id === nodeId);
+  const nodeId = d[`${slot}Node`] || fallback.nodeId;
+  const node = state.nodes.find(n => n.id === nodeId && (n.type !== 'ssh' || n.remoteOs !== 'linux'));
   if (d[`${slot}Agent`] === GDRIVE) return { agent: GDRIVE, nodeId, node, model: '', effort: '' };
-  const agent = pickAvailableAgent(node, d[`${slot}Agent`] || fallback.agent);
+  const agent = d[`${slot}Agent`] || pickAvailableAgent(node, fallback.agent);
   const model = agent === d[`${slot}Agent`] ? (d[`${slot}Model`] || '') : '';
   return { agent, nodeId, node, model, effort: d[`${slot}Effort`] || 'medium' };
 }
@@ -192,9 +243,11 @@ const THREAD_AGENT_LABELS = { agy: 'Gemini (Antigravity)', claude: 'Claude Code'
 function participantFormHtml(ctx, slot) {
   const { state } = ctx;
   const p = participantDraft(ctx, slot);
+  // Conserver le destinataire affiché, même si les outils changent entre deux rafraîchissements.
+  ctx.ui.threadDraft[slot + 'Agent'] = p.agent;
   const agentOpt = (agent) => nodeHasAgent(p.node, agent)
     ? `<option value="${agent}" ${p.agent === agent ? 'selected' : ''}>${THREAD_AGENT_LABELS[agent]}</option>`
-    : `<option value="${agent}" disabled title="${escapeHtml(agentMissingMessage(p.node, agent))}">${THREAD_AGENT_LABELS[agent]} — absent de cette machine</option>`;
+    : `<option value="${agent}" ${p.agent === agent ? 'selected' : ''} disabled title="${escapeHtml(agentMissingMessage(p.node, agent))}">${THREAD_AGENT_LABELS[agent]} — absent de cette machine</option>`;
   // Fils : Claude seulement sur ce PC, Gemini sur ce PC ou un PC Windows distant.
   const usable = (n) => n.type !== 'ssh' || n.remoteOs !== 'linux';
   const driveOpt = `<option value="${GDRIVE}" ${p.agent === GDRIVE ? 'selected' : ''}>Gemini dans Google Drive (quota de l’appli)</option>`;
@@ -217,7 +270,7 @@ function participantFormHtml(ctx, slot) {
       <div class="form-row">
         <div class="field">
           <label for="thread-${slot}-node">Machine</label>
-          <select id="thread-${slot}-node">${state.nodes.filter(usable).map((n) => `<option value="${escapeHtml(n.id)}" ${n.id === p.nodeId ? 'selected' : ''}>${escapeHtml(n.name)}</option>`).join('')}</select>
+          <select id="thread-${slot}-node">${p.node ? '' : '<option selected disabled value="">Machine indisponible · Choisis-en une autre</option>'}${state.nodes.filter(usable).map((n) => `<option value="${escapeHtml(n.id)}" ${n.id === p.nodeId ? 'selected' : ''}>${escapeHtml(n.name)}</option>`).join('')}</select>
         </div>
         <div class="field">
           <label for="thread-${slot}-agent">IA</label>
@@ -243,20 +296,21 @@ function newThreadHtml(ctx) {
   const hasPortable = state.nodes.some((n) => n.id === PORTABLE_PRESET.a.nodeId);
   return `
     <div class="card" style="display:grid;gap:0.85rem">
+      <div class="flex-gap ux-thread-nav">
+        <button type="button" class="btn btn-ghost btn-sm mobile-only" id="thread-back" aria-label="Retour à la liste des échanges">← Échanges</button>
+        <button type="button" class="btn btn-ghost btn-sm mobile-only" id="thread-to-simple">Nouvelle demande</button>
+      </div>
       <div class="card-header" style="margin-bottom:0">
-        <h2 class="card-title"><button class="btn btn-ghost btn-sm mobile-only" type="button" id="thread-back" aria-label="Retour à la liste des conversations">← Conversations</button><span class="icon-slot" data-icon="plus"></span> Formulaire avancé : deux IA</h2>
+        <h2 class="card-title"><span class="icon-slot" data-icon="messages"></span> Échange à deux IA / Gemini Drive</h2>
         ${hasPortable ? '<button class="btn btn-ghost btn-sm" type="button" id="thread-preset">Gemini (portable) ↔ Claude (ce PC)</button>' : ''}
       </div>
-      <div class="field">
-        <label for="thread-title">Titre (facultatif)</label>
-        <input type="text" id="thread-title" value="${escapeHtml(d.title || '')}" placeholder="Ex. Révision chapitre 4 GRCF">
-      </div>
-      <div class="grid-2">${participantFormHtml(ctx, 'a')}${participantFormHtml(ctx, 'b')}</div>
+      ${targetChanged(d,state.projects) ? `<div role="alert" class="ux-warning">Le projet est absent ou son dossier a changé. Vérifie la destination avant de continuer.
+        ${state.projects.some(p=>p.id === d.projectId) ? `<button type="button" class="btn btn-ghost" id="thread-rebind">Utiliser le nouveau dossier · ${escapeHtml(state.projects.find(p=>p.id === d.projectId).path)}</button>` : ''}</div>` : ''}
       <div class="form-row">
         <div class="field">
           <label for="thread-project">Projet (facultatif)</label>
-          <select id="thread-project"><option value="">Aucun projet</option>${projectOptionsHtml(state.projects, state.nodes, d.projectId || '')}</select>
-          <span class="muted" style="font-size:0.72rem">Dossier de travail de l’IA qui tourne sur la machine du projet, fixé pour tout le fil. Nécessaire pour autoriser des modifications de fichiers sur ce PC.</span>
+          <select id="thread-project">${d.projectId && !state.projects.some(p=>p.id===d.projectId) ? '<option selected disabled>Projet introuvable</option>' : ''}<option value="">Aucun projet</option>${projectOptionsHtml(state.projects, state.nodes, d.projectId || '')}</select>
+          <span class="muted ux-thread-info">Chaque projet retrouve son propre brouillon. Son dossier de travail reste fixe pendant l’échange.</span>
           <label class="flex-gap ${d.projectId ? '' : 'hidden'}" id="thread-project-context-row" style="font-size:0.78rem;cursor:pointer" title="NEXUS écrit au premier tour de chaque IA l’état du projet, ses consignes permanentes et les fichiers à lire (voir la fiche du projet).">
             <input type="checkbox" id="thread-project-context" ${d.noProjectContext ? '' : 'checked'}> Donner aux IA le contexte du projet (état, consignes, fichiers à lire)
           </label>
@@ -264,15 +318,20 @@ function newThreadHtml(ctx) {
         <div class="field">
           <label for="thread-timeout">Délai max par tour</label>
           <select id="thread-timeout">${timeoutOptionsHtml(d.timeoutSec)}</select>
-          <span class="muted" style="font-size:0.72rem">Passé ce délai, la réponse est coupée : ce qui est écrit est gardé et tu peux la faire continuer.</span>
+          <span class="muted ux-thread-info">La réponse s’arrête à cette limite. Tu peux reprendre là où elle s’est arrêtée.</span>
         </div>
       </div>
+      <div class="field">
+        <label for="thread-title">Titre (facultatif)</label>
+        <input type="text" id="thread-title" value="${escapeHtml(d.title || '')}" placeholder="Ex. Révision chapitre 4 GRCF">
+      </div>
+      <div class="grid-2">${participantFormHtml(ctx, 'a')}${participantFormHtml(ctx, 'b')}</div>
       ${['a', 'b'].some((s) => participantDraft(ctx, s).agent === GDRIVE) ? driveFolderFieldHtml(ui) : ''}
-      ${contextBlockHtml('thread', ui.threadContext)}
       <div class="field">
         <label for="thread-text">Premier message</label>
         <textarea id="thread-text" style="min-height:110px" placeholder="Ta demande. Elle part à l’IA choisie ci-dessous ; l’autre la verra quand tu lui passeras la balle (ou pendant l’échange automatique).">${escapeHtml(d.text || '')}</textarea>
       </div>
+      ${contextBlockHtml('thread', d.pieces)}
       <div class="form-row">
         <div class="field">
           <label for="thread-target">Envoyer d’abord à</label>
@@ -283,6 +342,7 @@ function newThreadHtml(ctx) {
           <select id="thread-auto">${autoOptionsHtml(d.autoTurns ?? 0)}</select>
         </div>
       </div>
+      <div class="ux-parts" id="thread-parts" role="status"></div>
       <div class="flex-gap"><button class="btn btn-primary" type="button" id="thread-start"><span class="icon-slot" data-icon="play"></span> Démarrer le fil</button></div>
     </div>`;
 }
@@ -309,11 +369,41 @@ function autoOptionsHtml(selected) {
 function bindNewThread(container, ctx) {
   const { ui, notify } = ctx;
   const d = ui.threadDraft;
-  const rerender = () => renderThreads(container, ctx);
+  const active = () => ui.threadId === 'new' && ui.threadDraft === d && ctx.activeView() === 'threads';
+  const refresh = () => {
+    if (!active()) return;
+    const button = container.querySelector('#thread-start');
+    if (!button) return;
+    const project = ctx.state.projects.find(p=>p.id===d.projectId);
+    const participants = ['a','b'].map(slot => participantDraft(ctx,slot));
+    const label = p => p.agent === GDRIVE ? 'Gemini Drive' :
+      THREAD_AGENT_LABELS[p.agent] + ' sur ' + (p.node?.name || 'machine indisponible');
+    const first = d.target === 'b' ? 1 : 0;
+    const drive = participants.some(p=>p.agent === GDRIVE);
+    container.querySelector('#thread-parts').textContent = [
+      project?.name || (d.projectId ? 'Projet introuvable' : 'Aucun projet'),
+      'Premier destinataire · ' + label(participants[first]),
+      participants[first].agent !== GDRIVE && (d.timeoutSec ? formatTimeoutChoice(d.timeoutSec) + ' au plus par tour' : 'Délai automatique'),
+      'Autre IA · ' + label(participants[1-first]),
+      d.autoTurns ? 'Échange automatique, ' + d.autoTurns + ' tours au plus' : 'Relais manuel',
+      describeParts(d),
+      drive && ('Le contexte et les fichiers seront copiés dans Google Drive' + (d.driveFolder ? ' · ' + d.driveFolder : '')),
+    ].filter(Boolean).join(' · ');
+    button.disabled = Boolean(d.busy || readingFiles(d.pieces) || targetChanged(d,ctx.state.projects) ||
+      participants.some(p=>p.agent !== GDRIVE && !p.node));
+  };
+  const rerender = () => {
+    const focus = document.activeElement?.id;
+    const main = container.querySelector('#thread-main');
+    main.innerHTML = newThreadHtml(ctx);
+    hydrateIcons(main);
+    bindNewThread(container,ctx);
+    if (focus && main.contains(document.getElementById(focus))) document.getElementById(focus).focus({preventScroll:true});
+  };
   const saveFields = () => {
     d.title = container.querySelector('#thread-title').value;
     d.text = container.querySelector('#thread-text').value;
-    d.projectId = container.querySelector('#thread-project').value;
+    touchDraft(d);
     d.noProjectContext = !container.querySelector('#thread-project-context').checked;
     d.timeoutSec = Number(container.querySelector('#thread-timeout').value) || 0;
     d.target = container.querySelector('#thread-target').value;
@@ -325,16 +415,20 @@ function bindNewThread(container, ctx) {
       d[`${slot}Effort`] = container.querySelector(`#thread-${slot}-effort`).value;
     }
   };
-  bindContextBlock(container, 'thread', ui.threadContext, notify);
+  refresh();
+  container.querySelector('#thread-back')?.addEventListener('click', () => { ui.threadId = ''; renderThreads(container, ctx); });
+  container.querySelector('#thread-to-simple')?.addEventListener('click', () => fromAdvanced(ctx));
+  container.querySelector('#thread-rebind')?.addEventListener('click',()=>{
+    d.destination = projectTarget(ctx.state.projects.find(p=>p.id===d.projectId));
+    rerender();
+  });
+  bindContextBlock(container, 'thread', d.pieces, notify, () => { touchDraft(d); refresh(); });
   ['#thread-title', '#thread-text', '#thread-project-context', '#thread-timeout', '#thread-target', '#thread-auto', '#thread-drive-folder'].forEach((sel) => {
-    container.querySelector(sel)?.addEventListener('change', saveFields);
+    const field = container.querySelector(sel);
+    field?.addEventListener(field.matches('textarea,input[type=text]') ? 'input' : 'change', () => { saveFields(); refresh(); });
   });
   container.querySelector('#thread-project').addEventListener('change', (e) => {
-    saveFields();
-    // IA proposée d'abord par le projet : elle préremplit l'IA A, qui reste modifiable.
-    const pref = ctx.state.projects.find((x) => x.id === e.target.value)?.context?.preferred;
-    if (pref?.agent) { d.aAgent = pref.agent; d.aModel = pref.model || ''; }
-    if (pref?.effort) d.aEffort = pref.effort;
+    useDraft(ui,formDraft(ctx,e.target.value,true),true);
     rerender();
   });
   container.querySelector('#thread-preset')?.addEventListener('click', () => {
@@ -358,13 +452,21 @@ function bindNewThread(container, ctx) {
       saveFields();
     });
   }
+  for (const slot of ['a','b']) container.querySelector(`#thread-${slot}-effort`)?.addEventListener('change', saveFields);
   container.querySelector('#thread-start').addEventListener('click', async (e) => {
+    if (!active() || d.busy || readingFiles(d.pieces) || targetChanged(d,ctx.state.projects)) return;
     saveFields();
     if (!d.text.trim()) return notify('Écris le premier message du fil.', 'err');
     const a = participantDraft(ctx, 'a');
     const b = participantDraft(ctx, 'b');
+    for (const p of [a,b]) {
+      if (p.agent !== GDRIVE && !p.node) return notify('Choisis une machine disponible pour cette IA.', 'err');
+      if (p.agent !== GDRIVE && !nodeHasAgent(p.node,p.agent)) return notify(agentMissingMessage(p.node,p.agent),'err');
+    }
     if (!ctx.quotaGate(e.currentTarget, (d.target === 'b' ? b : a).agent === 'agy')) return;
-    e.currentTarget.disabled = true;
+    const revision = d.revision;
+    d.busy = true;
+    refresh();
     try {
       const res = await api.createThread({
         title: d.title,
@@ -372,6 +474,7 @@ function bindNewThread(container, ctx) {
         target: d.target,
         autoTurns: d.autoTurns,
         projectId: d.projectId,
+        expectedProject: d.destination,
         noProjectContext: Boolean(d.projectId && d.noProjectContext),
         timeoutSec: d.timeoutSec,
         driveFolder: d.driveFolder || '',
@@ -379,19 +482,23 @@ function bindNewThread(container, ctx) {
           a: { agent: a.agent, nodeId: a.nodeId, model: a.model, effort: d.aEffort || a.effort },
           b: { agent: b.agent, nodeId: b.nodeId, model: b.model, effort: d.bEffort || b.effort },
         },
-        ...contextPayload(ui.threadContext),
+        ...contextPayload(d.pieces),
       });
-      ui.threadId = res.thread.id;
-      ui.threadScrollEnd = true;
-      ui.threadDraft = { aNode: a.nodeId, aAgent: a.agent, bNode: b.nodeId, bAgent: b.agent, driveFolder: d.driveFolder };
-      ui.threadContext = newContextState();
+      const here = active();
+      const cleared = discardSent(ui,d,revision,true);
       ui.gdrive = null;
-      notify(res.thread.drive ? 'Fil démarré : à toi de lancer Gemini dans Google Drive.' : 'Fil démarré.', 'ok');
-      if (res.thread.drive) navigator.clipboard?.writeText(GDRIVE_PHRASE).catch(() => {});
-      renderThreads(container, ctx);
+      notify(res.thread.drive ? 'Fil démarré. Lance Gemini dans Google Drive pour poursuivre.' : 'Fil démarré.', 'ok');
+      if (here && cleared) {
+        ui.threadId = res.thread.id;
+        ui.threadScrollEnd = true;
+        if (res.thread.drive) navigator.clipboard?.writeText(GDRIVE_PHRASE).catch(() => {});
+        renderThreads(container, ctx);
+      }
     } catch (err) {
       notify(err.message, 'err');
-      e.currentTarget.disabled = false;
+    } finally {
+      d.busy = false;
+      refresh();
     }
   });
 }
@@ -439,6 +546,8 @@ function editInfo(ctx, thread, slot) {
   const node = state.nodes.find((n) => n.id === p.nodeId);
   const dir = p.cwd || (node?.type === 'ssh' ? node.defaultCwd : '');
   if (!dir) return { allowed: false, reason: 'Aucun dossier connu : choisis un projet sur sa machine à la création du fil.' };
+  const mismatch = threadWriteMismatch(thread.projectId, p, project);
+  if (mismatch) return { allowed: false, reason: mismatch };
   return { allowed: true, dir, snapshotProject: project && p.cwd && projectNodeId(project) === 'local' ? project : null };
 }
 
@@ -449,6 +558,8 @@ function askInfo(ctx, thread, slot) {
   const node = ctx.state.nodes.find((n) => n.id === p.nodeId);
   if (p.agent !== 'claude' || node?.type === 'ssh') return { allowed: false, reason: 'seulement avec Claude sur ce PC (pour Gemini, passe par Claude).' };
   if (project?.editPolicy === 'none') return { allowed: false, reason: `projet « ${project.name} » réglé « édition : aucune ».` };
+  const mismatch = threadWriteMismatch(thread.projectId, p, project);
+  if (mismatch) return { allowed: false, reason: mismatch };
   return { allowed: true };
 }
 
@@ -483,7 +594,7 @@ function messageHtml(ctx, thread, m) {
       <span class="flex-gap">${badges}<span class="muted" style="font-size:0.72rem">${m.durationMs ? `${formatDuration(m.durationMs)} · ` : ''}${fs.long ? `${pagesOf(m.text)} pages · ` : ''}${escapeHtml(timeAgo(m.at))}</span>
         <button class="btn btn-ghost btn-sm" type="button" data-copy-msg="${escapeHtml(m.id)}" title="Copier avec la mise en forme"><span class="icon-slot" data-icon="copy"></span></button></span>
     </div>
-    ${body}${thinking}</div>`;
+    ${body}<div class="msg-foot" data-livrables-msg="${escapeHtml(m.id)}" hidden></div>${thinking}</div>`;
 }
 
 /** Replis « réflexion » ouverts : restent ouverts quand la page se redessine. */
@@ -617,7 +728,7 @@ function threadHtml(ctx, thread) {
       <div class="card thread-composer" id="thread-composer">
         <div class="field">
           <label for="thread-reply">${two ? 'Ton message (facultatif si tu passes juste la balle)' : `Ta réponse à ${escapeHtml(pLabel(thread.participants.a))}`}</label>
-          <textarea id="thread-reply" placeholder="${two ? 'Réponds, précise, ou laisse vide : l’IA choisie recevra ce que l’autre a dit depuis son dernier tour.' : 'Écris la suite. Ctrl + Entrée pour envoyer.'}">${escapeHtml(ui.threadReply || '')}</textarea>
+          <textarea id="thread-reply" placeholder="${two ? 'Réponds, précise, ou laisse vide : l’IA choisie recevra ce que l’autre a dit depuis son dernier tour.' : 'Écris la suite. Ctrl + Entrée pour envoyer.'}">${escapeHtml(ui.threadReplies.get(thread.id) || '')}</textarea>
         </div>
         <details id="thread-opts" ${ui.threadOptsOpen ? 'open' : ''}>
           <summary class="muted">Options de ce tour : temps laissé, droits de l’IA${two ? ', échange automatique' : ''}</summary>
@@ -629,7 +740,7 @@ function threadHtml(ctx, thread) {
               </div>
               <div class="field">
                 <label for="thread-turn-timeout">Délai max par tour (gardé pour les tours suivants)</label>
-                <select id="thread-turn-timeout">${timeoutOptionsHtml(thread.timeoutSec === 300 ? 0 : thread.timeoutSec)}</select>
+                <select id="thread-turn-timeout">${timeoutOptionsHtml(threadTimeoutSelection(thread))}</select>
               </div>
             </div>
             <div style="display:grid;gap:0.35rem;border:1px dashed rgba(245,158,11,0.45);border-radius:8px;padding:0.55rem 0.7rem">
@@ -846,7 +957,7 @@ function bindThread(container, ctx, thread) {
   });
 
   const reply = container.querySelector('#thread-reply');
-  reply?.addEventListener('input', () => { ui.threadReply = reply.value; });
+  reply?.addEventListener('input', () => { ui.threadReplies.set(thread.id, reply.value); });
   reply?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); container.querySelector('#thread-send')?.click(); }
   });
@@ -882,7 +993,7 @@ function bindThread(container, ctx, thread) {
     if (!ctx.quotaGate(btn, usesAgy(payload.target))) return;
     // Délai changé dans le menu : envoyé avec le tour (0 = automatique, rien à envoyer si rien n'a changé).
     const wanted = turnTimeout();
-    const currentTimeout = thread.timeoutSec === 300 ? 0 : (thread.timeoutSec || 0);
+    const currentTimeout = threadTimeoutSelection(thread);
     if (wanted !== currentTimeout) payload.timeoutSec = wanted || -1;
     // Effort changé à la main à côté d'« Envoyer » : il part avec ce tour (pour l'IA à qui le menu se rapporte).
     const effortSel = container.querySelector('#thread-effort');
@@ -895,7 +1006,7 @@ function bindThread(container, ctx, thread) {
       const res = await api.threadTurn(thread.id, payload);
       if (res?.thread?.drive) navigator.clipboard?.writeText(GDRIVE_PHRASE).catch(() => {});
       ui.threadScrollEnd = true;
-      ui.threadReply = '';
+      if (payload.text === ui.threadReplies.get(thread.id)) ui.threadReplies.delete(thread.id);
       ui.threadTarget = '';
       reload();
     } catch (err) {
@@ -910,8 +1021,8 @@ function bindThread(container, ctx, thread) {
     if (edit && container.querySelector('#thread-snapshot')?.checked) {
       const ed = editInfo(ctx, thread, target);
       try {
-        await api.createSnapshot(ed.snapshotProject.id, `Avant modification par le fil « ${thread.title} »`);
-        notify('Snapshot fait.', 'ok');
+        const snap = await api.createSnapshot(ed.snapshotProject.id, `Avant modification par le fil « ${thread.title} »`);
+        notify(snap.incomplet ? `Snapshot fait, mais incomplet : ${snap.incomplet}.` : 'Snapshot fait.', snap.incomplet ? 'err' : 'ok');
       } catch (err) {
         return notify(`Snapshot impossible : ${err.message}`, 'err');
       }
@@ -1166,6 +1277,10 @@ function applyFind(container, thread, q) {
 /** Conversation ouverte : replier et déplier, chercher, garder une réponse, archiver. */
 function bindReading(container, ctx, thread) {
   const { ui, notify } = ctx;
+  const messages = new Map(thread.messages.map(m => [m.id, m]));
+  container.querySelectorAll('[data-livrables-msg]').forEach((host) => {
+    showMessageLivrables(host, ctx, thread, messages.get(host.dataset.livrablesMsg));
+  });
   if (connected(ctx, thread.projectId)) {
     container.querySelectorAll('[data-msg-id]').forEach(card => {
       const foot = card.querySelector('.msg-foot');

@@ -27,7 +27,15 @@ export function panel(bindings) {
     passages = [],
     projectId = '';
   const paired = () => !!key && Date.now() < until;
-  const clearPair = () => {
+  const checkPassages = (id, expected) => {
+    if (expected === undefined) return;
+    const pending = paired() && (!id || id === projectId) ? passages.map((p) => p.id) : [];
+    if (!Array.isArray(expected) || expected.length !== pending.length ||
+        expected.some((value, i) => value !== pending[i]))
+      throw bad('Les passages ont changé. Rouvre « À relire » avant de déconnecter.', 409);
+  };
+  const clearPair = (id) => {
+    if (id && id !== projectId) return;
     code = '';
     deadline = 0;
     key = '';
@@ -54,6 +62,7 @@ export function panel(bindings) {
       if (!paired() || !sameSecret(auth?.startsWith('Bearer ') ? auth.slice(7) : '', key))
         throw bad('Association requise.', 403);
       if (b.action === 'deconnecter') {
+        if (b.projectId !== undefined && b.projectId !== projectId) throw bad('Projet non associé.', 403);
         clearPair();
         signal();
         return { ok: true };
@@ -91,6 +100,7 @@ export function panel(bindings) {
     }
     if (route === 'code') {
       await bindings.context(b.projectId);
+      if (paired()) throw bad('Délie d’abord le panneau déjà associé.', 409);
       clearPair();
       projectId = b.projectId;
       attempts = 0;
@@ -99,22 +109,26 @@ export function panel(bindings) {
       return { code, deadline };
     }
     if (route === 'delier') {
+      if (b.projectId !== undefined && b.projectId !== projectId) throw bad('L’association a changé.', 409);
+      checkPassages(b.projectId, b.passages);
       clearPair();
       signal();
       return { ok: true };
     }
     if (route === 'boite') {
-      if (paired())
+      let available = paired();
+      if (available)
         try {
           await bindings.context(projectId);
         } catch {
-          clearPair();
+          // Une défaillance temporaire du coffre suspend l'affichage sans effacer la sélection.
+          available = false;
         }
       return {
-        paired: paired(),
-        projectId: paired() ? projectId : '',
-        active: paired() ? active : null,
-        passages: paired() ? passages : [],
+        paired: available,
+        projectId: available ? projectId : '',
+        active: available ? active : null,
+        passages: available ? passages : [],
         proposals: await bindings.memory.pending(),
       };
     }
@@ -125,5 +139,5 @@ export function panel(bindings) {
     }
     throw bad('Commande inconnue.', 404);
   };
-  return { act, clearPair };
+  return { act, clearPair, checkPassages };
 }

@@ -113,9 +113,7 @@ export class Store {
           'Impossible de déplacer ce souvenir.',
           403,
         );
-      const dup = d.memories.find(
-        (m) => hash(memoryScope(m)) === hash(scope) && norm(m.text) === norm(value),
-      );
+      const dup = d.memories.find((m) => hash(memoryScope(m)) === hash(scope) && norm(m.text) === norm(value));
       check(!dup || dup === prior, 'Souvenir déjà enregistré.', 409);
       check(prior || d.memories.length < 500, 'Limite de 500 souvenirs. Supprime les entrées inutiles.');
       const item = {

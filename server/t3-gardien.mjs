@@ -4,7 +4,7 @@
  * Le gardien existant relance NEXUS ; NEXUS ouvre le relais, lance T3 s'il ne répond pas, et le relance s'il tombe.
  * - T3 est DÉTACHÉ : un redémarrage de NEXUS ne coupe pas une IA qui travaille. NEXUS le retrouve en revenant.
  * - 5 relances en 10 min : pause de 10 min (même règle que le gardien), ou bouton « Relancer ».
- * - T3 vivant mais muet pendant 60 s : fermé (après vérification que ce processus est bien NOTRE t3.exe), puis relancé.
+ * - T3 muet pendant 60 s : vérifier le processus et l’absence de travail avant toute fermeture.
  * - Journal : data/logs/t3.log. La sortie normale de T3 n'est pas gardée : elle contient un jeton de connexion.
  * Si T3 est absent ou en panne, le reste de NEXUS marche comme avant.
  */
@@ -14,15 +14,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOST, ROOT_DIR, getDataPaths } from './config.mjs';
 import { createT3Relay } from './t3-relais.mjs';
-import { t3Config, t3Env, t3Program } from './t3-config.mjs';
+import { epinglerVersion, versionPourBase } from './t3-base.mjs';
+import { diagnosticT3, t3Config, t3Env, t3Program, verifierEcritureT3 } from './t3-config.mjs';
 
-const DEFAULTS = { veilleMs: 10000, attenteMs: 1000, sondeTimeoutMs: 8000, echecsAvantMuet: 2, demarrageMax: 60000, muetMax: 60000, relancesMax: 5, fenetreMs: 10 * 60000, pauseMs: 10 * 60000 };
+const DEFAULTS = { veilleMs: 10000, attenteMs: 1000, sondeTimeoutMs: 8000, echecsAvantMuet: 2, demarrageMax: 60000, demarrageLong: 30 * 60000, muetMax: 60000, relancesMax: 5, fenetreMs: 10 * 60000, pauseMs: 10 * 60000 };
 let opts = { ...DEFAULTS };
 let timer = null;
 let running = false;
 let relay = null;
 let nexusPort = 0;
 let ticking = null;
+let redemarrage = null;
 
 const fresh = () => ({ etat: 'arret', detail: '', depuis: new Date().toISOString(), pid: 0, launcherPid: 0, lanceA: 0, muetDepuis: 0, echecsSonde: 0, relances: [], pauseJusqua: 0, relais: false });
 let state = fresh();
@@ -44,7 +46,7 @@ function setEtat(etat, detail = '') {
   state.detail = detail;
 }
 
-/** État pour la page : 'pret' | 'demarrage' | 'muet' | 'pause' | 'arret' | 'absent'. */
+/** État pour la page : 'pret' | 'demarrage' | 'muet' | 'pause' | 'arret' | 'absent' | 'incompatible'. */
 export function t3GardienEtat() {
   return {
     actif: running,
@@ -60,7 +62,7 @@ export function t3GardienEtat() {
 /** T3 répond-il ? 'pret' (200), 'demarrage' (503 pendant ses premières secondes) ou '' (rien). */
 export async function sonderT3(port = t3Config().port, timeoutMs = opts.sondeTimeoutMs || DEFAULTS.sondeTimeoutMs) {
   try {
-    const r = await fetch(`http://${HOST}:${port}/`, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'text/html' } });
+    const r = await fetch(`http://${HOST}:${port}/`, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'text/html' } });
     await r.arrayBuffer().catch(() => null);
     return r.status === 200 ? 'pret' : r.status === 503 ? 'demarrage' : '';
   } catch {
@@ -75,32 +77,26 @@ function knownPid() {
   if (state.pid && alive(state.pid)) return state.pid;
   try {
     const r = JSON.parse(fs.readFileSync(path.join(t3Config().home, 'userdata', 'server-runtime.json'), 'utf8'));
-    if (Number(r.port) === t3Config().port && Number.isInteger(r.pid) && alive(r.pid)) return r.pid;
+    if (Number(r.port) === t3Config().port && Number.isInteger(r.pid) && r.pid > 0 && alive(r.pid)) return r.pid;
   } catch { /* jamais démarré */ }
   return 0;
 }
 
-/**
- * Ce PID est-il bien notre T3 ? Windows réutilise les PID : on vérifie d'abord le nom de l'exécutable avec
- * `tasklist` (~80 ms, sans charger PowerShell ni WMI qui peuvent dépasser 10 s sous fort swap mémoire).
- */
+/** Un nom (t3.exe ou node.exe) ne suffit pas à reconnaître notre processus en cas de réutilisation du PID. */
 function isOurT3(pid) {
-  const bin = t3Program()?.bin || '';
-  if (!bin || process.platform !== 'win32') return Promise.resolve(pid === state.pid);
-  const expectedExe = path.basename(bin).toLowerCase();
+  const programme = t3Program();
+  if (!programme || !(pid > 0)) return Promise.resolve(false);
+  if (process.platform !== 'win32') return Promise.resolve(pid === state.pid);
   return new Promise((resolve) => {
-    execFile('tasklist', ['/FI', `PID eq ${Number(pid)}`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000 }, (err, out) => {
-      if (!err && out) {
-        const m = String(out).trim().match(/^"([^"]+)"/);
-        if (m) {
-          resolve(m[1].toLowerCase() === expectedExe);
-          return;
-        }
-      }
-      // Secours si tasklist échoue : PowerShell + CIM avec un délai généreux.
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").ExecutablePath`], { windowsHide: true, timeout: 20000 }, (err2, out2) => {
-        resolve(!err2 && path.resolve(String(out2).trim() || '.').toLowerCase() === path.resolve(bin).toLowerCase());
-      });
+    const cmd = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true, timeout: 20000 }, (err, out) => {
+      try {
+        const p = JSON.parse(out);
+        const chemin = path.resolve(p.ExecutablePath).toLowerCase();
+        const commande = String(p.CommandLine).replaceAll('"', '').toLowerCase();
+        const cible = [...programme.prefix, 'serve', '--host', HOST, '--port', t3Config().port, '--no-browser'].join(' ').toLowerCase();
+        resolve(!err && chemin === path.resolve(programme.bin).toLowerCase() && commande.endsWith(' ' + cible));
+      } catch { resolve(false); }
     });
   });
 }
@@ -158,7 +154,7 @@ function launchWindowsHeadless(program, home, port) {
   const psCmd = [
     '$c = $env:NEXUS_T3_CONHOST; $a = $env:NEXUS_T3_ARGS; $w = $env:NEXUS_T3_CWD',
     'Remove-Item Env:NEXUS_T3_CONHOST, Env:NEXUS_T3_ARGS, Env:NEXUS_T3_CWD -ErrorAction SilentlyContinue',
-    '$p = Start-Process -FilePath $c -ArgumentList $a -WorkingDirectory $w -PassThru -ErrorAction Stop',
+    '$p = Start-Process -FilePath $c -ArgumentList $a -WorkingDirectory $w -WindowStyle Hidden -PassThru -ErrorAction Stop',
     '[Console]::Out.Write($p.Id)',
   ].join('; ');
   const env = { ...t3Env(), NEXUS_T3_CONHOST: conhost, NEXUS_T3_ARGS: argLine, NEXUS_T3_CWD: home };
@@ -173,6 +169,7 @@ function launchWindowsHeadless(program, home, port) {
 }
 
 async function launch() {
+  await verifierEcritureT3();
   const program = t3Program();
   const { home, port } = t3Config();
   if (!program || !home) { setEtat('absent', 'T3 Code n’est pas installé ou pas réglé dans NEXUS.'); return; }
@@ -187,6 +184,8 @@ async function launch() {
   let err = 'ignore';
   try {
     prepareHome(home);
+    const base = versionPourBase(home);
+    if (base.etat === 'neuve') epinglerVersion(home, base.version);
     if (process.platform === 'win32') {
       const launcherPid = await launchWindowsHeadless(program, home, port);
       if (launcherPid !== null) {
@@ -245,7 +244,24 @@ async function ensureRelay() {
   });
 }
 
+/** Même un fil clos, reporté, délégué ou dans un projet hors NEXUS peut encore travailler. */
+async function risqueFermeture() {
+  const { readThreadsFromSqlite } = await import('./t3.mjs');
+  const inventaire = await readThreadsFromSqlite();
+  if (!inventaire || inventaire.incomplet) return 'Impossible de vérifier les travaux T3. Une relance pourrait couper une réponse.';
+  if (inventaire.occupe) return 'Des travaux T3 sont actifs ou en attente. Une relance pourrait les interrompre.';
+  return '';
+}
+
 async function tick() {
+  const version = await diagnosticT3();
+  if (version.lectureSeule) {
+    if (relay) await relay.closeNow();
+    relay = null;
+    state.relais = false;
+    setEtat('incompatible', version.diagnostic);
+    return;
+  }
   await ensureRelay();
   const answer = await sonderT3();
   const now = Date.now();
@@ -256,6 +272,7 @@ async function tick() {
     state.muetDepuis = 0;
     state.echecsSonde = 0;
     state.pauseJusqua = 0;
+    epinglerVersion();
     setEtat('pret');
     return;
   }
@@ -270,7 +287,15 @@ async function tick() {
     // Un seul retard ponctuel (swap, checkpoint Git) garde l'état « pret » et revérifie vite, sans alarmer la page.
     if (answer !== 'demarrage' && state.etat === 'pret' && state.echecsSonde < (opts.echecsAvantMuet || 1)) return;
     if (now - state.muetDepuis < opts.muetMax) { setEtat(answer === 'demarrage' ? 'demarrage' : 'muet'); return; }
+    // T3 n'écrit son PID qu'une fois ouvert. Un démarrage à froid peut dépasser deux minutes : notre lanceur est là, ou le
+    // port répond « pas encore ». Ce n'est ni un autre programme ni une panne.
+    if (!pid && (startingHost || (answer === 'demarrage' && state.relances.length)) && now - state.muetDepuis < opts.demarrageLong) {
+      setEtat('demarrage', 'T3 prend plus de temps que d’habitude pour s’ouvrir.');
+      return;
+    }
     if (!pid) { setEtat('arret', `le port ${t3Config().port} est pris par un autre programme`); return; }
+    const risque = await risqueFermeture();
+    if (risque) { setEtat('muet', risque); return; }
     log(`T3 muet depuis ${Math.round((now - state.muetDepuis) / 1000)} s (PID ${pid}) : fermeture.`);
     if (!await closeT3(pid)) { setEtat('arret', `le processus ${pid} ne répond pas et n’a pas pu être fermé`); state.muetDepuis = now; return; }
   } else if (state.etat === 'pret' || state.etat === 'demarrage') {
@@ -292,7 +317,7 @@ function runTick() {
 function schedule() {
   clearTimeout(timer); // une seule échéance en cours, même après « Relancer »
   if (!running) return;
-  const fast = state.etat !== 'pret' || state.echecsSonde > 0;
+  const fast = state.etat !== 'incompatible' && !(state.etat === 'muet' && state.detail) && (state.etat !== 'pret' || state.echecsSonde > 0);
   timer = setTimeout(async () => { await runTick(); schedule(); }, fast ? opts.attenteMs : opts.veilleMs);
   timer.unref?.();
 }
@@ -300,8 +325,10 @@ function schedule() {
 /** Démarre la veille (une fois le serveur NEXUS ouvert). Sans T3 réglé : ne fait rien. */
 export async function startT3Guard({ port, options = {} }) {
   const conf = t3Config();
-  if (running || !conf.actif || !conf.home || !t3Program()) {
-    if (!running) setEtat('absent', conf.actif ? 'T3 Code n’est pas réglé dans NEXUS.' : 'T3 Code est coupé dans les réglages.');
+  if (running) return false;
+  if (!conf.actif || !conf.home || !t3Program()) {
+    const version = conf.actif && conf.home ? await diagnosticT3() : null;
+    setEtat(version?.lectureSeule ? 'incompatible' : 'absent', version?.diagnostic || (conf.actif ? 'T3 Code n’est pas réglé dans NEXUS.' : 'T3 Code est coupé dans les réglages.'));
     return false;
   }
   opts = { ...DEFAULTS, ...options };
@@ -323,6 +350,7 @@ export async function startT3Guard({ port, options = {} }) {
 export async function stopT3Guard({ fermerT3 = false } = {}) {
   running = false;
   clearTimeout(timer);
+  await redemarrage?.catch(() => {});
   await ticking;
   if (relay) await relay.closeNow();
   relay = null;
@@ -332,21 +360,31 @@ export async function stopT3Guard({ fermerT3 = false } = {}) {
 }
 
 /** Bouton « Relancer » : oublie la pause ; ferme d'abord un T3 vivant, puis le relance. */
-export async function relancerT3() {
-  if (!running) throw Object.assign(new Error('T3 Code n’est pas réglé dans NEXUS.'), { statusCode: 409 });
+export async function relancerT3({ force = false } = {}) {
+  await verifierEcritureT3();
   await ticking;
+  if (!running) throw Object.assign(new Error('T3 Code n’est pas réglé dans NEXUS.'), { statusCode: 409 });
+  if (redemarrage) return redemarrage;
+  clearTimeout(timer);
+  redemarrage = redemarrer(force).finally(() => { redemarrage = null; schedule(); });
+  return redemarrage;
+}
+
+async function redemarrer(force) {
+  const pid = knownPid();
+  if (pid && force !== true) {
+    const risque = await risqueFermeture();
+    if (risque) throw Object.assign(new Error(risque), { statusCode: 409, code: 't3-occupe' });
+  }
   log('Relance demandée depuis la page.');
   state.relances = [];
   state.pauseJusqua = 0;
-  const pid = knownPid();
   if (pid && !await closeT3(pid)) throw Object.assign(new Error(`T3 (processus ${pid}) n’a pas pu être fermé.`), { statusCode: 500 });
   state.pid = 0;
   state.launcherPid = 0;
   state.lanceA = 0;
   state.muetDepuis = 0;
   state.echecsSonde = 0;
-  await runTick();
-  clearTimeout(timer);
-  schedule();
+  if (running) await runTick();
   return t3GardienEtat();
 }

@@ -106,16 +106,20 @@ Lots pour l'appli Gemini
                                   "synthese", "regles" (vide : règles par défaut) }. --essai : montre tout,
                                   n'écrit rien. Jamais depuis Tailscale.
 
-Aperçu (panneau IA -> Humain à droite de l'Atelier T3 : rapports Markdown/Mermaid/Chart.js, visuels HTML, SVG, images, lots Gemini)
+Livrables (F10, dans NEXUS et l’Atelier T3 : rapports Markdown/Mermaid/Chart.js, visuels HTML, SVG, images, lots Gemini)
   presenter --titre "…" [--fichier <f> | --texte "…" | --stdin | --lot <ID>] [--format md|html|svg|image|texte]
             [--projet <id>] [--resume "…"] [--auteur <nom>] [--epingle]
-                                  envoie un rapport, un visuel ou un lot d'images (--lot) dans le panneau Aperçu de NEXUS
+            [--parent <ap-id>] [--fil <id> --origine nexus|t3] [--tour <id>] [--environnement <id>]
+            [--projet-t3 <id>] [--message <id>] [--piece <id>] [--cote A|B]
+                                  --parent ajoute une version à la plus récente, dans le même projet
+                                  envoie un rapport, un visuel ou un lot d'images (--lot) dans Livrables
                                   (en HTML, /vendor/chart.umd.min.js et /vendor/mermaid.min.js sont disponibles hors-ligne ;
                                   en Markdown, les blocs \`\`\`mermaid et \`\`\`chart (JSON Chart.js) sont rendus directement)
   apercu envoyer …                même commande que « presenter »
-  apercu liste [--projet <id>]    liste les aperçus récents (avec nombre de notes de l'utilisateur)
-  apercu notes <id>               lit les annotations laissées par l'utilisateur sur un aperçu
-  apercu supprimer <id>           supprime un aperçu
+  apercu liste [--projet <id>] [--fil <id>] [--document <ap-id>] [--offset <n>] [--limit <n>]
+                                  liste les versions récentes, les annotations et la validation
+  apercu notes <id>               lit les annotations laissées sur cette version
+  apercu supprimer <id> [--version <majLe>]    supprime une version si elle n’est plus protégée
 
 À savoir
   - File d'attente : deux Gemini (Antigravity) à la fois au plus, dont un seul long (effort high ou plus).
@@ -297,7 +301,7 @@ async function main() {
       out(`4. Fouiller le journal : node "${scriptPath}" ${portFlag}projet journal ${match.id} --n 20 --chercher "<mot>"`);
       out(`5. Réponses gardées : node "${scriptPath}" ${portFlag}projet reponses ${match.id}`);
       out(`6. Second avis Gemini : node "${scriptPath}" ${portFlag}fil creer --projet ${match.id} --agent agy --question "…" --attendre`);
-      out(`7. Présenter un rapport ou visuel dans le panneau Aperçu : node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
+      out(`7. Présenter un rapport dans Livrables (F10) avec node "${scriptPath}" ${portFlag}presenter --projet ${match.id} --titre "…" --fichier <f>`);
       const guide = path.join(path.dirname(path.dirname(scriptPath)), 'REFERENCE-IA.md');
       if (fs.existsSync(guide)) out(`8. Avant de déléguer (Gemini, écriture de fichiers, quota, API) : lire le mode d’emploi ${guide}`);
     }
@@ -495,8 +499,11 @@ async function main() {
       const text = opts['question-fichier'] ? readText(opts['question-fichier']) : need(opts.question, '--question ou --question-fichier');
       const agent = ['claude', 'local'].includes(opts.agent) ? opts.agent : 'agy';
       const a = { agent, nodeId: opts.machine || 'local', model: opts.modele ?? (agent === 'agy' ? 'gemini-4-neon' : ''), effort: opts.effort || (agent === 'local' ? 'low' : 'medium'), ...(agent === 'local' ? { localTools: localToolsOf(opts.outils) } : {}) };
-      const dedupeKey = opts.cle || `auto-${crypto.createHash('sha1').update([opts.projet || '', agent, a.model, text].join('\u0000')).digest('hex').slice(0, 24)}`;
       const attachments = opts.joindre.map((f) => ({ name: path.basename(f), b64: fs.readFileSync(path.resolve(f)).toString('base64') }));
+      // Des pièces jointes de même nom peuvent avoir changé entre deux demandes.
+      const hash = crypto.createHash('sha256').update(JSON.stringify([opts.projet || '', a, text, Boolean(opts.accord)]));
+      for (const { name, b64 } of attachments) hash.update(JSON.stringify([name, b64]));
+      const dedupeKey = opts.cle || 'auto-' + hash.digest('hex').slice(0, 24);
       const res = await post('/api/threads', { title: opts.titre || '', text, projectId: opts.projet || '', participants: { a }, askPermissions: Boolean(opts.accord), dedupeKey, ...(attachments.length ? { attachments } : {}) });
       if (res.duplicate) info(`Déjà créée (même clé anti-doublon) : rien n'a été relancé. Pour en ouvrir une autre : --cle <autre texte>.`);
       else info(`Conversation créée avec ${agentName(a)}.`);
@@ -678,7 +685,16 @@ async function main() {
       resume: opts.resume || '',
       auteur: author(),
       epingle: Boolean(opts.epingle),
+      parentId: opts.parent || '',
     };
+    if (opts.fil || opts.tour || opts.origine) {
+      payload.origin = {
+        kind: opts.origine || (opts.fil ? 'nexus' : 'run'),
+        threadId: opts.fil || '', runId: opts.tour || '', messageId: opts.message || '',
+        environmentId: opts.environnement || '', attachmentId: opts.piece || '',
+        projetT3: opts['projet-t3'] || '', slot: opts.cote || '',
+      };
+    }
     if (opts.lot) {
       payload.lotId = opts.lot;
     } else if (opts.fichier) {
@@ -694,19 +710,20 @@ async function main() {
     }
     const created = await post('/api/apercus', payload);
     if (show(created) === undefined) return;
-    info(`Aperçu envoyé dans NEXUS : « ${created.titre} » (${created.format}, ${created.id}).`);
+    info(`Livrable ${created.existant ? 'déjà disponible' : 'enregistré'} · « ${created.titre} » · V${created.revision} (${created.format}, ${created.id}).`);
     return out(created.id);
   }
 
   if (cmd === 'apercu') {
     if (sub === 'liste') {
-      const qs = opts.projet ? `?projet=${encodeURIComponent(opts.projet)}` : '';
-      const data = await call(`/api/apercus${qs}`);
+      const params = new URLSearchParams();
+      for (const k of ['projet', 'fil', 'document', 'offset', 'limit', 'origine', 'environnement']) if (opts[k]) params.set(k, opts[k]);
+      const data = await call('/api/apercus?' + params);
       if (show(data) === undefined) return;
-      if (!data.apercus.length) return out('Aucun aperçu enregistré.');
+      if (!data.apercus.length) return out('Aucun livrable enregistré.');
       for (const a of data.apercus) {
         const notesTag = a.notes?.length ? ` · ${a.notes.length} note(s)` : '';
-        out(`${a.id}\t${a.format}\t${a.epingle ? 'épinglé' : a.lu ? 'lu' : 'nouveau'}\t${day(a.creeLe)}\t${a.titre}${notesTag}`);
+        out(`${a.id}\t${a.format}\t${a.epingle ? 'épinglé' : a.lu ? 'lu' : 'nouveau'}\t${day(a.creeLe)}\t${a.titre} · V${a.revision || 1}${a.valide ? ' · validée' : ''}${notesTag}`);
       }
       return;
     }
@@ -714,10 +731,13 @@ async function main() {
       const id = need(arg, 'l’identifiant de l’aperçu (voir « apercu liste »)');
       const a = await call(`/api/apercus/${encodeURIComponent(id)}`);
       if (show({ id: a.id, titre: a.titre, notes: a.notes || [] }) === undefined) return;
-      out(`Aperçu : ${a.titre} (${a.id})`);
-      if (!a.notes?.length) return out('Aucune note sur cet aperçu.');
+      out(`Livrable · ${a.titre} (${a.id})`);
+      if (!a.notes?.length) return out('Aucune remarque sur cette version.');
       for (const n of a.notes) {
         out(`\n--- ${n.auteur} · ${day(n.le)} (${n.id}) ---`);
+        out(n.statut === 'traitee' ? 'Traitée' : 'Ouverte');
+        if (n.zone) out('Zone relative ' + JSON.stringify(n.zone));
+        if (n.aReplacer) out('Ancre à vérifier sur cette version.');
         if (n.extrait) out(`> ${n.extrait.replace(/\n/g, '\n> ')}`);
         out(n.texte);
       }
@@ -725,9 +745,11 @@ async function main() {
     }
     if (sub === 'supprimer') {
       const id = need(arg, 'l’identifiant de l’aperçu (voir « apercu liste »)');
-      const r = await call(`/api/apercus/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const url = '/api/apercus/' + encodeURIComponent(id);
+      const version = opts.version || (await call(url)).majLe;
+      const r = await call(url + '?version=' + encodeURIComponent(version), { method: 'DELETE' });
       if (show(r) === undefined) return;
-      return info(`Aperçu ${id} supprimé.`);
+      return info(`Livrable ${id} supprimé.`);
     }
   }
 

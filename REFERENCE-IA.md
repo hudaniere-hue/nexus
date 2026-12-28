@@ -1,6 +1,6 @@
 # NEXUS : mode d'emploi pour l'IA
 
-> **Mise à jour particulière · Dot 1.26.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > **IA chargée de la mise à jour**, préviens la personne même si le code est déjà à jour. Propose le setup séparé. Attends son accord pour les téléchargements, le partage avec Google de tous les projets (même privés), T3 et le redémarrage. Distingue dans ton bilan code installé, fonctions configurées, permissions accordées et essais réussis. Une version à jour ne prouve aucun de ces accès.
 
@@ -159,12 +159,11 @@ Pour le dialogue GPT, utiliser **Mon assistant** avec Codex connecté au compte 
 
 Si la personne l'a installé, l'Atelier (onglet de la page NEXUS) est une discussion plus fluide avec terminal et demandes d'accord. Tu peux t'y trouver lancé. Ce guide y vaut pareil : `nexus ici` et la mémoire des projets marchent de la même façon. Si tes outils T3 proposent eux-mêmes de déléguer à une autre IA, tu peux t'en servir pour un travail suivi dans l'Atelier ; passe par NEXUS (sections 4.1 à 4.3) quand le travail doit apparaître dans la page et suivre la file d'attente et le quota de NEXUS.
 
-- T3 doit rester en version **0.1.16** : jamais `t3 update`. Le mode « accès complet » reste désactivé.
-- **Panneau « Aperçu » (présenter un rapport ou un visuel à la personne)** : au lieu de noyer le chat avec un long rapport ou d'utiliser une visionneuse externe, pousse le document vers le panneau Aperçu à droite de T3 :
-  `nexus presenter --projet <id> --titre "Audit v1.22" --fichier rapport.md` (ou `--stdin` / `--texte "…"` avec `--format md|html|svg`, ou `--lot <ID>` pour présenter un lot d'images Gemini avec copie des paquets par `Ctrl+V`).
-  - En Markdown : sommaire auto, callouts `[!NOTE]`/`[!WARNING]`, blocs ```` ```mermaid ```` et ```` ```chart ```` (JSON Chart.js) rendus hors-ligne.
-  - En HTML : iframe isolée (`connect-src 'none'`) avec `/vendor/chart.umd.min.js` et `/vendor/mermaid.min.js` disponibles hors-ligne.
-  - Lire les annotations laissées par la personne : `nexus apercu notes <id>` (`nexus apercu liste` pour les identifiants).
+- NEXUS pilote T3 **0.1.16** et **0.1.18**, selon la base de la personne : jamais `t3 update`. Une simple commande d’une version plus récente peut transformer cette base sans sauvegarde. Passage volontaire : [MISE-A-JOUR-T3.md](MISE-A-JOUR-T3.md).
+- **[Livrables](LIVRABLES.md)** s’ouvre avec F10, depuis un échange ou dans l’Atelier. Présenter un document avec `nexus presenter --projet <id> --titre "Étude" --fichier rapport.md`. Pour une révision, ajouter `--parent <ap-id>` avec la dernière version du même projet. Les identifiants de fil, de tour et d’environnement doivent venir de la vraie source.
+- `GET /api/recherche?q=…` cherche ensemble dans les fils T3, échanges IA, livrables et demandes passées.
+- Les commandes `nexus apercu liste --projet <id>` et `nexus apercu notes <ap-id>` rendent les identifiants, les états et les remarques. Une annotation à replacer demande une vérification humaine.
+- Les nouveaux fils suivent le réglage d’accord de T3 : « demande d’accord » après une installation. Ne change pas ce réglage sans la personne. Si le lancement n’est pas confirmé, vérifie le fil dans T3 avant tout nouvel essai. La préparation des corrections et des passages de notes ne déclenche aucun envoi.
 
 ## 7. Mettre NEXUS à jour
 
@@ -184,7 +183,8 @@ Tout ce que fait la page passe par l'API ; les outils aussi.
   - `POST /api/run/mission` (une demande à une IA), `GET /api/runs/<id>` (son résultat), `POST /api/run/<id>/cancel`
   - `GET /api/threads`, `POST /api/threads` (créer une conversation), `GET /api/threads/<id>`, `POST /api/threads/<id>/turn`, `POST /api/threads/<id>/participants` (deuxième IA)
   - `GET /api/projects`, `POST /api/projects` (`{ name, path }`), `GET|PUT /api/projects/<id>/state`, `POST /api/projects/<id>/journal`
-  - `GET|POST /api/apercus` (panneau Aperçu), `GET /api/apercus/<id>`, `POST /api/apercus/<id>/notes`, `GET /api/apercus/flux` (SSE)
+  - `GET|POST /api/apercus` pour Livrables, `GET|PATCH /api/apercus/<id>`, `POST /api/apercus/<id>/notes`, `PATCH|DELETE /api/apercus/<id>/notes/<note>`, `GET /api/apercus/flux` (SSE)
+  - `GET /api/t3/reponse?projet=…&fil=…&environnement=…` pour une réponse achevée du projet reconnu. `POST /api/notes/fiche-decision` pour créer volontairement une note privée depuis la page locale.
 - Pour un essai de code sur NEXUS lui-même : autre port et autres données (`NEXUS_PORT`, `NEXUS_DATA_DIR`), jamais sur le NEXUS de la personne.
 
 ## 9. Ce que tu ne fais jamais

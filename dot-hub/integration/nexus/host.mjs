@@ -1,20 +1,34 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runtimeRoot } from '../../src/store.mjs';
-import { readOwn } from './notebook.mjs';
+import { readOptions } from './profil.mjs';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { checkHost } from '../../src/http.mjs';
 import { mailbox, unread } from './mail.mjs';
+import { consommation } from './consommation.mjs';
 
 const causes = {
   version:
-    'Antigravity a changé de version et Dot ne la connaît pas encore. Mets NEXUS à jour, ou garde l’assistant classique en attendant.',
+    'Antigravity a changé de version et Dot ne la connaît pas encore. Dot doit être mis à jour, tes données ne sont pas touchées.',
 };
 
 // Un seul propriétaire par Hub. Aucun chemin, port, réglage ou texte
 // reçu du navigateur ne devient une commande.
 export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoot(), box } = {}) {
   const slots = new Map();
+  // Jetons de Dot : un relevé toutes les dix minutes, pour garder ceux d'un fil supprimé ensuite.
+  const compteur = consommation(profileRoot);
+  let releves;
+  if (!simulation) {
+    const relever = () => {
+      try {
+        compteur.relever();
+      } catch {}
+    };
+    releves = [setTimeout(relever, 30000), setInterval(relever, 600000)];
+    for (const t of releves) t.unref();
+  }
   function start(mode, origin) {
     if (slots.has(mode)) throw Error();
     const child = fork(
@@ -77,7 +91,8 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
       };
       const listen = (m) => m?.type === 'phone' && m.n === n && end(resolve, m);
       const gone = () => end(reject, Error());
-      const timer = setTimeout(gone, 30000);
+      // Lire et répondre interrogent T3 plusieurs fois.
+      const timer = setTimeout(gone, ['read', 'prepare', 'reply'].includes(op) ? 60000 : 30000);
       slot.child.on('message', listen);
       slot.child.once('exit', gone);
       slot.child.send({ type: 'phone', n, op, body: { ...body, hub: slots.has('hub') } }, (e) => e && gone());
@@ -107,6 +122,9 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
     'POST arreter': 'stop',
     'POST nouveau': 'fresh',
     'POST reprendre': 'resume',
+    'POST agent/lire': 'read',
+    'POST agent/preparer': 'prepare',
+    'POST agent/repondre': 'reply',
   };
   async function handlePhone(req, res, sendJson) {
     // NEXUS a déjà vérifié l'origine et, par Tailscale, le compte du propriétaire (checkRequestOrigin).
@@ -137,7 +155,7 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
     /** Réponses aux agents T3 autorisées par la personne dans la configuration de Dot. */
     get replies() {
       try {
-        const { t3 } = JSON.parse(readOwn(join(profileRoot, 'hub', 'dot-options.json'), 2048));
+        const { t3 } = readOptions(join(profileRoot, 'hub'));
         return t3?.enabled === true && t3.reply === true;
       } catch {
         return false;
@@ -168,16 +186,30 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
       } catch {
         return sendJson(res, 403, { error: 'Ouverture depuis le cockpit local uniquement.' });
       }
-      if (req.url === '/api/dot-pc/status') return sendJson(res, 200, { enabled: true });
+      if (req.url === '/api/dot-pc/status') {
+        let autoStyle = false;
+        try {
+          autoStyle = readOptions(join(profileRoot, 'hub')).poste === true;
+        } catch {}
+        const guide = !!nexusRoot && existsSync(join(nexusRoot, 'public', 'setup-dot.html'));
+        return sendJson(res, 200, { enabled: true, autoStyle, guide });
+      }
       if (req.url === '/api/dot-pc/memory' && !simulation) {
         try {
-          const { vault } = JSON.parse(readOwn(join(profileRoot, 'hub', 'dot-options.json'), 2048));
+          const { vault } = readOptions(join(profileRoot, 'hub'));
           return sendJson(res, 200, {
             url:
               'obsidian://open?path=' + encodeURIComponent(join(vault, 'Dot personnel', 'Accueil de Dot.md')),
           });
         } catch {
           return sendJson(res, 503, { error: 'Mémoire indisponible.' });
+        }
+      }
+      if (req.url === '/api/dot-pc/consommation') {
+        try {
+          return sendJson(res, 200, compteur.bilan());
+        } catch {
+          return sendJson(res, 503, { error: 'Relevé des jetons indisponible.' });
         }
       }
       if (['/api/dot-pc/close-hub', '/api/dot-pc/pulse'].includes(req.url)) {
@@ -215,12 +247,13 @@ export function cockpit({ simulation = true, nexusRoot, profileRoot = runtimeRoo
           error: Object.hasOwn(causes, e?.reason ?? '')
             ? causes[e.reason]
             : mode === 'hub'
-              ? 'Hub indisponible ou déjà ouvert. Vérifie les autres onglets et le guide Configurer Dot.'
+              ? 'Hub indisponible ou déjà ouvert. Vérifie les autres onglets NEXUS et réessaie.'
               : 'Dot est indisponible. Ferme la version autonome si elle est ouverte puis réessaie.',
         });
       }
     },
     close() {
+      for (const t of releves || []) clearTimeout(t);
       for (const { child } of slots.values()) if (child.connected) child.disconnect();
     },
   };

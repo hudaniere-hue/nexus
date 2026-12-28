@@ -3,6 +3,7 @@ import { hydrateIcons } from '../icons.mjs';
 import { bindMarkdownCopyButtons, escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { copyRich, copyRichMessage, printSections } from '../output-tools.mjs';
 import { playTone } from '../sound.mjs';
+import { showRunLivrables } from '../sources-livrables.mjs';
 import { EFFORT_TIMEOUT_SEC, effortOptionsHtml, modelOptionsHtml } from '../models.mjs';
 import { bindContextBlock, contextBlockHtml, contextPayload, newContextState } from '../attachments-ui.mjs';
 import { agentMissingMessage, nodeHasAgent, pickAvailableAgent } from '../node-agents.mjs';
@@ -228,6 +229,7 @@ ${contextBlockHtml('mission', ui.missionContext || (ui.missionContext = newConte
         <div class="stream-box md-body" id="mission-stream-output">
           <p class="muted">Choisis une mission à gauche, puis clique sur <strong>Lancer la mission</strong>.</p>
         </div>
+        <div class="flex-gap" id="mission-livrables" hidden></div>
       </section>
     </div>
   `;
@@ -375,6 +377,7 @@ ${contextBlockHtml('mission', ui.missionContext || (ui.missionContext = newConte
   });
 
   const outputEl = container.querySelector('#mission-stream-output');
+  const livrables = container.querySelector('#mission-livrables');
   const cmdEl = container.querySelector('#mission-cmd-preview');
   const statusEl = container.querySelector('#mission-run-status');
   const stopBtn = container.querySelector('#btn-stop-mission');
@@ -388,6 +391,7 @@ ${contextBlockHtml('mission', ui.missionContext || (ui.missionContext = newConte
     statusEl.textContent = ui.lastMissionRun.status;
     outputEl.innerHTML = renderMarkdown(activeText);
     bindMarkdownCopyButtons(outputEl, () => notify('Bloc copié.', 'ok'));
+    showRunLivrables(livrables, ctx, ui.lastMissionRun);
   }
 
   let unsub = null;
@@ -406,6 +410,9 @@ ${contextBlockHtml('mission', ui.missionContext || (ui.missionContext = newConte
     if (unsub) { unsub(); unsub = null; }
 
     activeText = '';
+    activeRunId = null;
+    ui.lastMissionRun = null;
+    showRunLivrables(livrables, ctx, null);
     outputEl.innerHTML = '<p class="muted">Démarrage en cours…</p>';
     statusEl.textContent = dryRun ? 'Simulation…' : 'Exécution…';
     statusEl.className = 'badge badge-amber';
@@ -447,16 +454,20 @@ ${contextBlockHtml('mission', ui.missionContext || (ui.missionContext = newConte
         },
         onDone: async (pkt) => {
           const finalRun = pkt.run;
+          if (finalRun.id !== ui.lastMissionRun?.id) return;
           ui.lastMissionRun = finalRun;
           activeText = finalRun.entries[0]?.stdout || finalRun.entries[0]?.stderr || activeText;
           outputEl.innerHTML = renderMarkdown(activeText);
           bindMarkdownCopyButtons(outputEl, () => notify('Bloc copié.', 'ok'));
           statusEl.textContent = finalRun.status;
+          showRunLivrables(livrables, ctx, finalRun);
           statusEl.className = `badge ${finalRun.status === 'success' ? 'badge-ok' : finalRun.status === 'dry-run' ? 'badge-cyan' : 'badge-danger'}`;
           launchBtn.disabled = false;
           dryBtn.disabled = false;
           stopBtn.classList.add('hidden');
           playTone(finalRun.status === 'error' ? 'error' : 'done', settings.soundEnabled);
+          // La personne peut avoir changé de modèle ou quitté puis rouvert la vue pendant le flux.
+          if (!outputEl.isConnected && ctx.activeView?.() === 'missions') renderMissions(container, ctx);
           await refreshState({ silent: true });
         },
         onError: () => {

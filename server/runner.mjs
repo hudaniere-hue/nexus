@@ -7,19 +7,21 @@ import { EventEmitter } from 'node:events';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { appendOrUpdateRun } from './store.mjs';
+import { appendOrUpdateRun, getProjects } from './store.mjs';
+import { readThread } from './thread-store.mjs';
 import { normalizeEffort, normalizeMode, validateSshAlias } from './security.mjs';
 import { MAX_REMOTE_AGY_PROMPT_CHARS, buildSessionAgySsh } from './remote-agy.mjs';
 import { resolveModelChoice } from '../public/js/models.mjs';
-import { agentMissingMessage, nodeHasAgent } from '../public/js/node-agents.mjs';
+import { agentMissingMessage, localToolsCheck, nodeHasAgent } from '../public/js/node-agents.mjs';
+import { threadWriteMismatch } from '../public/js/thread-project.mjs';
 import { ATTACH_DIR_PLACEHOLDER, composePrompt, offloadLongPrompt } from './attachments.mjs';
 import { explainQuotaError, noteQuotaExhausted } from './quota.mjs';
 import { acquire, cancelWaiting, pauseAgyForQuota } from './queue.mjs';
 import { currentBy } from './client.mjs';
 import { killTree } from './proc.mjs';
-import { artifactMarker, collectLocalArtifacts, formatArtifacts, isConversationId, newArtifactRef } from './artifacts.mjs';
+import { ARTIFACT_MAX_FILES, ARTIFACT_MAX_FILE_BYTES, artifactMarker, artifactOutput, collectLocalArtifacts, isConversationId, newArtifactRef } from './artifacts.mjs';
 import { PERMISSION_TOOL, getPermissionEndpoint, hasPendingPermission, registerPermissionRun, unregisterPermissionRun } from './permissions.mjs';
-import { getDataPaths } from './config.mjs';
+import { detectEnvironment, getDataPaths } from './config.mjs';
 import { markLocalText } from './gpu-lock.mjs';
 import { gpuBlockersForText } from './images.mjs';
 import { ensureOllamaForText } from './local-ai.mjs';
@@ -204,10 +206,22 @@ function withQueueState(record, queued) {
   return { ...record, status: entries.some((e) => e.status === 'running') ? record.status : 'queued', entries };
 }
 
+/** Un antivirus ou une sauvegarde peut tenir runs.json quelques secondes : la réponse a coûté du quota, insister. */
+const REPRISES_MS = [2000, 5000, 10000, 20000];
+async function saveFinished(record) {
+  for (const pause of [...REPRISES_MS, 0]) {
+    try { return await appendOrUpdateRun(record); }
+    catch (err) {
+      if (!pause) throw Object.assign(err, { finishedRecord: record });
+      await new Promise((r) => setTimeout(r, pause));
+    }
+  }
+}
+
 async function saveRun(record) {
   if (record.finishedAt) {
     liveRuns.delete(record.id);
-    return appendOrUpdateRun(record);
+    return saveFinished(record);
   }
   const live = liveRuns.get(record.id) || { queued: new Set() };
   live.record = record;
@@ -614,6 +628,19 @@ async function executeSpecStreaming(runId, slot, spec, timeoutSec) {
 }
 
 async function executeSpecNow(runId, slot, spec, timeoutSec) {
+  // Le projet peut avoir changé pendant l'attente. Vérifier avant tout transfert ou lancement.
+  if (spec.threadWrite) {
+    const { projectId, cwd, threadId, threadSlot } = spec.threadWrite;
+    const [projects, thread] = await Promise.all([getProjects(), readThread(threadId)]);
+    const participant = thread?.participants?.[threadSlot];
+    if (thread?.projectId !== projectId || participant?.nodeId !== spec.nodeId || participant?.cwd !== cwd ||
+        (spec.bin !== 'ssh' && !spec.cwd)) {
+      throw new Error('La destination de ce tour a changé. Vérifie le fil et son projet.');
+    }
+    const project = projects.find((p) => p.id === projectId);
+    const mismatch = threadWriteMismatch(projectId, participant, project);
+    if (mismatch || project?.editPolicy === 'none') throw new Error(mismatch || 'Ce projet n’autorise plus les modifications.');
+  }
   if (spec.upload) {
     const startedAt = Date.now();
     try {
@@ -745,6 +772,9 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
     };
     // Sortie encodée ligne par ligne (NXO: = sortie, NXE: = erreur, en Base64 UTF-8), voir remote-agy.mjs.
     let pendingLine = '';
+    // Au pire un caractère ASCII devient six octets JSON puis huit caractères Base64.
+    const maxArtifactLine = 8 * ARTIFACT_MAX_FILE_BYTES + 32768;
+    let skipArtifactLine = false;
     const remoteArtifacts = { dir: '', files: [] };
     let remoteConversationId = '';
     const decodeLine = (line) => {
@@ -757,10 +787,11 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
       }
       else if (clean.startsWith('NXA:')) {
         // Fichier créé par Gemini sur le PC distant (JSON en Base64), affiché à la fin.
+        if (!spec.artifactRef || remoteArtifacts.files.length >= ARTIFACT_MAX_FILES || clean.length > maxArtifactLine) return;
         try {
           const a = JSON.parse(Buffer.from(clean.slice(4), 'base64').toString('utf8'));
-          remoteArtifacts.dir = a.dir || remoteArtifacts.dir;
-          remoteArtifacts.files.push({ name: String(a.name), size: Number(a.size) || 0, text: typeof a.text === 'string' ? a.text : null });
+          if (typeof a.dir === 'string') remoteArtifacts.dir ||= a.dir;
+          remoteArtifacts.files.push({ name: a.name, size: a.size, text: a.text });
         } catch {
           // ligne abîmée : ignorée
         }
@@ -770,16 +801,25 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
     // Avertissement d'OpenSSH sans intérêt pour l'utilisateur.
     const isSshNoise = (l) => /post-quantum key exchange|store now, decrypt later|openssh\.com\/pq\.html/.test(l);
 
-    child.stdout.on('data', (buf) => {
-      const text = buf.toString('utf8');
+    child.stdout.setEncoding('utf8').on('data', (text) => {
       if (!spec.encodedOutput) {
         pushOut(text);
         return;
+      }
+      if (skipArtifactLine) {
+        const newline = text.indexOf('\n');
+        if (newline === -1) return;
+        text = text.slice(newline + 1);
+        skipArtifactLine = false;
       }
       pendingLine += text;
       const lines = pendingLine.split('\n');
       pendingLine = lines.pop();
       lines.forEach(decodeLine);
+      if (pendingLine.startsWith('NXA:') && pendingLine.length > maxArtifactLine) {
+        pendingLine = '';
+        skipArtifactLine = true;
+      }
     });
     child.stdout.on('end', () => {
       if (spec.encodedOutput && pendingLine) {
@@ -829,13 +869,19 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
         stderr += await runRemoteCancel(runId, slot, spec.remoteCancel);
       }
       let conversationId = spec.agent === 'claude' || spec.agent === 'local' ? (spec.threadSession?.id || '') : '';
+      let output = { stdout: stdout.trim() };
       if (spec.artifactRef) {
         const knownId = spec.threadSession?.resume ? spec.threadSession.id : '';
-        const found = spec.bin === 'ssh'
+        const remote = spec.encodedOutput || spec.bin === 'ssh';
+        const found = remote
           ? remoteArtifacts
           : await collectLocalArtifacts(spec.artifactRef, startedAt, knownId).catch(() => null);
-        conversationId = spec.bin === 'ssh' ? remoteConversationId : (found?.conversationId || '');
-        pushOut(formatArtifacts(found));
+        conversationId = remote ? remoteConversationId : (found?.conversationId || '');
+        output = artifactOutput(output.stdout, found, runId, slot);
+        // Les fichiers ne sont ni des signaux de contrôle, ni des erreurs, ni une réponse partielle.
+        if (output.answerEnd !== undefined) {
+          emitRunEvent(runId, 'chunk', { slot, stream: 'stdout', text: output.stdout.slice(output.answerEnd) });
+        }
       }
       let status = state.cancelled ? 'cancelled' : code === 0 ? 'success' : 'error';
       // Nuance du statut « error » (les outils existants testent status, jamais reason) :
@@ -881,7 +927,7 @@ function executeSpawnStreaming(runId, slot, spec, timeoutSec) {
         agent: spec.agent,
         nodeId: spec.nodeId,
         displayCommand: spec.displayCommand,
-        stdout: stdout.trim(),
+        ...output,
         stderr: stderr.trim(),
         exitCode: code ?? -1,
         durationMs: Date.now() - startedAt,
@@ -935,7 +981,8 @@ function runInBackground(runId, initialRecord, startedAt, body, onFinished = nul
     const message = `[NEXUS] Erreur interne pendant l’exécution : ${err?.message || err}`;
     console.error(message);
     emitRunEvent(runId, 'chunk', { slot: 'A', stream: 'stderr', text: `\n${message}\n` });
-    const failed = {
+    // Seul l'enregistrement a échoué : montrer la réponse reçue au lieu de la remplacer par une erreur.
+    const failed = err?.finishedRecord ?? {
       ...initialRecord,
       finishedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt,
@@ -975,6 +1022,7 @@ export async function startMissionRun({
   fixedAttachName = '',
   extraAddDirs = [],
   threadId = '',
+  threadSlot = '',
   onFinished = null,
   askPermissions = false,
   extraFiles = [],
@@ -988,6 +1036,9 @@ export async function startMissionRun({
   const long = await prepareLongRequest({ prompt, context: sentContext, attachments, extraFiles, dryRun }, [{ agent, node }]);
   attachments = long.attachments;
   const spec = buildCommandSpec({ agent, node, prompt: long.prompt, cwd, mode, effort, model, context: long.context, attachments, directAnswer, timeoutSec, threadSession, fixedAttachName, extraAddDirs, askPermissions, localTools });
+  if (kind === 'thread' && projectId && (mode === 'accept-edits' || askPermissions)) {
+    spec.threadWrite = { projectId, cwd, threadId, threadSlot };
+  }
   const runId = makeRunId(kind === 'thread' ? 'thread' : 'mission');
   const createdAt = new Date().toISOString();
 
@@ -996,6 +1047,11 @@ export async function startMissionRun({
     ...(currentBy() ? { by: currentBy() } : {}),
     kind: kind === 'thread' ? 'thread' : 'mission',
     ...(threadId ? { threadId } : {}),
+    ...(threadId && kind === 'thread' ? {
+      messageId: `msg-${crypto.randomBytes(8).toString('hex')}`,
+      threadSlot,
+      threadMode: askPermissions ? 'ask' : mode,
+    } : {}),
     title: title || 'Mission ponctuelle',
     prompt,
     context: context || '',
@@ -1068,6 +1124,7 @@ export async function startMissionRun({
  * Lance un Duel en parallèle entre Combattant A et Combattant B.
  */
 export async function startDuelRun({
+  projectId = '',
   title,
   prompt,
   fighterA,
@@ -1095,6 +1152,7 @@ export async function startDuelRun({
     id: runId,
     ...(currentBy() ? { by: currentBy() } : {}),
     kind: 'duel',
+    ...(projectId ? { projectId } : {}),
     title: title || 'Duel IA (A vs B)',
     prompt,
     context: context || '',
@@ -1181,6 +1239,7 @@ export async function startDuelRun({
  * Lance un Relais séquentiel (Étape 1 → injection de la sortie dans Étape 2).
  */
 export async function startRelayRun({
+  projectId = '',
   title,
   prompt,
   reviewInstruction,
@@ -1222,6 +1281,7 @@ export async function startRelayRun({
     id: runId,
     ...(currentBy() ? { by: currentBy() } : {}),
     kind: 'relay',
+    ...(projectId ? { projectId } : {}),
     title: title || 'Relais IA (Étape 1 → Étape 2)',
     prompt,
     context: fullContext || '',
@@ -1373,10 +1433,8 @@ export function cancelRun(runId) {
 /**
  * Teste la connectivité d'un nœud SSH et détecte si `agy` et `claude` répondent côté distant.
  */
-export async function testSshNode(node) {
-  if (node.type !== 'ssh') {
-    return { ok: true, latencyMs: 0, remoteHost: 'local', tools: { agy: true, claude: true }, message: 'Nœud local prêt.' };
-  }
+export async function testSshNode(node, localEnv) {
+  if (node.type !== 'ssh') return localToolsCheck(localEnv || await detectEnvironment({ force: true }));
   const alias = validateSshAlias(node.sshAlias);
   const remoteOs = node.remoteOs === 'linux' ? 'linux' : 'windows';
   let probeCmd;

@@ -15,6 +15,7 @@ import { fondCarteRunning, localTextRunning } from './gpu-lock.mjs';
 import { listFonds } from './fonds.mjs';
 import { tousLesFils as listT3Threads } from './t3.mjs';
 import { t3GardienEtat } from './t3-gardien.mjs';
+import { diagnosticT3 } from './t3-config.mjs';
 
 /**
  * Accueil « Reprendre » (vague 3 de l'audit, fiche A3) et contrôles avant envoi (fiche A4).
@@ -67,13 +68,15 @@ async function homeRuns() {
 
 export async function buildHome(now = Date.now()) {
   const [threads, runs, projects, stats] = await Promise.all([listThreads(), homeRuns(), getProjects(), durationStats()]);
-  const t3Info = await listT3Threads(projects).catch(() => ({ disponible: false, fils: [], enAttente: 0, enCours: 0 }));
+  const t3Info = await listT3Threads(projects, { perimes: true }).catch(() => ({ configure: true, disponible: false, complet: false, perime: true, fils: [], erreur: 'Inventaire T3 indisponible.' }));
+  const version = t3Info.configure ? await diagnosticT3() : {};
+  const releves = new Map((t3Info.projets || []).map((r) => [r.projetId, r]));
   const threadById = new Map(threads.map((t) => [t.id, t]));
   const projectName = (id) => projects.find((p) => p.id === id)?.name || '';
   const day = 24 * 3600 * 1000;
   // 1.21.0 : un fil T3 « Clos » ou « Reporté » ne compte plus parmi ce qui t'attend ou ce qui tourne.
   // Les clos sont seulement comptés ; les reportés ont leur sous-section (home.t3.reportes).
-  const t3Actifs = t3Info.fils.filter((f) => !f.range);
+  const t3Actifs = t3Info.fils.filter((f) => !f.range && !f.perime);
 
   /* ---- Ce qui t'attend ---- */
   const attend = [];
@@ -201,8 +204,11 @@ export async function buildHome(now = Date.now()) {
       prochaine: state.etatVide ? '' : cut(stateSection(state.etat, 'prochaine'), 240),
       updatedAt: state.etatVide ? null : state.updatedAt,
       filsActifs: active.length,
-      t3Fils: t3Own.length,
-      t3Attend: t3Own.filter((f) => f.attend).length,
+      dernierFil: active.reduce((latest, t) => !latest || t.updatedAt > latest.updatedAt ? t : latest, null)?.id || '',
+      t3Fils: releves.get(p.id)?.perime ? null : t3Own.length,
+      t3Attend: releves.get(p.id)?.perime ? null : t3Own.filter((f) => f.attend).length,
+      t3Perime: !!releves.get(p.id)?.perime,
+      t3DernierReleve: releves.get(p.id)?.perime ? releves.get(p.id).releveLe : '',
       lastActivityAt: [lastT3At, lastThreadAt, state.etatVide ? '' : state.updatedAt || ''].sort().pop() || '',
       contexte: { files: (p.context?.files || []).length, rules: Boolean(String(p.context?.rules || '').trim()) },
       preferred: p.context?.preferred || null,
@@ -213,17 +219,28 @@ export async function buildHome(now = Date.now()) {
 
   // Version 1.11.0 : travaux de fond en cours (actions « fond » des projets).
   const fonds = (await listFonds({ limit: 0 }).catch(() => ({ enCours: [] }))).enCours.map(({ dureeMs, ...f }) => f);
+  const totalInconnu = t3Info.incomplet && t3Info.source === 'cli';
   const t3 = {
+    ...version,
+    configure: t3Info.configure,
     disponible: t3Info.disponible,
+    complet: t3Info.complet,
+    incomplet: t3Info.incomplet,
+    partiel: t3Info.partiel,
+    perime: t3Info.perime,
+    source: t3Info.source,
+    erreur: t3Info.erreur || '',
+    erreurs: t3Info.erreurs || [],
+    anciens: t3Info.fils.filter((f) => f.perime && !f.range).slice(0, 6),
     garde: t3GardienEtat(),
-    enAttente: t3Actifs.filter((f) => f.attend).length,
-    enCours: t3Actifs.filter((f) => f.enCours).length,
-    echecs: t3Actifs.filter((f) => f.echec).length,
-    total: t3Actifs.length,
-    clos: t3Info.fils.filter((f) => f.clos).length,
+    enAttente: totalInconnu ? null : t3Actifs.filter((f) => f.attend).length,
+    enCours: totalInconnu ? null : t3Actifs.filter((f) => f.enCours).length,
+    echecs: totalInconnu ? null : t3Actifs.filter((f) => f.echec).length,
+    total: totalInconnu ? null : t3Actifs.length,
+    clos: totalInconnu ? null : t3Info.fils.filter((f) => f.clos && !f.perime).length,
     recents: t3Actifs.slice(0, 6),
     // Le plus tôt réveillé d'abord ; sans heure connue (ex. « jusqu'à la recharge du quota ») à la fin.
-    reportes: t3Info.fils.filter((f) => f.reporte)
+    reportes: t3Info.fils.filter((f) => f.reporte && !f.perime)
       .sort((a, b) => (a.reveil ? 0 : 1) - (b.reveil ? 0 : 1) || String(a.reveil).localeCompare(String(b.reveil)) || String(b.maj).localeCompare(String(a.maj))),
   };
   return { at: new Date(now).toISOString(), attend, enCours, fonds, projets, t3, nomsProjets: Object.fromEntries(projects.map((p) => [p.id, projectName(p.id)])) };

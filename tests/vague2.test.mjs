@@ -599,13 +599,27 @@ describe('Images : moteur du Studio piloté par NEXUS (faux moteur, aucune carte
   it('progression et arrêt : la phase du moteur est montrée ; à l’arrêt, rien n’est perdu et le témoin est retiré', async () => {
     const before = (await apiJson('/api/images')).body.total;
     await post('/api/images', { prompt: 'LENT paysage', nombre: 4 });
-    await new Promise((r) => setTimeout(r, 400));
-    const running = (await apiJson('/api/images')).body.job;
-    assert.equal(running.step, "Chargement de l'encodeur de texte (Qwen3) sur la carte graphique");
-    assert.deepEqual([running.done, running.total], [0, 4]);
-    const cancel = await post('/api/images/annuler', {});
-    assert.equal(cancel.body.cancelled, true);
-    const done = await images.waitImageJobForTests();
+    const phase = "Chargement de l'encodeur de texte (Qwen3) sur la carte graphique";
+    let done, arretDemande = false;
+    try {
+      // Sous charge, le processus factice peut mettre plus de 400 ms à démarrer.
+      // Attendre son signal, en gardant les mêmes exigences sur la phase et la progression.
+      const limite = Date.now() + 10000;
+      let running;
+      do {
+        running = (await apiJson('/api/images')).body.job;
+        if (!running || running.step === phase) break;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      } while (Date.now() < limite);
+      assert.equal(running?.step, phase);
+      assert.deepEqual([running.done, running.total], [0, 4]);
+      const cancel = await post('/api/images/annuler', {});
+      assert.equal(cancel.body.cancelled, true);
+      arretDemande = true;
+    } finally {
+      if (!arretDemande && images.imageJobRunning()) images.cancelImageJob();
+      done = await images.waitImageJobForTests();
+    }
     assert.equal(done.step, 'arrêté');
     assert.equal(done.done, 0);
     assert.equal((await apiJson('/api/images')).body.total, before);

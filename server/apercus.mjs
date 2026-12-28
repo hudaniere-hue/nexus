@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getDataPaths } from './config.mjs';
+import { cleanOrigin, cleanZone, familyId, nextDate, prepareVersion, rotation } from './livrables.mjs';
 import { isForbiddenContextPath, isLocalProject, projectDataDir } from './project-context.mjs';
 import { assertSafeId, isSensitivePath, sanitizeSlug } from './security.mjs';
 import { renameWithRetry, writeTextAtomic } from './store.mjs';
@@ -132,7 +133,8 @@ async function readIndex() {
   try {
     const raw = await fs.readFile(indexPath(), 'utf8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) throw bad('Index des livrables illisible. Aucune modification effectuée.', 500);
+    return parsed;
   } catch (err) {
     if (err?.code === 'ENOENT') return [];
     throw err;
@@ -187,9 +189,18 @@ function makeApercuId() {
   return `ap-${stamp}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
+const newNoteId = () => 'n-' + crypto.randomBytes(8).toString('hex');
+
 function sanitizeMeta(item) {
   return {
     id: item.id,
+    documentId: familyId(item),
+    revision: item.revision || 1,
+    parentId: item.parentId || '',
+    fingerprint: item.fingerprint || '',
+    origin: item.origin || { kind: 'manual' },
+    valide: Boolean(item.valide),
+    valideLe: item.valideLe || '',
     titre: item.titre,
     format: item.format,
     ext: item.ext,
@@ -213,62 +224,77 @@ function sanitizeMeta(item) {
 /**
  * Liste les aperçus (triés : plus récents d'abord, avec filtres optionnels).
  */
-export async function listApercus({ projectId = '', onlyPinned = false, search = '', limit = 100 } = {}) {
+export async function listApercus({
+  projectId = '', onlyPinned = false, search = '', limit = 100, offset = 0, threadId = '',
+  environmentId = '', kind = '', documentId = '', filter = '', latest = false, compact = false,
+} = {}) {
   const all = await readIndex();
   const q = String(search || '').trim().toLowerCase();
   const pid = String(projectId || '').trim();
+  const versions = new Map(), selected = new Set();
+  for (const it of all) versions.set(familyId(it), (versions.get(familyId(it)) || 0) + 1);
+  let scopedUnread = 0;
   const filtered = all.filter((it) => {
     if (pid && it.projectId !== pid) return false;
-    if (onlyPinned && !it.epingle) return false;
+    if (threadId && it.origin?.threadId !== threadId) return false;
+    if (environmentId && it.origin?.environmentId !== environmentId) return false;
+    if (kind && it.origin?.kind !== kind) return false;
+    if (documentId && familyId(it) !== documentId) return false;
+    if (filter === 'none' && it.projectId) return false;
+    if (!it.lu) scopedUnread++;
+    if ((onlyPinned || filter === 'pinned') && !it.epingle) return false;
+    if (filter === 'unread' && it.lu) return false;
+    if (filter === 'approved' && !it.valide) return false;
+    if (filter === 'review' && !it.notes?.some(n => n.statut !== 'traitee')) return false;
     if (q) {
-      const hay = `${it.titre || ''} ${it.resume || ''} ${it.auteur || ''} ${it.sourcePath || ''}`.toLowerCase();
+      const hay = [it.titre, it.resume, it.auteur, it.sourcePath, it.origin?.threadId].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
+    if (latest && selected.has(familyId(it))) return false;
+    selected.add(familyId(it));
     return true;
   });
-  const max = Math.max(1, Math.min(200, Number(limit) || 100));
-  const unreadCount = all.filter((x) => !x.lu).length;
-  const projectUnreadCount = pid ? all.filter((x) => !x.lu && x.projectId === pid).length : unreadCount;
+  const max = Math.min(200, Math.max(1, Math.trunc(Number(limit)) || 100));
+  const start = Math.max(0, Math.trunc(Number(offset)) || 0);
+  const unreadCount = all.filter(x => !x.lu).length;
   return {
-    apercus: filtered.slice(0, max).map(sanitizeMeta),
+    apercus: filtered.slice(start, start + max).map(it => {
+      const m = sanitizeMeta(it);
+      m.versions = versions.get(m.documentId);
+      if (compact) {
+        m.nbNotes = m.notes.length;
+        m.ouvertes = m.notes.filter(n => n.statut !== 'traitee').length;
+        delete m.notes;
+        delete m.gardes;
+      }
+      return m;
+    }),
     total: all.length,
+    resultats: filtered.length,
+    suite: filtered.length > start + max ? start + max : null,
     nonLus: unreadCount,
-    nonLusProjet: projectUnreadCount,
+    nonLusProjet: pid ? all.filter(x => !x.lu && x.projectId === pid).length : unreadCount,
+    nonLusSelection: scopedUnread,
   };
 }
 
-/**
- * Lit un aperçu (métadonnées + contenu texte si non binaire).
- */
+// Le client 1.29 accuse réception après affichage. Les anciens clients ?lu=1
+// restent compatibles, sans jamais marquer lu un contenu introuvable.
 export async function getApercu(id, { includeContent = true, markRead = false } = {}) {
   const safeId = assertSafeApercuId(id);
-  let item;
-  if (markRead) {
-    item = await serialized(async () => {
-      const all = await readIndex();
-      const found = all.find((x) => x.id === safeId);
-      if (!found) throw bad('Aperçu introuvable.', 404);
-      if (!found.lu) {
-        found.lu = true;
-        await saveIndex(all);
-        emitChange({ type: 'updated', apercu: sanitizeMeta(found) });
-      }
-      return found;
-    });
-  } else {
-    const all = await readIndex();
-    item = all.find((x) => x.id === safeId);
-    if (!item) throw bad('Aperçu introuvable.', 404);
-  }
-  const meta = sanitizeMeta(item);
-  if (!includeContent || meta.format === 'image') return meta;
+  const item = (await readIndex()).find(x => x.id === safeId);
+  if (!item) throw bad('Aperçu introuvable.', 404);
+  let meta = sanitizeMeta(item);
+  let contenu;
   try {
-    const contenu = await fs.readFile(contentPath(meta), 'utf8');
-    return { ...meta, contenu };
+    if (includeContent && meta.format !== 'image') contenu = await fs.readFile(contentPath(meta), 'utf8');
+    else if (markRead) await fs.access(contentPath(meta));
   } catch (err) {
     if (err?.code === 'ENOENT') throw bad('Fichier de contenu introuvable pour cet aperçu.', 404);
     throw err;
   }
+  if (markRead && !meta.lu) meta = await updateApercu(safeId, { lu: true });
+  return contenu === undefined ? meta : { ...meta, contenu };
 }
 
 /**
@@ -304,6 +330,10 @@ export async function createApercu({
   resume = '',
   epingle = false,
   sourcePath = '',
+  parentId = '',
+  origin = null,
+  reporterNotes = true,
+  gardes = [],
   forbiddenDirs = [],
 } = {}) {
   const cleanProjectId = projectId ? assertSafeId(String(projectId)) : '';
@@ -314,7 +344,9 @@ export async function createApercu({
   let buf;
   let info;
   let derivedTitle = String(titre || '').replace(/\s+/g, ' ').trim().slice(0, 140);
-  let cleanSource = String(sourcePath || '').trim().slice(0, 260);
+  let cleanSource = String(sourcePath || '').trim();
+  if (origin?.kind === 'file' && cleanSource.length > 4096) throw bad('Chemin du fichier trop long.');
+  cleanSource = cleanSource.slice(0, origin?.kind === 'file' ? 4096 : 260);
 
   if (cleanLotId) {
     info = { format: 'lot', ext: '.json', mime: FORMAT_INFO.lot.mime, binary: false };
@@ -353,7 +385,7 @@ export async function createApercu({
       throw bad(`Contenu trop volumineux (limite : ${Math.round(maxBytes / 1048576)} Mo).`, 413);
     }
   } else if (typeof contenu === 'string') {
-    info = normalizeFormat(format || 'markdown', cleanSource);
+    info = normalizeFormat(format, cleanSource);
     if (info.binary) throw bad('Utilise contenuB64 ou un fichier pour une image.');
     buf = Buffer.from(contenu, 'utf8');
     if (buf.length > MAX_TEXT_BYTES) {
@@ -369,6 +401,8 @@ export async function createApercu({
   const now = new Date().toISOString();
   const item = sanitizeMeta({
     id: makeApercuId(),
+    origin: cleanOrigin(origin),
+    fingerprint: crypto.createHash('sha256').update(buf).digest('hex'),
     titre: derivedTitle,
     format: info.format,
     ext: info.ext,
@@ -383,40 +417,34 @@ export async function createApercu({
     majLe: now,
     lu: false,
     epingle: Boolean(epingle),
-    gardes: [],
+    gardes,
     notes: [],
   });
 
-  await writeBufferAtomic(contentPath(item), buf);
-
-  const removedIds = await serialized(async () => {
+  return serialized(async () => {
     const all = await readIndex();
-    all.unshift(item);
-    // Rotation douce : on ne purge jamais les aperçus épinglés ou enregistrés dans un projet.
-    const removed = [];
-    let unpinnedSeen = 0;
-    const kept = [];
-    for (const entry of all) {
-      const protectedItem = entry.lieAuCoffre === true || Boolean(entry.epingle) || (Array.isArray(entry.gardes) && entry.gardes.length > 0);
-      if (protectedItem) {
-        kept.push(entry);
-      } else if (unpinnedSeen < MAX_UNPINNED_APERCUS) {
-        unpinnedSeen += 1;
-        kept.push(entry);
-      } else {
-        removed.push(entry);
-      }
+    const previous = prepareVersion(all, item, {
+      parentId: parentId ? assertSafeApercuId(parentId) : '',
+      reporterNotes,
+      texte: info.binary ? '' : buf.toString('utf8'),
+      newNoteId,
+    });
+    if (previous) return { ...sanitizeMeta(previous), existant: true };
+    await writeBufferAtomic(contentPath(item), buf);
+    const { kept, removed } = rotation([item, ...all], MAX_UNPINNED_APERCUS);
+    try {
+      await saveIndex(kept);
+    } catch (err) {
+      await fs.rm(contentPath(item), { force: true }).catch(() => {});
+      throw err;
     }
-    await saveIndex(kept);
-    return removed;
+    for (const old of removed) {
+      await fs.rm(contentPath(old), { force: true }).catch(() => {});
+      emitChange({ type: 'deleted', id: old.id });
+    }
+    emitChange({ type: 'created', apercu: item });
+    return item;
   });
-
-  for (const old of removedIds) {
-    await fs.rm(contentPath(old), { force: true }).catch(() => {});
-  }
-
-  emitChange({ type: 'created', apercu: item });
-  return item;
 }
 
 /**
@@ -442,12 +470,43 @@ export async function updateApercu(id, patch = {}, expected = null) {
     }
     if (patch.epingle !== undefined) item.epingle = Boolean(patch.epingle);
     if (patch.lu !== undefined) item.lu = Boolean(patch.lu);
-    if (patch.projectId !== undefined) {
-      if (item.lieAuCoffre && item.projectId !== patch.projectId) throw bad('Cet aperçu est lié à une note de ce projet.', 409);
-      item.projectId = patch.projectId ? assertSafeId(String(patch.projectId)) : '';
+    const changed = [];
+    const family = all.filter(x => familyId(x) === familyId(item));
+    if (patch.version !== undefined && patch.version !== (item.majLe || item.creeLe)) {
+      throw bad('Le document a changé dans une autre fenêtre. Rouvre-le.', 409);
     }
-    item.majLe = new Date().toISOString();
+    if (patch.projectId !== undefined && item.projectId !== patch.projectId) {
+      if (family.some(x => x.lieAuCoffre || (x.projectId && (x.origin?.threadId || x.origin?.kind === 'file' || x.origin?.runId)))) {
+        throw bad('Ce livrable reste associé à sa source et à son projet.', 409);
+      }
+      const target = patch.projectId ? assertSafeId(String(patch.projectId)) : '';
+      for (const other of family) {
+        other.projectId = target;
+        if (other !== item) changed.push(other);
+      }
+    }
+    if (patch.valide !== undefined) {
+      if (typeof patch.valide !== 'boolean') throw bad('Choix de validation invalide.');
+      if (patch.referenceId !== undefined && patch.referenceId !== (family.find(x => x.valide)?.id || '')) {
+        throw bad('La version validée a changé ailleurs. Vérifie la référence avant de confirmer.', 409);
+      }
+      if (patch.valide) {
+        for (const other of family) {
+          if (other === item || !other.valide) continue;
+          other.valide = false;
+          other.valideLe = '';
+          changed.push(other);
+        }
+      }
+      item.valide = patch.valide;
+      item.valideLe = item.valide ? nextDate(item) : '';
+    }
+    const related = new Set(changed);
+    for (const other of related) other.majLe = nextDate(other);
+    // L'accusé de lecture ne rend pas périmé un formulaire d'annotation ou d'archivage.
+    if (Object.keys(patch).some(k => k !== 'lu' && k !== 'version')) item.majLe = nextDate(item);
     await saveIndex(all);
+    for (const other of related) emitChange({ type: 'updated', apercu: sanitizeMeta(other) });
     return sanitizeMeta(item);
   });
   emitChange({ type: 'updated', apercu: updated });
@@ -457,12 +516,16 @@ export async function updateApercu(id, patch = {}, expected = null) {
 /**
  * Supprime un aperçu et son fichier de contenu.
  */
-export async function deleteApercu(id) {
+export async function deleteApercu(id, version = null) {
   const safeId = assertSafeApercuId(id);
   const removed = await serialized(async () => {
     const all = await readIndex();
     const idx = all.findIndex((x) => x.id === safeId);
     if (idx === -1) throw bad('Aperçu introuvable.', 404);
+    if (version != null && version !== (all[idx].majLe || all[idx].creeLe)) throw bad('Cette version a changé. Vérifie le document avant de le supprimer.', 409);
+    if (all[idx].lieAuCoffre) throw bad('La note du coffre référence cet original. Il doit être conservé.', 409);
+    if (all[idx].valide) throw bad('Retire la validation avant de supprimer cette version.', 409);
+    if (all.some(x => x.parentId === safeId)) throw bad('Cette version est la source d’une autre version. Elle est conservée.', 409);
     const [gone] = all.splice(idx, 1);
     await saveIndex(all);
     return gone;
@@ -475,7 +538,7 @@ export async function deleteApercu(id) {
 /**
  * Ajoute une annotation sur un aperçu (Humain -> IA).
  */
-export async function addApercuNote(id, { texte = '', extrait = '', auteur = 'Toi' } = {}) {
+export async function addApercuNote(id, { texte = '', extrait = '', auteur = 'Toi', zone = null } = {}) {
   const safeId = assertSafeApercuId(id);
   const cleanText = String(texte || '').replace(/\r\n/g, '\n').trim();
   if (!cleanText) throw bad('Écris d’abord une note avant d’enregistrer.');
@@ -492,11 +555,13 @@ export async function addApercuNote(id, { texte = '', extrait = '', auteur = 'To
       throw bad(`Limite atteinte : ${MAX_NOTES_PER_APERCU} notes par aperçu.`);
     }
     const note = {
-      id: `n-${crypto.randomBytes(4).toString('hex')}`,
+      id: newNoteId(),
+      statut: 'ouverte',
+      ...(zone ? { zone: cleanZone(zone) } : {}),
       texte: cleanText,
       extrait: cleanExcerpt,
       auteur: cleanAuthor,
-      le: new Date().toISOString(),
+      le: nextDate(item),
     };
     item.notes.unshift(note);
     item.majLe = note.le;
@@ -507,10 +572,45 @@ export async function addApercuNote(id, { texte = '', extrait = '', auteur = 'To
   return result;
 }
 
+/** Changer le statut ou replacer une annotation sur la révision ouverte. */
+export async function updateApercuNote(id, noteId, patch = {}) {
+  const safeId = assertSafeApercuId(id);
+  if (!NOTE_ID_RE.test(noteId)) throw bad('Identifiant de note invalide.');
+  const updated = await serialized(async () => {
+    const all = await readIndex();
+    const item = all.find(x => x.id === safeId);
+    const note = item?.notes?.find(n => n.id === noteId);
+    if (!note) throw bad('Annotation introuvable.', 404);
+    if (patch.version !== undefined && patch.version !== (item.majLe || item.creeLe)) {
+      throw bad('Les annotations ont changé. Vérifie la liste avant de réessayer.', 409);
+    }
+    if (patch.statut !== undefined) {
+      if (!['ouverte', 'traitee'].includes(patch.statut)) throw bad('Statut de la remarque invalide.');
+      note.statut = patch.statut;
+    }
+    if (patch.zone !== undefined || patch.extrait !== undefined) {
+      note.zone = cleanZone(patch.zone);
+      note.extrait = String(patch.extrait || '').trim().slice(0, 600);
+      if (!note.zone && !note.extrait) throw bad('Sélectionne un nouvel extrait ou une zone.');
+      note.aReplacer = false;
+    }
+    if (patch.texte !== undefined) {
+      const t = String(patch.texte).trim();
+      if (!t || t.length > MAX_NOTE_CHARS) throw bad('Texte manquant ou trop long.');
+      note.texte = t;
+    }
+    note.modifieLe = item.majLe = nextDate(item);
+    await saveIndex(all);
+    return sanitizeMeta(item);
+  });
+  emitChange({ type: 'updated', apercu: updated });
+  return updated;
+}
+
 /**
  * Supprime une annotation d'un aperçu.
  */
-export async function deleteApercuNote(id, noteId) {
+export async function deleteApercuNote(id, noteId, version = null) {
   const safeId = assertSafeApercuId(id);
   const cleanNoteId = String(noteId || '').trim();
   if (!NOTE_ID_RE.test(cleanNoteId)) throw bad('Identifiant de note invalide.');
@@ -519,10 +619,11 @@ export async function deleteApercuNote(id, noteId) {
     const item = all.find((x) => x.id === safeId);
     if (!item) throw bad('Aperçu introuvable.', 404);
     const notes = Array.isArray(item.notes) ? item.notes : [];
+    if (version != null && version !== (item.majLe || item.creeLe)) throw bad('Les annotations ont changé. Vérifie-les avant la suppression.', 409);
     const next = notes.filter((n) => n.id !== cleanNoteId);
     if (next.length === notes.length) throw bad('Note introuvable.', 404);
     item.notes = next;
-    item.majLe = new Date().toISOString();
+    item.majLe = nextDate(item);
     await saveIndex(all);
     return sanitizeMeta(item);
   });
@@ -536,51 +637,67 @@ export async function deleteApercuNote(id, noteId) {
  */
 export async function saveApercuToProject(id, project) {
   if (!project?.id) throw bad('Projet requis pour enregistrer cet aperçu.');
-  const { meta, buffer } = await readApercuBuffer(id);
-  const dir = path.join(projectDataDir(project.id), 'documents');
-  await fs.mkdir(dir, { recursive: true });
-  const date = new Date().toISOString().slice(0, 10);
-  const slug = sanitizeSlug(meta.titre).slice(0, 48);
-  const ext = meta.ext || '.txt';
-  let name = `${date}_${slug}${ext}`;
-  let target = path.join(dir, name);
-  for (let i = 2; i <= 50; i++) {
-    try {
-      await fs.access(target);
-      name = `${date}_${slug}-${i}${ext}`;
-      target = path.join(dir, name);
-    } catch {
-      break;
-    }
-  }
-  await writeBufferAtomic(target, buffer);
-
-  const savedAt = new Date().toISOString();
-  const record = { projectId: project.id, nom: name, le: savedAt };
-  const updated = await serialized(async () => {
+  return serialized(async () => {
+    const { meta, buffer } = await readApercuBuffer(id);
+    const dir = path.join(projectDataDir(project.id), 'documents');
+    await fs.mkdir(dir, { recursive: true });
+    const date = new Date().toISOString().slice(0, 10);
+    const slug = sanitizeSlug(meta.titre).slice(0, 48);
+    const ext = meta.ext || '.txt';
     const all = await readIndex();
-    const item = all.find((x) => x.id === meta.id);
-    if (!item) return meta;
-    item.gardes = Array.isArray(item.gardes) ? item.gardes : [];
-    item.gardes.unshift(record);
+    const item = all.find(x => x.id === meta.id);
+    if (!item) throw bad('Livrable introuvable.', 404);
+    const savedAt = nextDate(item);
+    // Création exclusive, même si deux utilisateurs ont choisi le même titre.
+    let name, target;
+    for (let i = 1; ; i++) {
+      const suffix = i === 1 ? '' : '-' + (i <= 100 ? i : crypto.randomUUID());
+      name = date + '_' + slug + suffix + ext;
+      target = path.join(dir, name);
+      try {
+        await fs.writeFile(target, buffer, { flag: 'wx' });
+        break;
+      } catch (err) {
+        if (err?.code !== 'EEXIST') throw err;
+      }
+    }
+    const record = { projectId: project.id, nom: name, le: savedAt };
+    item.gardes = [record, ...(item.gardes || [])];
     item.epingle = true;
-    if (!item.projectId) item.projectId = project.id;
+    const related = [];
+    if (!item.projectId) {
+      for (const other of all) {
+        if (familyId(other) !== familyId(item)) continue;
+        other.projectId = project.id;
+        other.majLe = nextDate(other);
+        if (other !== item) related.push(other);
+      }
+    }
     item.majLe = savedAt;
-    await saveIndex(all);
-    return sanitizeMeta(item);
+    try {
+      await saveIndex(all);
+    } catch (err) {
+      await fs.rm(target, { force: true }).catch(() => {});
+      throw err;
+    }
+    const updated = sanitizeMeta(item);
+    for (const other of related) emitChange({ type: 'updated', apercu: sanitizeMeta(other) });
+    emitChange({ type: 'updated', apercu: updated });
+    return { apercu: updated, fichier: { ...record, chemin: target } };
   });
-  emitChange({ type: 'updated', apercu: updated });
-  return { apercu: updated, fichier: { nom: name, chemin: target, projectId: project.id, le: savedAt } };
 }
 
 /* ---------- Rendu HTML isolé (iframe sandbox="allow-scripts") ---------- */
 
 /**
  * En-têtes de sécurité pour un visuel HTML servi dans l'iframe sandboxée.
+ * - `sandbox` : l'isolement vaut aussi pour un lien direct ouvert dans un onglet. Sans lui, un HTML écrit par une IA
+ *   tournerait avec l'identité de NEXUS et pourrait appeler toute son API.
  * - `connect-src 'none'` : interdit tout appel réseau (local ou Internet) depuis le visuel.
  * - `script-src 'self' 'unsafe-inline'` : autorise JS inline + /vendor/chart.umd.min.js et /vendor/mermaid.min.js.
  */
 export const SANDBOX_HTML_CSP = [
+  'sandbox allow-scripts allow-downloads allow-modals',
   "default-src 'self' data: blob:",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -731,7 +848,7 @@ export async function readProjectDoc(project, relPath, { forbiddenDirs = [] } = 
 /**
  * Crée un Aperçu NEXUS à partir d'un fichier du projet (pour l'ouvrir d'un clic dans l'Atelier T3).
  */
-export async function createApercuFromProjectFile(project, relPath, { titre = '', auteur = 'Toi', forbiddenDirs = [] } = {}) {
+export async function createApercuFromProjectFile(project, relPath, { titre = '', auteur = 'Toi', forbiddenDirs = [], parentId = '', reporterNotes = true } = {}) {
   const doc = await readProjectDoc(project, relPath, { forbiddenDirs });
   const cleanTitle = String(titre || '').trim() || doc.nom;
   return createApercu({
@@ -742,6 +859,10 @@ export async function createApercuFromProjectFile(project, relPath, { titre = ''
     auteur,
     resume: `Fichier du projet : ${doc.chemin}`,
     sourcePath: doc.chemin,
+    origin: { kind: 'file' },
+    epingle: true,
+    parentId,
+    reporterNotes,
     forbiddenDirs,
   });
 }
@@ -792,15 +913,19 @@ export async function readProjectSavedDoc(project, filename) {
   const full = path.join(projectDataDir(project.id), 'documents', name);
   let st;
   try {
-    st = await fs.stat(full);
+    st = await fs.lstat(full);
   } catch {
     throw bad('Document enregistré introuvable.', 404);
   }
   if (!st.isFile()) throw bad('Document introuvable.', 404);
+  const root = await fs.realpath(projectDataDir(project.id));
+  const real = await fs.realpath(full);
+  if (!isInsideDir(root, real)) throw bad('Document hors du dossier de ce projet.', 403);
   const ext = path.extname(name).toLowerCase();
   const cat = fileCategory(ext);
   if (!cat.viewable) throw bad('Format non visualisable.', 415);
-  const buffer = await fs.readFile(full);
+  if (st.size > (cat.binary ? MAX_BINARY_BYTES : MAX_TEXT_BYTES)) throw bad('Document trop volumineux.', 413);
+  const buffer = await fs.readFile(real);
   return {
     nom: name,
     ext,
@@ -812,4 +937,22 @@ export async function readProjectSavedDoc(project, filename) {
     buffer,
     contenu: cat.binary ? null : buffer.toString('utf8'),
   };
+}
+
+// Une copie inchangée retrouve ses versions et ses annotations, même s’il s’agit d’une image.
+export async function openSavedLivrable(project, filename) {
+  const doc = await readProjectSavedDoc(project, filename);
+  const fingerprint = crypto.createHash('sha256').update(doc.buffer).digest('hex');
+  // Les documents gardés avant la 1.29 n'ont pas d'empreinte : comparer alors leur contenu, sinon chaque ouverture les copie.
+  for (const x of await readIndex()) {
+    if (x.projectId !== project.id || (x.fingerprint && x.fingerprint !== fingerprint)
+      || !x.gardes?.some(g => g.projectId === project.id && g.nom === doc.nom)) continue;
+    const contenu = await fs.readFile(contentPath(x)).catch(() => null);
+    if (contenu?.equals(doc.buffer)) return sanitizeMeta(x);
+  }
+  return createApercu({
+    projectId: project.id, titre: doc.nom, format: doc.format, sourcePath: doc.nom,
+    auteur: 'Toi', contenuB64: doc.buffer.toString('base64'), epingle: true,
+    gardes: [{ projectId: project.id, nom: doc.nom, le: doc.modifieLe }],
+  });
 }

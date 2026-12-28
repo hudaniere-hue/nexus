@@ -1,10 +1,12 @@
 # NEXUS
 
-> **Mise à jour particulière · Dot 1.26.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > Ouvre **Configurer Dot · 1.26** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément. Avec le Hub, le texte, la voix et les éléments de contexte utilisés peuvent être transmis à Google. Les règles de voix locale de Dot classique ne couvrent pas les appels Antigravity.
 
 NEXUS réunit tes IA et tes projets dans une page web locale sur ton PC Windows.
+
+**Nouveau en 1.30** · [Livrables](LIVRABLES.md) remplace l’ancien panneau Aperçu. Ouvre une réponse avec **F10**, annote un passage, compare deux versions et garde la décision dans une note privée. **Ctrl + K** cherche dans tout NEXUS. Détail dans les [changements](CHANGEMENTS.md).
 
 - **[Obsidian](OBSIDIAN.md)** pour garder les rapports, les relier et préparer un brouillon dans l’Atelier. Le coffre Markdown se configure par projet.
 - **[Dot, ton assistant](DOT.md)** pour discuter par écrit ou à la voix, consulter un projet et préparer des missions. Dot peut utiliser GPT avec ton compte ChatGPT connecté à Codex, ou un modèle sur ton PC.
@@ -26,6 +28,10 @@ Aucun modèle n'est fourni, aucune carte graphique n'est obligatoire. La mise à
 - [Node.js](https://nodejs.org) 22.16 ou plus récent (la version LTS convient) ;
 - [Git](https://git-scm.com) ;
 - Claude Code, Antigravity (`agy`) ou Codex connecté à ChatGPT pour utiliser GPT dans Dot.
+
+## Essayer avec des exemples
+
+Depuis une copie des sources, exécute `npm run essai` puis ouvre l’adresse affichée. Un rapport fictif apparaît avec deux versions, un graphique et une remarque. L’envoi et les connexions aux services sont désactivés. Arrête la démo avec Ctrl+C.
 
 ## Installer : ton IA s'en charge
 

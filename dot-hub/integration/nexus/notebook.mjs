@@ -161,9 +161,9 @@ export function notebook(path, onStyle = () => {}) {
     check(Object.hasOwn(themes, theme), 'Thème inconnu.');
     const name = file(themes[theme]),
       before = readOwn(name);
-    const rows = [
-      ...before.matchAll(/^- \*\*([a-z0-9-]{1,48})\*\* · (\d{4}-\d{2}-\d{2}) · (.{1,350})$/gm),
-    ].map(([, cle, date, texte]) => ({ cle, date, texte, theme, version: hash([theme, cle, date, texte]) }));
+    const rows = [...before.matchAll(/^- \*\*([a-z0-9-]{1,48})\*\* · (\d{4}-\d{2}-\d{2}) · (.{1,350})$/gm)].map(
+      ([, cle, date, texte]) => ({ cle, date, texte, theme, version: hash([theme, cle, date, texte]) }),
+    );
     check(
       before === renderTheme(theme, rows),
       'Fiche modifiée à la main. Vérifie son format avant de continuer.',

@@ -77,7 +77,7 @@ export const $$ = (q, root = document) => [...root.querySelectorAll(q)];
 export function selectText(root) {
   const sel = window.getSelection();
   return root && sel && !sel.isCollapsed && root.contains(sel.anchorNode) && root.contains(sel.focusNode)
-    ? sel.toString().trim().slice(0, 12000)
+    ? sel.toString()
     : '';
 }
 export const trigger = (btn, fn) => {

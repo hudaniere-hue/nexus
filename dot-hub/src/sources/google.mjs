@@ -55,8 +55,7 @@ async function plugins(signal) {
 }
 function browser(url) {
   check(new URL(url).origin === 'https://accounts.google.com', 'Adresse Google inattendue.');
-  const program =
-    process.platform === 'win32' ? join(process.env.SystemRoot, 'explorer.exe') : '/usr/bin/open';
+  const program = process.platform === 'win32' ? join(process.env.SystemRoot, 'explorer.exe') : '/usr/bin/open';
   return new Promise((ok, no) => {
     const child = spawn(program, [url], { shell: false, stdio: 'ignore', windowsHide: true, detached: true });
     child.once('error', no);

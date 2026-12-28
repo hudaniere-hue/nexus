@@ -67,6 +67,8 @@ test('téléphone · adresses inconnues refusées, quatre appareils, désabonné
   assert.equal((await m.info()).appareils.length, 0);
 });
 
+/** Heure murale attendue par « le ». */
+const local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 async function absent(t, joints = 1) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'absent-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -127,7 +129,7 @@ test('répondre · question ou tour terminé ouvert, jamais un fil clos, en éch
     Object.assign(b.lignes[0], plus);
     await b.tic();
     const v = await b.v.mobile();
-    return [...v.attendent, ...v.problemes, ...v.termines].map((x) => x.repondre);
+    return [...v.attendent, ...v.problemes, ...v.nouveau.termines].map((x) => x.repondre);
   };
   assert.deepEqual(await vue({ etat: 'question' }), [true]);
   assert.deepEqual(await vue({ etat: 'accord' }), [false]);
@@ -180,10 +182,67 @@ test('bilan programmé · régulier, compté, et liste des suivis annulable', as
   await b.v.presence({ mode: 'absent' });
   await b.tic(2 * 60);
   assert.deepEqual(b.pousses.at(-1), { categorie: 'bilan', n: 0 });
-  assert.equal(b.toasts.at(-1), 'Bilan · personne ne t’attend');
+  assert.equal(b.toasts.length, 1, 'reçu sur le téléphone, pas répété sur un PC vide');
   const [suivi] = (await b.v.mobile()).suivis;
   assert.equal(suivi.texte, 'Bilan du soir');
   assert.match(suivi.quand, /^chaque jour, prochain/);
   await b.v.annuler({ id: suivi.id });
   assert.equal((await b.v.mobile()).suivis.length, 0);
+});
+
+test('rappel en absence · retrouvé sur la page jusqu’à « Fait », sans être oublié si le téléphone est injoignable', async (t) => {
+  const b = await absent(t, 0);
+  await b.v.rappeler({ texte: 'Vendredi', le: local(b.temps + 3000 * 60000) });
+  await b.v.rappeler({ texte: 'Demain', le: local(b.temps + 1500 * 60000) });
+  await b.v.rappeler({ texte: 'Prendre le badge', le: local(b.temps + 10 * 60000) });
+  assert.deepEqual((await b.v.mobile()).suivis.map((s) => s.texte), ['Prendre le badge', 'Demain', 'Vendredi'], 'le plus proche en tête');
+  await b.v.presence({ mode: 'absent' });
+  await b.tic(11);
+  assert.equal(b.pousses.length, 1);
+  assert.equal(b.toasts.length, 1);
+  await b.tic(6);
+  assert.equal(b.pousses.length, 2, 'nouvel essai : le téléphone ne l’a pas eu');
+  b.joints = 1;
+  await b.tic(6);
+  await b.tic(6);
+  assert.deepEqual(b.pousses.slice(2), [{ categorie: 'rappel', n: 1 }], 'reçu une fois, puis plus rien');
+  assert.equal(b.toasts.length, 1);
+  const [r] = (await b.v.mobile()).rappels;
+  assert.equal(r.texte, 'Prendre le badge');
+  await b.v.vu({ id: r.id });
+  assert.deepEqual((await b.v.mobile()).rappels, []);
+  await assert.rejects(b.v.vu({ id: 'inconnu' }), /déjà réglée/);
+});
+test('rappel réglé sur le PC pendant une panne du téléphone · plus d’alerte ensuite', async (t) => {
+  const b = await absent(t, 0);
+  await b.v.rappeler({ texte: 'Badge', le: local(b.temps + 5 * 60000) });
+  await b.v.presence({ mode: 'absent' });
+  await b.tic(6);
+  assert.equal(b.pousses.length, 1);
+  await b.v.regler({ id: (await b.v.mobile()).rappels[0].id, choix: 'fait' });
+  b.joints = 1;
+  await b.tic(6);
+  assert.equal(b.pousses.length, 1);
+});
+test('rappel vu à la maison · le téléphone ne le répète pas au départ', async (t) => {
+  const b = await absent(t);
+  await b.v.rappeler({ texte: 'Four', le: local(b.temps + 5 * 60000) });
+  await b.tic(6);
+  assert.equal(b.toasts.length, 1);
+  await b.v.presence({ mode: 'absent' });
+  await b.tic(6);
+  assert.deepEqual(b.pousses, []);
+});
+test('vue du téléphone · référence pour ouvrir le fil et motif du problème', async (t) => {
+  const b = await absent(t);
+  b.lignes[0].etat = 'accord';
+  await b.tic();
+  let v = await b.v.mobile();
+  assert.match(v.attendent[0].ref, /^[0-9a-f]{12}$/);
+  assert.deepEqual([v.attendent[0].lire, v.attendent[0].repondre], [true, false]);
+  b.lignes[0].etat = 'echec';
+  await b.tic();
+  v = await b.v.mobile();
+  assert.equal(v.problemes[0].motif, 'Arrêté sur une erreur');
+  assert.equal(v.problemes[0].lire, false);
 });

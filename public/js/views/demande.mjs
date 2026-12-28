@@ -3,7 +3,8 @@ import { hydrateIcons } from '../icons.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { EFFORT_ORDER, EFFORT_SHORT, EFFORT_TIMEOUT_SEC, clampEffort, findModel, modelOptionsHtml } from '../models.mjs';
 import { formatTimeoutChoice, formatTypical } from '../format.mjs';
-import { bindContextBlock, contextBlockHtml, contextPayload, newContextState } from '../attachments-ui.mjs';
+import { describeParts, discardSent, formDraft, occupied, projectTarget, targetChanged, touchDraft, transferRequest, useDraft } from '../brouillons.mjs';
+import { bindContextBlock, contextBlockHtml, contextPayload, newContextState, readingFiles } from '../attachments-ui.mjs';
 import { agentMissingMessage, nodeHasAgent } from '../node-agents.mjs';
 
 /**
@@ -51,24 +52,38 @@ function applyDefaults(d, project) {
 }
 
 function draft(ctx) {
-  const { ui } = ctx;
-  if (!ui.demande) {
-    ui.demande = { projectId: '', text: '', title: '', rights: 'plan', timeoutSec: 0, noProjectContext: false, checks: null, confirmed: false };
-    applyDefaults(ui.demande, null);
-  }
-  if (!ui.demandeContext) ui.demandeContext = newContextState();
-  return ui.demande;
+  return ctx.ui.demande || useDraft(ctx.ui, formDraft(ctx, '', false, applyDefaults));
 }
 
-/** Appelé par les autres pages (« Demander » sur un projet) : ouvre la page avec ce projet choisi. */
+// Un changement de destination ne transporte ni la question ni le contexte.
+// Une piste prépare une demande neuve après accord pour remplacer un brouillon.
 export function presetDemande(ctx, projectId, extra = null) {
-  const d = draft(ctx);
-  d.projectId = projectId || '';
-  applyDefaults(d, ctx.state.projects.find((p) => p.id === d.projectId) || null);
-  if (extra?.text !== undefined) d.text = String(extra.text);
-  if (extra?.title !== undefined) d.title = String(extra.title);
-  d.checks = null;
-  d.confirmed = false;
+  const d = formDraft(ctx,projectId || '',false,applyDefaults);
+  const preset = extra?.text !== undefined || extra?.title !== undefined;
+  if (preset || extra?.appendContext) {
+    if (d.busy || readingFiles(d.pieces)) {
+      ctx.notify('Une opération est encore en cours pour cette demande.', 'info');
+      return false;
+    }
+    if (preset) {
+      if (occupied(d) && !confirm('Remplacer le brouillon de ce projet par la piste ? Son ancien texte, son contexte ajouté et ses fichiers joints seront retirés.')) return false;
+      d.text = String(extra.text ?? '');
+      d.title = String(extra.title ?? '');
+      d.pieces = newContextState();
+    }
+    if (extra.appendContext) d.pieces.context = [d.pieces.context.trim(), extra.appendContext].filter(Boolean).join('\n\n');
+    touchDraft(d);
+  }
+  useDraft(ctx.ui,d);
+  return true;
+}
+
+export function fromAdvanced(ctx) {
+  const d = ctx.ui.threadDraft;
+  if (!occupied(d)) return ctx.openDemande(d?.projectId);
+  if (d.busy || readingFiles(d.pieces)) return ctx.notify('Attends la fin de l’opération en cours.', 'info');
+  if (targetChanged(d, ctx.state.projects)) return ctx.notify('Vérifie la destination du projet avant de copier.', 'err');
+  transferRequest(ctx,d,false,applyDefaults, dest => ctx.openDemande(dest.projectId), true);
 }
 
 function usableNodes(state, agent) {
@@ -116,10 +131,11 @@ function checksHtml(d) {
 export function renderDemande(container, ctx) {
   const d = draft(ctx);
   const { ui } = ctx;
-  if (!container.querySelector('#dm-page')) container.innerHTML = '<div class="card muted">Chargement…</div>';
+  const token = ui.demandeRender = Symbol();
+  if (container.querySelector('#dm-page')?.dataset.project !== d.projectId) container.innerHTML = '<div class="card muted">Chargement…</div>';
   // Durées habituelles et état des projets : relus à chaque ouverture de la page (une minute de garde côté serveur).
   Promise.all([api.getDurations().catch(() => null), api.getHome().catch(() => null)]).then(([stats, home]) => {
-    if (!container.isConnected || ctx.activeView?.() !== 'demande') return;
+    if (!container.isConnected || ctx.activeView?.() !== 'demande' || ui.demandeRender !== token || ui.demande !== d) return;
     ui.durations = stats;
     ui.home = home;
     draw(container, ctx, d);
@@ -129,10 +145,9 @@ export function renderDemande(container, ctx) {
 function draw(container, ctx, d) {
   const { state, ui, notify } = ctx;
   const project = state.projects.find((p) => p.id === d.projectId) || null;
-  if (d.projectId && !project) d.projectId = '';
+  const changedTarget = targetChanged(d,state.projects);
   const nodes = usableNodes(state, d.agent);
-  if (!nodes.some((n) => n.id === d.nodeId)) d.nodeId = nodes[0]?.id || 'local';
-  const node = state.nodes.find((n) => n.id === d.nodeId);
+  const node = nodes.find(n => n.id === d.nodeId);
   const model = findModel(d.agent, d.model) || findModel(d.agent, '');
   if (!findModel(d.agent, d.model)) d.model = '';
   if (!model.noEffort) d.effort = clampEffort(model, d.effort);
@@ -152,11 +167,15 @@ function draw(container, ctx, d) {
   const sendLabel = d.checks?.ok && d.checks.attention && d.confirmed ? 'Envoyer quand même' : 'Envoyer';
 
   container.innerHTML = `
-    <div id="dm-page" class="dm-page">
+    <div id="dm-page" class="dm-page" data-project="${escapeHtml(d.projectId)}">
       <section class="card dm-step">
         <b class="dm-num">1</b>
         <div class="dm-body">
-          <h2 class="card-title">Sur quel projet ?</h2>
+          <div class="ux-send-head"><h2 class="card-title">Sur quel projet ?</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="dm-copy">Copier vers…</button></div>
+          <p class="muted dm-note">Chaque projet retrouve son propre brouillon, même après un rechargement.</p>
+          ${changedTarget ? `<div role="alert" class="ux-warning">${project ? 'Le dossier du projet a changé. Vérifie la nouvelle destination avant de continuer.' : 'Ce projet est introuvable. Tu peux reprendre les éléments de ton choix avec « Copier vers… ».'}
+            ${project ? `<p>${escapeHtml(project.name)} · ${escapeHtml(project.nodeId || 'local')} · ${escapeHtml(project.path)}</p><button class="btn btn-ghost btn-sm" type="button" id="dm-rebind">Utiliser ce nouveau dossier</button>` : ''}</div>` : ''}
           <div class="choice-row" role="group" aria-label="Projet">
             ${projects.map((p) => `
               <button type="button" class="choice ${d.projectId === p.id ? 'selected' : ''}" data-dm-project="${escapeHtml(p.id)}" aria-pressed="${d.projectId === p.id}">
@@ -177,9 +196,9 @@ function draw(container, ctx, d) {
             : project ? '<p class="muted dm-note" style="margin:0 0 0.5rem">Pas de demande prête pour ce projet. <button class="btn-link" type="button" id="dm-templates-edit">En écrire dans la fiche du projet</button></p>' : ''}
           <textarea id="dm-text" style="min-height:130px" placeholder="Écris ta demande. Ctrl + Entrée pour envoyer.">${escapeHtml(d.text)}</textarea>
           <span class="muted dm-note" id="dm-count"></span>
-          <details ${ui.demandeContext.files.length || ui.demandeContext.context ? 'open' : ''}>
+          <details ${d.pieces.files.length || d.pieces.context || readingFiles(d.pieces) ? 'open' : ''}>
             <summary class="muted" style="cursor:pointer;font-size:0.82rem">Joindre des fichiers ou un contexte</summary>
-            <div style="display:grid;gap:0.6rem;margin-top:0.6rem">${contextBlockHtml('dm', ui.demandeContext)}</div>
+            <div style="display:grid;gap:0.6rem;margin-top:0.6rem">${contextBlockHtml('dm', d.pieces)}</div>
           </details>
         </div>
       </section>
@@ -219,12 +238,12 @@ function draw(container, ctx, d) {
           </div>`}
           <p class="muted dm-note">${d.agent === 'local' ? 'Aucun quota.' : 'L’effort décide de la durée et de la part de quota.'} Les durées viennent de tes demandes passées. Temps laissé à l’IA : <strong>${formatTimeoutChoice(cutSec)}</strong>, puis la réponse est coupée (ce qui est écrit est gardé).</p>
           ${d.agent === 'agy' && quotaPct !== null ? `<p class="dm-note"><span class="gauge ${quotaPct < 15 ? 'low' : quotaPct < 40 ? 'mid' : 'ok'}"><span class="gauge-label">Quota Gemini</span><span class="gauge-bar"><span style="width:${quotaPct}%"></span></span><span class="gauge-pct">${quotaPct} % sur 5 h</span></span></p>` : ''}
-          <details id="dm-advanced" ${ui.demandeAdvanced ? 'open' : ''}>
+          <details id="dm-advanced" ${ui.demandeAdvanced || !node ? 'open' : ''}>
             <summary class="muted" style="cursor:pointer;font-size:0.82rem">Réglages avancés : machine, modèle exact, temps laissé, droits, titre</summary>
             <div class="dm-adv">
               <div class="form-row">
                 <div class="field"><label for="dm-node">Machine</label>
-                  <select id="dm-node">${nodes.map((n) => `<option value="${escapeHtml(n.id)}" ${n.id === d.nodeId ? 'selected' : ''} ${nodeHasAgent(n, d.agent) ? '' : 'disabled'}>${escapeHtml(n.name)}${nodeHasAgent(n, d.agent) ? '' : ` — ${escapeHtml(agentMissingMessage(n, d.agent))}`}</option>`).join('')}</select></div>
+                  <select id="dm-node">${node ? '' : '<option selected disabled value="">Machine indisponible · Choisis-en une autre</option>'}${nodes.map((n) => `<option value="${escapeHtml(n.id)}" ${n.id === d.nodeId ? 'selected' : ''} ${nodeHasAgent(n, d.agent) ? '' : 'disabled'}>${escapeHtml(n.name)}${nodeHasAgent(n, d.agent) ? '' : ` — ${escapeHtml(agentMissingMessage(n, d.agent))}`}</option>`).join('')}</select></div>
                 <div class="field"><label for="dm-model">Modèle exact</label><select id="dm-model">${modelOptionsHtml(d.agent, d.model)}</select></div>
               </div>
               <div class="form-row">
@@ -238,15 +257,17 @@ function draw(container, ctx, d) {
               </div>
               <div class="field"><label for="dm-title">Titre (sinon tiré de la demande)</label><input type="text" id="dm-title" value="${escapeHtml(d.title)}"></div>
               ${project ? `<label class="flex-gap" style="font-size:0.82rem;cursor:pointer"><input type="checkbox" id="dm-context-on" ${d.noProjectContext ? '' : 'checked'}> Donner à l’IA le contexte du projet (état, consignes, fichiers à lire)</label>` : ''}
-              <p class="muted dm-note">Deux IA dès le départ, échange automatique, Gemini dans Google Drive : <button class="btn-link" type="button" id="dm-old-form">formulaire avancé</button>.</p>
+
             </div>
           </details>
+          <p class="dm-note"><button class="btn-link" type="button" id="dm-old-form">Échange à deux IA / Gemini Drive</button></p>
         </div>
       </section>
 
       <section class="card dm-send">
-        <div>
-          <div id="dm-summary"><strong>Résumé :</strong> ${escapeHtml(project ? project.name : 'aucun projet')} · ${agentName}${d.agent === 'local' ? (d.effort === 'low' ? ', sans réflexion' : ', avec réflexion') + (d.localTools?.length ? ` (outils : ${d.localTools.map((t) => (t === 'web' ? 'web' : 'lecture du projet')).join(', ')})` : '') : model.noEffort ? '' : `, effort ${EFFORT_SHORT[d.effort].toLowerCase()}`} · ${d.rights === 'ask' ? 'actions avec ton accord' : 'lecture seule'}${node && node.id !== 'local' ? ` · ${escapeHtml(node.name)}` : ''}</div>
+        <div id="dm-summary">
+          <div><strong>${escapeHtml(project ? project.name : d.projectId ? 'Projet introuvable' : 'Aucun projet')}</strong> · ${agentName}${d.agent === 'local' ? (d.effort === 'low' ? ', sans réflexion' : ', avec réflexion') + (d.localTools?.length ? ` (outils : ${d.localTools.map((t) => (t === 'web' ? 'web' : 'lecture du projet')).join(', ')})` : '') : model.noEffort ? '' : `, effort ${EFFORT_SHORT[d.effort].toLowerCase()}`} · ${d.rights === 'ask' ? 'actions avec ton accord' : 'lecture seule'}${node && node.id !== 'local' ? ` · ${escapeHtml(node.name)}` : ''}</div>
+          <div id="dm-parts" class="ux-parts" role="status"></div>
           ${checksHtml(d)}
         </div>
         <button class="btn btn-primary" type="button" id="dm-send"><span class="icon-slot" data-icon="play"></span> <span id="dm-send-label">${sendLabel}</span></button>
@@ -254,9 +275,34 @@ function draw(container, ctx, d) {
     </div>`;
   hydrateIcons(container);
 
-  const redraw = () => draw(container, ctx, d);
-  /** Un réglage a changé : les contrôles déjà faits ne valent plus. */
-  const touched = () => { d.checks = null; d.confirmed = false; };
+  const active = () => ctx.activeView() === 'demande' && ui.demande === d && container.isConnected;
+  const redraw = () => {
+    if (!active()) return;
+    const prev = document.activeElement;
+    const key = prev?.id;
+    const attr = ['data-dm-agent','data-dm-effort','data-dm-tool'].find(a=>prev?.hasAttribute(a));
+    draw(container, ctx, d);
+    const next = attr ? [...container.querySelectorAll('['+attr+']')].find(el=>el.getAttribute(attr) === prev.getAttribute(attr)) :
+      key && document.getElementById(key);
+    if (next && container.contains(next)) next.focus({preventScroll:true});
+  };
+  const refresh = () => {
+    if (!active()) return;
+    container.querySelector('#dm-parts').textContent = describeParts(d);
+    const locked = Boolean(d.busy || readingFiles(d.pieces));
+    container.querySelector('#dm-send').disabled = locked || changedTarget || !node;
+    container.querySelector('#dm-copy').disabled = locked || !occupied(d) || (!state.projects.length && !d.projectId);
+    container.querySelector('#dm-old-form').disabled = locked || changedTarget;
+    container.querySelector('#dm-send-label').textContent = d.busy || (d.confirmed ? 'Envoyer quand même' : 'Envoyer');
+    if (!d.checks) container.querySelector('#dm-checks')?.remove();
+  };
+  const touched = () => { touchDraft(d); refresh(); };
+  refresh();
+  container.querySelector('#dm-rebind')?.addEventListener('click',()=>{
+    d.destination = projectTarget(project);
+    touched();
+    redraw();
+  });
   const textEl = container.querySelector('#dm-text');
   const countEl = container.querySelector('#dm-count');
   const showCount = () => {
@@ -266,18 +312,18 @@ function draw(container, ctx, d) {
     countEl.style.color = n > 60000 ? 'var(--danger)' : '';
   };
   showCount();
-  textEl.addEventListener('input', () => { d.text = textEl.value; showCount(); if (d.checks) { touched(); container.querySelector('#dm-checks')?.remove(); container.querySelector('#dm-send-label').textContent = 'Envoyer'; } });
-  textEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); container.querySelector('#dm-send').click(); } });
+  textEl.addEventListener('input', () => { d.text = textEl.value; showCount(); touched(); });
+  textEl.addEventListener('keydown', (e) => { if (!e.repeat && !e.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); container.querySelector('#dm-send').click(); } });
   // Demandes prêtes du projet (vague 5, B3) : un clic remplit la demande ; ce qui est entre crochets reste à compléter.
   container.querySelectorAll('[data-dm-template]').forEach((b) => b.addEventListener('click', () => {
     const tpl = project?.templates?.find((t) => t.id === b.getAttribute('data-dm-template'));
     if (!tpl) return;
     d.text = textEl.value;
-    if (d.text.trim() && d.text.trim() !== tpl.text && ui.demandeTplArmed !== tpl.id) {
-      ui.demandeTplArmed = tpl.id;
+    if (d.text.trim() && d.text.trim() !== tpl.text && d.armedTemplate !== tpl.id) {
+      d.armedTemplate = tpl.id;
       return notify('Tu as déjà écrit quelque chose : clique encore sur cette demande prête pour le remplacer.', 'info');
     }
-    ui.demandeTplArmed = '';
+    d.armedTemplate = '';
     d.text = tpl.text;
     touched();
     redraw();
@@ -286,20 +332,27 @@ function draw(container, ctx, d) {
     const hole = /\[[^\]\n]{1,80}\]/.exec(tpl.text);
     if (hole) area.setSelectionRange(hole.index, hole.index + hole[0].length);
   }));
-  container.querySelector('#dm-templates-edit')?.addEventListener('click', () => { ui.selectedProjectId = d.projectId; ctx.navigate('projects'); });
-  bindContextBlock(container, 'dm', ui.demandeContext, notify);
-
-  container.querySelectorAll('[data-dm-project]').forEach((b) => b.addEventListener('click', () => {
-    d.projectId = b.getAttribute('data-dm-project');
-    applyDefaults(d, state.projects.find((p) => p.id === d.projectId) || null);
-    touched();
+  container.querySelector('#dm-templates-edit')?.addEventListener('click', () => ctx.openProject(d.projectId, 'modeles'));
+  bindContextBlock(container, 'dm', d.pieces, notify, touched);
+  const select = dest => {
+    ui.demandeRender = Symbol();
+    d.confirmed = false;
+    d.checks = null;
+    useDraft(ui,dest);
     ctx.syncHash?.();
-    redraw();
+    draw(container,ctx,dest);
+    container.querySelector('[data-dm-project][aria-pressed=true]')?.focus({preventScroll:true});
+  };
+  container.querySelector('#dm-copy').onclick = () => transferRequest(ctx,d,false,applyDefaults,select);
+  container.querySelectorAll('[data-dm-project]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-dm-project');
+    if (d.projectId !== id) select(formDraft(ctx,id,false,applyDefaults));
   }));
   container.querySelectorAll('[data-dm-agent]').forEach((b) => b.addEventListener('click', () => {
     const agent = b.getAttribute('data-dm-agent');
     if (agent === d.agent) return;
     d.agent = agent;
+    if (agent === 'local' || agent === 'claude') d.nodeId = 'local';
     d.model = pref?.agent === agent ? (pref.model || '') : DEFAULT_MODEL[agent];
     d.effort = (pref?.agent === agent && pref.effort) || readLast().efforts?.[agent] || (agent === 'local' ? 'low' : 'medium');
     d.localTools = [];
@@ -315,49 +368,76 @@ function draw(container, ctx, d) {
   container.querySelector('#dm-advanced').addEventListener('toggle', (e) => { ui.demandeAdvanced = e.target.open; });
   container.querySelector('#dm-node').addEventListener('change', (e) => { d.nodeId = e.target.value; touched(); redraw(); });
   container.querySelector('#dm-model').addEventListener('change', (e) => { d.model = e.target.value; touched(); redraw(); });
-  container.querySelector('#dm-timeout').addEventListener('change', (e) => { d.timeoutSec = Number(e.target.value) || 0; redraw(); });
+  container.querySelector('#dm-timeout').addEventListener('change', (e) => { d.timeoutSec = Number(e.target.value) || 0; touched(); redraw(); });
   container.querySelector('#dm-rights').addEventListener('change', (e) => { d.rights = e.target.value; touched(); redraw(); });
-  container.querySelector('#dm-title').addEventListener('input', (e) => { d.title = e.target.value; });
+  container.querySelector('#dm-title').addEventListener('input', (e) => { d.title = e.target.value; touched(); });
   container.querySelector('#dm-context-on')?.addEventListener('change', (e) => { d.noProjectContext = !e.target.checked; touched(); });
-  container.querySelector('#dm-fiche')?.addEventListener('click', () => { ui.selectedProjectId = d.projectId; ctx.navigate('projects'); });
-  container.querySelector('#dm-old-form').addEventListener('click', () => { ui.threadId = 'new'; ctx.navigate('threads'); });
+  container.querySelector('#dm-fiche')?.addEventListener('click', () => ctx.openProject(d.projectId));
+  container.querySelector('#dm-old-form').onclick = () => {
+    const open = dest => {
+      useDraft(ui,dest,true);
+      ui.threadId = 'new';
+      ctx.navigate('threads');
+    };
+    if (occupied(d)) transferRequest(ctx,d,true,null,open);
+    else open(formDraft(ctx,d.projectId,true));
+  };
 
   container.querySelector('#dm-send').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    d.text = textEl.value;
+    if (!active() || d.busy || readingFiles(d.pieces) || targetChanged(d,ctx.state.projects)) return;
+    if (!usableNodes(ctx.state,d.agent).some(n=>n.id===d.nodeId)) {
+      redraw();
+      return notify('Choisis une machine disponible pour cette IA.', 'err');
+    }
+    if (d.text !== textEl.value) { d.text = textEl.value; touched(); }
+    const revision = d.revision;
+    const parts = contextPayload(d.pieces);
     const payload = {
+      expectedProject: d.destination,
       title: d.title.trim(),
       text: d.text,
       projectId: d.projectId,
       noProjectContext: Boolean(d.projectId && d.noProjectContext),
       timeoutSec: d.timeoutSec,
       askPermissions: d.rights === 'ask',
-      participants: { a: { agent: d.agent, nodeId: d.nodeId, model: d.model, effort: d.effort, ...(d.agent === 'local' ? { localTools: d.localTools || [] } : {}) } },
+      participants: { a: { agent: d.agent, nodeId: d.nodeId, model: d.model, effort: d.effort, ...(d.agent === 'local' ? { localTools: [...(d.localTools || [])] } : {}) } },
     };
-    btn.disabled = true;
+    d.busy = 'Vérification…';
+    refresh();
     try {
-      // Contrôles côté serveur : rien n'est lancé ici. Un point orange demande un second clic.
       const confirmed = d.confirmed && d.checks?.ok;
       const checks = await api.checkDemande(payload);
+      if (!active() || !btn.isConnected || revision !== d.revision || targetChanged(d,ctx.state.projects) ||
+          !usableNodes(ctx.state,d.agent).some(n=>n.id===d.nodeId)) {
+        if (active()) notify('La demande a changé pendant le contrôle. Rien n’a été envoyé.', 'info');
+        return;
+      }
       d.checks = checks;
       if (!checks.ok || (checks.attention && !confirmed)) {
         d.confirmed = checks.ok;
+        d.busy = '';
         return redraw();
       }
-      const res = await api.createThread({ ...payload, ...contextPayload(ui.demandeContext) });
-      saveLast(d);
-      ui.threadId = res.thread.id;
-      ui.threadScrollEnd = true;
-      const keep = { projectId: d.projectId };
-      ui.demande = null;
-      ui.demandeContext = newContextState();
-      presetDemande(ctx, keep.projectId);
+      d.busy = 'Envoi…';
+      refresh();
+      const res = await api.createThread({ ...payload, ...parts });
+      saveLast({agent:payload.participants.a.agent,effort:payload.participants.a.effort});
+      const here = active();
+      const cleared = discardSent(ui,d,revision);
       ctx.refreshQuota?.();
-      notify('Contrôles bons : demande envoyée.', 'ok');
-      ctx.navigate('threads');
+      notify(cleared ? 'Demande envoyée.' : 'Demande envoyée. Tes changements restent en brouillon.', 'ok');
+      if (here && cleared) {
+        presetDemande(ctx,d.projectId);
+        ui.threadId = res.thread.id;
+        ui.threadScrollEnd = true;
+        ctx.navigate('threads');
+      }
     } catch (err) {
-      notify(err.message, 'err');
-      btn.disabled = false;
+      if (active()) notify(err.message, 'err');
+    } finally {
+      d.busy = '';
+      if (active() && container.querySelector('#dm-send')) refresh();
     }
   });
 }

@@ -1,10 +1,12 @@
 // « Vers T3 » n'est jamais un envoi. Ce tiroir ne possède aucun formulaire et
 // ne touche ni au champ, ni au fournisseur, ni au modèle de « Nouveau fil ».
 import { api } from '../../api.mjs';
+import { cibleAtelier, capaciteAtelier, insererBrouillon } from '../../atelier-pont.mjs';
 import { escapeHtml as esc } from '../../markdown.mjs';
 let active = null;
+const limit = 48000;
 
-export function passage(id, text, { ctx, cadre, currentProject, visit }) {
+export function passage(id, text, { ctx, currentProject, visit }) {
   const project = ctx.state.projects.find((p) => p.id === id);
   if (!project || !Object.hasOwn(ctx.state.obsidian?.folders || {}, id)) throw Error('Projet non relié.');
   const host = document.getElementById('nc-passage');
@@ -15,10 +17,12 @@ export function passage(id, text, { ctx, cadre, currentProject, visit }) {
     }
     const input = host.querySelector('textarea');
     if (input.value !== text) input.value += '\n\n' + text;
+    input.dispatchEvent(new Event('input'));
     host.hidden = false;
     input.focus();
     return;
   }
+  const events = new AbortController();
   active = { id };
   document.getElementById('nc-resume').hidden = false;
   host.innerHTML = `<div class="t3-drawer-head">
@@ -33,18 +37,38 @@ export function passage(id, text, { ctx, cadre, currentProject, visit }) {
         <button type="button" class="btn btn-primary btn-sm" id="nc-insert">Insérer dans le brouillon</button>
       </div>
     </div>
-    <small role="status">Rien ne sera envoyé. Pour un fil existant, utilise Copier puis Ctrl + V.</small>`;
+    <small role="status" aria-live="polite"></small>`;
   const input = host.querySelector('textarea'),
     insert = host.querySelector('#nc-insert'),
     copy = host.querySelector('[data-copy]');
   const check = host.querySelector('input'),
     status = host.querySelector('small');
   input.value = text;
+  const describe = () => {
+    const over = input.value.length > limit;
+    const c = cibleAtelier();
+    const mode = c?.projectId === id ? capaciteAtelier() : 'copie';
+    const native = mode === 'native' && !!c.threadId;
+    insert.hidden = mode === 'copie';
+    insert.textContent = native ? 'Insérer dans le fil affiché' : 'Insérer dans le brouillon';
+    status.setAttribute('role', over ? 'alert' : 'status');
+    status.textContent = input.value.length.toLocaleString('fr-FR') + ' caractères · ' + (over
+      ? 'Le brouillon accepte 48 000 caractères, contexte compris. Réduis le passage ou copie le texte complet.'
+      : native ? 'Fil ' + c.threadId.slice(0,12) + ' · insertion dans le brouillon, sans envoi.'
+      : mode === 'brouillon' ? 'Nouveau brouillon du projet, sans envoi.'
+      : 'Aucun envoi. Ouvre un brouillon de ce projet ou utilise Copier puis Ctrl + V.');
+  };
+  input.oninput = check.onchange = describe;
+  for (const event of ['nexus:cible-atelier','nexus:capacite-atelier']) {
+    window.addEventListener(event, describe, {signal:events.signal});
+  }
+  describe();
   host.hidden = false;
   input.focus();
   const close = () => {
     document.getElementById('nc-resume').hidden = true;
     host.hidden = true;
+    events.abort();
     host.replaceChildren();
     active = null;
   };
@@ -54,13 +78,13 @@ export function passage(id, text, { ctx, cadre, currentProject, visit }) {
   host.querySelector('[data-visit]').onclick = () => visit(id);
   const act = async (copying) => {
     if (insert.disabled || !input.value.trim()) return;
-    const target = cadre.projetT3,
-      route = cadre.chemin,
-      origin = cadre.origine;
+    const target = cibleAtelier();
+    const mode = capaciteAtelier();
     const value = input.value,
       context = check.checked;
     insert.disabled = copy.disabled = true;
     try {
+      if (!Object.hasOwn(ctx.state.obsidian?.folders || {}, id)) throw Error('Ce projet n’est plus relié.');
       const ctxInfo = context ? await api.getProjectContext(id) : null;
       const message = [ctxInfo?.preview, ctxInfo?.tools, value].filter(Boolean).join('\n\n');
       if (value !== input.value || check.checked !== context) throw Error('Le passage a changé. Relis-le.');
@@ -69,46 +93,21 @@ export function passage(id, text, { ctx, cadre, currentProject, visit }) {
         status.textContent = 'Copié. Colle le texte dans le fil de ton choix.';
         return;
       }
-      const help = 'Ouvre un nouveau brouillon T3 dans « ' + project.name + ' » ou utilise Copier.';
-      if (!cadre.pret || !target || !/^\/draft\/[^/]+$/.test(route) || id !== currentProject()?.id)
-        throw Error(help);
-      const projectNow = await api.t3Affiche({ projetT3: target });
-      if (
-        projectNow.projetId !== id ||
-        id !== currentProject()?.id ||
-        target !== cadre.projetT3 ||
-        route !== cadre.chemin ||
-        origin !== cadre.origine ||
-        input.value !== value ||
-        context !== check.checked ||
-        host.hidden ||
-        ctx.activeView() !== 't3'
-      )
-        throw Error('Le projet ou le texte a changé. ' + help);
-      if (message.length > 48000) throw Error('Réduis le passage ou utilise Copier.');
-      const answer = await new Promise((resolve) => {
-        const { port1, port2 } = new MessageChannel();
-        const finish = (r) => {
-          clearTimeout(timer);
-          port1.close();
-          resolve(r);
-        };
-        const timer = setTimeout(() => finish({ code: 'incertain' }), 3300);
-        port1.onmessage = (e) => finish(e.data);
-        document
-          .getElementById('t3-cadre')
-          .contentWindow.postMessage(
-            { type: 'nexus-notes-brouillon', texte: message, chemin: route, projetT3: target },
-            origin,
-            [port2],
-          );
-      });
+      if (message.length > limit)
+        throw Error('Le brouillon accepte 48 000 caractères, contexte compris. Réduis le texte ou utilise Copier.');
+      const help = 'Vérifie le fil de « ' + project.name + ' » ou utilise Copier.';
+      if (!target || target !== cibleAtelier() || mode === 'copie' || mode !== capaciteAtelier() ||
+          target.projectId !== id || currentProject()?.id !== id || ctx.activeView() !== 't3' || host.hidden ||
+          !Object.hasOwn(ctx.state.obsidian?.folders || {}, id)) {
+        throw Error('Aucun ajout. ' + help);
+      }
+      const answer = await insererBrouillon({...target, texte:message});
       if (!answer?.ok) {
         if (answer?.code === 'incertain')
           throw Error('Insertion non confirmée. Vérifie le brouillon T3 avant tout nouvel essai.');
         throw Error('Aucun ajout. ' + help);
       }
-      if (input.value === value) close();
+      if (input.value === value && check.checked === context) close();
       ctx.notify('Passage ajouté au brouillon de ' + project.name + '. Aucun envoi.', 'ok');
     } catch (e) {
       status.textContent = e.message;

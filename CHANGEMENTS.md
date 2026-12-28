@@ -1,5 +1,20 @@
 # Changements
 
+## 1.30.0 (28/12/2026) — Livrables, recherche et restauration sûre
+
+- **Dot déjà configuré : ferme-le avant la mise à jour, puis rouvre-le.** Première installation de Dot : suis [SETUP-DOT.md](SETUP-DOT.md).
+- **T3 ne change pas.** NEXUS garde T3 0.1.16. Ne lance pas `t3 update`. Voir [T3 dans NEXUS](MISE-A-JOUR-T3.md).
+- **Restaurer un projet devient sûr.** Avant, une restauration pouvait perdre un fichier récent de plus de 2 Mo, accepter une copie abîmée ou remplacer les données de NEXUS. Maintenant, c’est tout ou rien, et chaque fichier remplacé est gardé. Un snapshot ne contient ni images, ni PDF, ni gros fichiers : l’écran le dit.
+- **Sécurité.** Une page HTML produite par une IA et ouverte par son lien direct pouvait agir dans NEXUS. Elle est maintenant isolée. « Édition : aucune » vaut aussi pour les missions, duels et relais. **Mise à jour conseillée à tous.**
+- **[Livrables](LIVRABLES.md)** remplace Aperçu, dans le menu et avec F10 : versions, comparaison, remarques, validation, export, fiche de décision.
+- **Ctrl + K cherche partout** : pages, projets, notes, échanges IA, livrables, demandes passées et fils T3.
+- **Brouillons gardés 30 jours** dans ton navigateur, même après un rechargement ou une mise à jour. Les fichiers joints ne sont pas gardés : NEXUS prévient avant et rappelle leur nom.
+- **Historique complet**, archives comprises, avec recherche. Brouillons et pièces jointes séparés par projet.
+- **Obsidian** : fiches de décision, liens durables et recherche de liens plus rapide.
+- **Dot** : page du téléphone refaite, « À régler », « Quoi de neuf ? », réponse directe à un agent depuis le téléphone, onglet Consommation, rappels et bilan réparés. Aucune nouvelle autorisation.
+- **Atelier T3** : un relevé incomplet n’est plus pris pour une liste vide, et T3 n’est plus relancé pendant un travail. Les nouveaux fils suivent le réglage d’accord de T3, sur « demande d’accord » après une installation.
+- **Réparé** : page vide avec « Ouvrir dans un onglet » et « Imprimer », NEXUS bloqué à partir de sept pages ouvertes, réponse d’IA perdue si l’historique était verrouillé, notes Obsidian refusées avec Node.js 22.16.
+
 ## 1.26.0 (22/12/2026) — Dot · suivis, mails et téléphone
 
 - **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone se règlent ensuite, étapes 8 et 9 de [SETUP-DOT.md](SETUP-DOT.md). Première installation : suis le guide en entier.

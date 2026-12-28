@@ -1,3 +1,4 @@
+import { simulationAtelier } from './aide-atelier.mjs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -149,13 +150,15 @@ test('La CLI, les fils, T3 et les missions suivent le même mode sans joindre le
     captured.push(args.projectHeader);
     return { id: 'run-fictif-' + captured.length };
   });
+  const simulation = simulationAtelier(data => {
+    captured.push(data.message);
+    return {threadId:'brouillon-fictif'};
+  });
   setT3TestHooks({
     ping: async () => true,
-    runner: async (args, input) => {
-      if (args[0] === 'thread' && args[1] === 'start') {
-        captured.push(input);
-        return JSON.stringify({ threadId: 'brouillon-fictif' });
-      }
+    projets:[{ id:'t3-studio', dossier:paths.studio }], transport:simulation.transport,
+    runner: async (args) => {
+      if (args[0] === 'auth' && args[1] === 'session') return simulation.runner(args);
       return JSON.stringify(args[1] === 'list' ? [] : { ok: true });
     },
   });

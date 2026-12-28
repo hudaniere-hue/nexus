@@ -352,7 +352,10 @@ describe('C3 : contrôles à la réception d’une réponse de lot', () => {
 describe('D5 : petites corrections', () => {
   it('`npm test` lance tous les tests', async () => {
     const pkg = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
-    assert.equal(pkg.scripts.test, 'node --test tests/');
+    // Le plafond limite les processus simultanés. Un motif, car Node 22 et 24 refusent un dossier ; aucun test ailleurs.
+    assert.equal(pkg.scripts.test, 'node --test --test-concurrency=2 "tests/*.test.mjs"');
+    const fichiers = await fs.readdir(new URL('.', import.meta.url), { recursive: true });
+    assert.deepEqual(fichiers.filter((f) => /\.test\.[cm]?js$/.test(f) && !/^[^\\/]+\.test\.mjs$/.test(f)), []);
   });
 
   it('modifier une mission : seuls les champs connus, contrôlés', async () => {

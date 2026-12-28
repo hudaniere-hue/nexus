@@ -633,25 +633,34 @@ function improveHtml(ctx, st) {
   const imp = st.improve;
   if (!imp) return '';
   const local = ctx.state.nodes.find((n) => n.id === 'local');
-  const agentOpt = (agent, label) => nodeHasAgent(local, agent) ? `<option value="${agent}" ${imp.agent === agent ? 'selected' : ''}>${label}</option>` : '';
+  const agentOpt = (agent, label) => {
+    const available = nodeHasAgent(local,agent);
+    return `<option value="${agent}" ${imp.agent === agent ? 'selected' : ''} ${available ? '' : 'disabled'}>${label}${available ? '' : ' · indisponible'}</option>`;
+  };
   // IA locale (Ollama, ce PC) : null tant que la liste des modèles n'est pas arrivée.
   const ai = st.localAi;
   const isLocal = imp.agent === 'local';
-  const localOpt = `<option value="local" ${isLocal ? 'selected' : ''} ${ai && !ai.available ? 'disabled' : ''}>IA locale : rien ne sort de ce PC${ai && !ai.available ? ' (Ollama n’est pas lancé)' : ''}</option>`;
+  const locked = imp.busy || st.ollamaBusy;
+  const usable = isLocal ? ai?.available && ai.rewriteModel : nodeHasAgent(local,imp.agent);
+  const localOpt = `<option value="local" ${isLocal ? 'selected' : ''}>IA locale · Ce PC</option>`;
+  const provider = imp.agent === 'claude' ? 'Claude' : 'Gemini';
+  const availability = !ai ? 'Vérification d’Ollama…' : !ai.available ? 'IA locale indisponible' :
+    !ai.rewriteModel ? 'Aucun modèle de texte disponible' : 'Modèle · ' + ai.rewriteModel;
   const second = isLocal
-    // Version 1.9.0 : le modèle n'est plus à choisir, NEXUS prend celui retenu pour ce travail (gemma4:12b).
-    ? `<span class="muted" id="img-improve-model" style="font-size:0.78rem">${ai?.rewriteModel ? `Modèle : ${escapeHtml(ai.rewriteModel)}` : ai ? 'Aucun modèle de texte installé dans Ollama' : 'Lecture des modèles…'}</span>`
-    : `<select id="img-improve-effort" aria-label="Effort" style="width:auto" ${imp.busy ? 'disabled' : ''}>${EFFORT_ORDER.map((e) => `<option value="${e}" ${imp.effort === e ? 'selected' : ''}>${escapeHtml(EFFORT_LABELS[e] || e)}</option>`).join('')}</select>`;
+    ? `<span class="muted" id="img-improve-model" role="status">${escapeHtml(availability)}</span>
+       <button class="btn btn-ghost btn-sm" type="button" id="img-local-check" ${locked || !ai ? 'disabled' : ''}>Revérifier</button>`
+    : `<select id="img-improve-effort" aria-label="Effort" style="width:auto" ${locked ? 'disabled' : ''}>${EFFORT_ORDER.map((e) => `<option value="${e}" ${imp.effort === e ? 'selected' : ''}>${escapeHtml(EFFORT_LABELS[e] || e)}</option>`).join('')}</select>`;
   const where = isLocal
-    ? 'Un modèle installé sur ce PC (Ollama) réécrit ta description : elle ne sort pas de la machine, rien n’est noté dans l’historique, et aucune règle de contenu en ligne ne s’applique. Le modèle est déchargé aussitôt après, pour laisser la carte graphique au générateur.'
-    : `Ta description est envoyée à ${imp.agent === 'claude' ? 'Claude (Anthropic)' : 'Gemini (Google)'} comme une demande ordinaire : elle sort de ce PC, apparaît dans l’historique, et cette IA applique ses propres règles (elle peut refuser ou adoucir une description). Pour que rien ne sorte, choisis « IA locale ».`;
+    ? 'Ollama reformule le texte sur ce PC, sans historique. Si le service est indisponible, tu peux le relancer ou choisir toi-même un service en ligne.'
+    : `Avec ${provider} (${imp.agent === 'claude' ? 'Anthropic' : 'Google'}), la description quitte ce PC et apparaît dans l’historique. Seul le texte est transmis. Pour le garder sur ce PC, choisis « IA locale ».`;
+  const action = isLocal ? 'Reformuler sur ce PC' : 'Envoyer la description à ' + provider;
   return `
     <div class="card" id="img-improve-panel" style="padding:0.75rem;display:grid;gap:0.5rem;border-left:3px solid var(--violet)">
       <span class="muted" style="font-size:0.78rem" id="img-improve-where">Le générateur comprend mieux l’anglais détaillé. ${where} Tu choisis ensuite de garder ou non la proposition.</span>
       <div class="flex-gap" style="flex-wrap:wrap">
-        <select id="img-improve-agent" aria-label="IA" style="width:auto" ${imp.busy ? 'disabled' : ''}>${agentOpt('agy', 'Gemini (Antigravity)')}${agentOpt('claude', 'Claude Code')}${localOpt}</select>
+        <select id="img-improve-agent" aria-label="IA de reformulation" aria-describedby="img-improve-where" style="width:auto" ${locked ? 'disabled' : ''}>${agentOpt('agy', 'Gemini (Antigravity)')}${agentOpt('claude', 'Claude Code')}${localOpt}</select>
         ${second}
-        <button class="btn btn-ghost btn-sm" type="button" id="img-improve-go" ${imp.busy || (isLocal && !ai?.rewriteModel) ? 'disabled' : ''}>${imp.busy ? 'L’IA réécrit…' : 'Proposer une consigne'}</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="img-improve-go" ${locked || !usable ? 'disabled' : ''}>${imp.busy ? 'Reformulation en cours…' : action}</button>
         <button class="btn btn-ghost btn-sm" type="button" id="img-improve-close" ${imp.busy ? 'disabled' : ''}>Fermer</button>
       </div>
       ${ollamaLineHtml(ai, st)}
@@ -701,7 +710,7 @@ export function renderImages(container, ctx) {
           <span class="flex-gap"><span id="img-gpu">${gpuHtml(st)}</span><button class="btn btn-ghost btn-sm" type="button" id="img-gpu-refresh" title="Revérifier la carte graphique"><span class="icon-slot" data-icon="refresh"></span></button></span>
         </div>
         <div id="img-gpu-panel-slot">${gpuPanelHtml(st, needOf(st))}</div>
-        <p class="muted" style="margin:0;font-size:0.8rem">Créées sur ce PC, par ta carte graphique. Gratuit, sans quota, rien ne sort de la machine. Par défaut, tes créations sont privées : NEXUS ne les montre ni à Claude ni à Gemini.</p>
+        <p class="muted" style="margin:0;font-size:0.8rem">La création d’images utilise ta carte graphique, sur ce PC. Tes créations restent privées. Pour reformuler le texte, tu peux choisir une IA locale ou en ligne.</p>
         ${data && !ready ? `<div class="cmd-preview" style="color:var(--amber);white-space:pre-wrap">${escapeHtml(data.config.reason)}</div>` : ''}
 
         <div class="field">
@@ -1085,46 +1094,51 @@ export function renderImages(container, ctx) {
   q('#img-create-force')?.addEventListener('click', () => create(true));
 
   /* ----- Améliorer ma description : Gemini ou Claude (une demande ordinaire), ou un modèle local (rien ne sort) ----- */
-  const pickLocalModel = () => {
-    const models = st.localAi?.models || [];
-    let wanted = '';
-    try { wanted = localStorage.getItem('nexus.images.modele') || ''; } catch { /* sans importance */ }
-    return models.find((m) => m.name === wanted)?.name || st.localAi?.suggested || models[0]?.name || '';
+  const refreshLocal = async (imp) => {
+    const request = st.modelRequest = Symbol();
+    st.localAi = null;
+    if (imp.agent === 'local') rerender();
+    let result;
+    try { result = await api.localModels(); }
+    catch { result = { available:false }; }
+    if (st.modelRequest !== request || st.improve !== imp) return;
+    st.localAi = result;
+    // Un diagnostic, même tardif, ne choisit jamais le fournisseur.
+    if (!imp.busy && present() && imp.agent === 'local') rerender();
   };
   q('#img-improve')?.addEventListener('click', () => {
-    const local = ctx.state.nodes.find((n) => n.id === 'local');
+    if (st.improve?.busy || st.ollamaBusy) return;
     let last = '';
     try { last = localStorage.getItem('nexus.images.reformuler') || ''; } catch { /* sans importance */ }
-    const cloud = nodeHasAgent(local, ctx.state.settings.defaultAgent) ? ctx.state.settings.defaultAgent : nodeHasAgent(local, 'agy') ? 'agy' : 'claude';
-    const agent = last === 'local' || (['agy', 'claude'].includes(last) && nodeHasAgent(local, last)) ? last : cloud;
-    st.improve = st.improve ? null : { agent, effort: 'low', model: pickLocalModel(), busy: false, result: '' };
+    const agent = [last,ctx.state.settings.defaultAgent].find(v=>['local','agy','claude'].includes(v)) || 'agy';
+    st.improve = st.improve ? null : { agent, effort:'low', busy:false, result:'' };
+    st.localAi = null;
     rerender();
-    if (!st.improve) return;
-    // Modèles locaux relus à chaque ouverture du panneau (Ollama a pu être lancé ou arrêté entre-temps).
-    const opened = st.improve;
-    api.localModels().then((res) => {
-      st.localAi = res;
-      if (st.improve !== opened || !present()) return;
-      if (!res.available && opened.agent === 'local') opened.agent = cloud;
-      if (!opened.model || !res.models.some((m) => m.name === opened.model)) opened.model = pickLocalModel();
-      if (!opened.busy) rerender();
-    }).catch(() => {});
+    if (st.improve) refreshLocal(st.improve);
   });
   q('#img-improve-undo')?.addEventListener('click', () => { d.prompt = st.previousPrompt; st.previousPrompt = ''; rerender(); });
   const imp = st.improve;
   if (imp) {
-    q('#img-improve-agent').addEventListener('change', (e) => { imp.agent = e.target.value; imp.result = ''; rerender(); });
+    q('#img-local-check')?.addEventListener('click',()=>refreshLocal(imp));
+    q('#img-improve-agent').addEventListener('change', (e) => {
+      if (imp.busy || st.ollamaBusy) return;
+      imp.agent = e.target.value;
+      imp.result = '';
+      try { localStorage.setItem('nexus.images.reformuler',imp.agent); } catch { /* préférence facultative */ }
+      if (imp.agent === 'local') refreshLocal(imp);
+      else rerender();
+      container.querySelector('#img-improve-agent')?.focus({preventScroll:true});
+    });
     q('#img-improve-effort')?.addEventListener('change', (e) => { imp.effort = e.target.value; });
     q('#img-improve-close').addEventListener('click', () => { st.improve = null; rerender(); });
     q('#img-ollama-start')?.addEventListener('click', async () => {
+      st.modelRequest = null;
       st.ollamaBusy = true;
       rerender();
       try {
         const res = await api.startOllama();
         st.localAi = res;
         if (res.available) {
-          imp.agent = 'local';
-          if (!imp.model || !res.models.some((m) => m.name === imp.model)) imp.model = pickLocalModel();
           notify(res.deja ? 'Ollama était déjà lancé.' : 'Ollama est lancé.', 'ok');
         }
       } catch (err) {
@@ -1134,6 +1148,7 @@ export function renderImages(container, ctx) {
       if (present()) rerender();
     });
     q('#img-ollama-stop')?.addEventListener('click', async () => {
+      st.modelRequest = null;
       st.ollamaBusy = true;
       rerender();
       try {
@@ -1142,8 +1157,7 @@ export function renderImages(container, ctx) {
       } catch (err) {
         notify(err.message, 'err');
       }
-      try { st.localAi = await api.localModels(); } catch { /* relu à la prochaine ouverture */ }
-      if (!st.localAi?.available && imp.agent === 'local') imp.agent = ctx.state.settings.defaultAgent === 'claude' ? 'claude' : 'agy';
+      try { st.localAi = await api.localModels(); } catch { st.localAi = { available:false }; }
       st.ollamaBusy = false;
       if (present()) rerender();
     });
@@ -1157,7 +1171,9 @@ export function renderImages(container, ctx) {
       const text = prompt.value.trim();
       if (!text) return notify('Écris d’abord une description, même courte.', 'err');
       const isLocal = imp.agent === 'local';
-      if (!isLocal && !ctx.quotaGate(e.currentTarget, imp.agent === 'agy')) return;
+      if (st.improve !== imp || imp.busy || st.ollamaBusy || imp.agent !== q('#img-improve-agent').value) return;
+      if (isLocal && (!st.localAi?.available || !st.localAi.rewriteModel)) return;
+      if (!isLocal && (!nodeHasAgent(ctx.state.nodes.find(n=>n.id==='local'),imp.agent) || !ctx.quotaGate(e.currentTarget, imp.agent === 'agy'))) return;
       try {
         localStorage.setItem('nexus.images.reformuler', imp.agent);
       } catch { /* sans importance */ }
@@ -1183,6 +1199,7 @@ export function renderImages(container, ctx) {
         }
       } catch (err) {
         notify(err.message, 'err');
+        if (isLocal && st.improve === imp) refreshLocal(imp);
       }
       imp.busy = false;
       if (!isLocal) ctx.refreshQuota?.();

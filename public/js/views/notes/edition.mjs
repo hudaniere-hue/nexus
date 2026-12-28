@@ -4,6 +4,16 @@ import { draftDiff, noteKey } from '../../coffre.mjs';
 import { newNote } from '../obsidian.mjs';
 
 import { splitNexusNote as splitBody } from '../../obsidian-format.mjs';
+export function updateEditWarning(current, root = document) {
+  const warning = $('.nc-edit-warning', root);
+  if (!warning) return;
+  warning.hidden = !current.revision;
+  warning.textContent = current.unavailable
+    ? 'Copie partagée indisponible. Vérifie les références IA de ce projet.'
+    : (current.managed
+      ? 'Enregistrer rend tes changements privés et arrête les ajouts automatiques sur cette fiche. '
+      : 'Tes modifications resteront privées. ') + 'Les IA gardent la version déjà partagée.';
+}
 export function stash(w, id, file, draft) {
   const key = noteKey(id, file);
   if (draft) w.drafts.set(key, draft);
@@ -25,12 +35,13 @@ export function editPage(w, slot, current, draft) {
     ${button('n-cancel', 'close', '', 'Annuler les modifications')}
     ${button('n-save', 'save', 'Enregistrer', 'Enregistrer (Ctrl + S)', 'nv-primary')}
     </div>
-    ${current.revision ? '<p class="nc-edit-warning">' + (current.managed ? 'Enregistrer rend tes changements privés et arrête les ajouts automatiques sur cette fiche. ' : 'Tes modifications resteront privées. ') + 'Les IA gardent la version déjà partagée.</p>' : ''}
+    <p class="nc-edit-warning" hidden></p>
     <div class="nv-conflict" ${conflict ? '' : 'hidden'} role="alert">La note a changé ailleurs. Ton brouillon est conservé.
       <div class="nv-row">${button('n-compare', 'columns', 'Comparer')}${button('n-copydraft', 'copy', 'Créer une copie')}${button('n-cancel', 'refresh', 'Relire le disque')}</div>
     </div>
     <textarea class="nv-editor" aria-label="Contenu Markdown" spellcheck="true"></textarea>
     <div class="nv-edit-status" role="status"></div>`;
+  updateEditWarning(current, slot);
   const input = $('.nv-editor', slot);
   input.value = base.body;
   const save = $('[data-do="n-save"]', slot);
@@ -94,7 +105,7 @@ function linkDialog(w, area, typed = false) {
       if (!btn) return;
       const n = items[Number(btn.dataset.i)];
       const target =
-        n.id === w.id && !n.folder && w.local.filter((x) => x.title === n.title).length === 1
+        n.id === w.id && w.index.resolve(n.title, w.id, w.prefs.file) === n
           ? n.title
           : w.folders[n.id] + '/' + n.file.slice(0, -3) + '|' + n.title;
       d.close();

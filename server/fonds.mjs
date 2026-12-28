@@ -204,12 +204,13 @@ export async function listFonds({ projectId = '', limit = 10 } = {}) {
   const done = [];
   for (const id of await allIds()) {
     const s = await refresh(id);
-    if (!s || (projectId && s.projectId !== projectId)) continue;
+    if (!s) continue;
     if (LIVE.has(s.status)) running.push(publicFond(s));
-    else if (done.length < limit) done.push(publicFond(s));
+    else if ((!projectId || s.projectId === projectId) && done.length < limit) done.push(publicFond(s));
   }
+  // Le GPU est commun à tous les projets. Filtrer uniquement la vue renvoyée.
   updateCarte(running);
-  return { enCours: running, derniers: done };
+  return { enCours: projectId ? running.filter(f => f.projectId === projectId) : running, derniers: done };
 }
 
 /** Un travail et la fin de son journal. */

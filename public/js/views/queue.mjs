@@ -238,13 +238,12 @@ function draw(container, ctx, view) {
   container.querySelector('#q-resume')?.addEventListener('click', (e) => act(e.currentTarget, () => api.resumeQueue(), 'File relancée.'));
   container.querySelector('#q-history').addEventListener('click', () => ctx.navigate('library'));
   container.querySelectorAll('[data-q-fond-project]').forEach((b) => b.addEventListener('click', () => {
-    ui.selectedProjectId = b.getAttribute('data-q-fond-project');
-    ctx.navigate('projects');
+    ctx.openProject(b.dataset.qFondProject, 'actions');
   }));
-  container.querySelectorAll('.home-open').forEach((b) => b.addEventListener('click', () => {
+  container.querySelectorAll('[data-q-open-thread], [data-q-open-run]').forEach((b) => b.addEventListener('click', () => {
     const threadId = b.getAttribute('data-q-open-thread');
     if (threadId) ctx.openThread(threadId);
-    else ctx.openRunInHistory(b.getAttribute('data-q-open-run'));
+    else if (b.dataset.qOpenRun) ctx.openRunInHistory(b.dataset.qOpenRun);
   }));
   container.querySelectorAll('[data-q-first]').forEach((b) => b.addEventListener('click', () => act(b, () => api.queueFirst(b.getAttribute('data-q-first')))));
   container.querySelectorAll('[data-q-remove]').forEach((b) => b.addEventListener('click', () => act(b, () => api.queueRemove(b.getAttribute('data-q-remove')), 'Demande retirée de la file : aucune IA n’a été appelée.')));

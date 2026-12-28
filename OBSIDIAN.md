@@ -1,6 +1,6 @@
 # Obsidian dans NEXUS
 
-> **Mise à jour particulière · Dot 1.26.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0.** Le bouton « Mettre à jour » installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > Ouvre **Configurer Dot · 1.26** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément.
 
@@ -9,9 +9,9 @@ Un **coffre** est un dossier de notes Markdown. Chaque note est un fichier `.md`
 ## Premier essai
 
 1. Sur le PC qui héberge NEXUS, ouvre **Projets**, choisis un projet local sans données sensibles et clique sur **Relier à Obsidian**. Tu peux aussi partir de **Obsidian → Configurer le coffre**.
-2. Choisis un dossier local vide ou à créer, à l’extérieur du code, des données de NEXUS et des dossiers de tes projets. Garde ce dossier sur un disque disponible. Vérifie le projet et clique sur **Relier ce projet**. Les autres projets restent indépendants.
+2. Choisis un dossier local vide ou à créer, à l’extérieur du code, des données de NEXUS et des dossiers de tes projets. Garde ce dossier sur un disque disponible. Vérifie le projet et le mode de mémoire. **Autonome** est présélectionné. Tu peux choisir **Assisté** ou **Manuel** avant de cliquer sur **Relier ce projet**. Les autres projets restent indépendants.
 3. Dans **Obsidian**, crée une note « Première prise » et écris « Vérifier le gain. Voir [[Réglage des micros]]. » Crée une deuxième note intitulée « Réglage des micros ». Clique sur le lien de la première, puis sur **Carte** pour voir leur relation.
-4. Si tu utilises T3, ouvre l’Atelier sur ce projet, puis appuie sur **F10**. Passe de **Aperçus** à **Notes** sans quitter le fil. Dans un rapport, ajoute une annotation puis choisis **Garder en note**. La nouvelle note est privée et l’original reste épinglé.
+4. Si tu utilises T3, ouvre l’Atelier sur ce projet, puis appuie sur **F10**. Dans **Livrables et notes**, passe de **Livrables** à **Notes** sans quitter le fil. Dans un rapport, ajoute une annotation puis choisis **Garder en note**. La nouvelle note est privée et la révision d’origine reste épinglée.
 5. Pour ouvrir le coffre dans Obsidian, clique sur **Coffre**, copie le chemin, puis sélectionne **Ouvrir un dossier comme coffre** dans le gestionnaire de coffres de l’application. Le mode restreint suffit. Le bouton **Obsidian** d’une note permet ensuite d’ouvrir son fichier.
 
 Sur une nouvelle installation ou après une mise à jour, aucun projet n’est relié automatiquement. NEXUS n’importe aucun coffre existant. Les projets distants, ceux en lecture seule et ceux qui ont un contrôle de confidentialité particulier sont exclus de la première liaison. Un même coffre est réservé à une seule installation NEXUS. Deux personnes qui ont chacune leur PC peuvent chacune choisir un coffre local. Une installation commune ne sépare pas les utilisateurs en comptes distincts.
@@ -28,7 +28,7 @@ Sur une nouvelle installation ou après une mise à jour, aucun projet n’est r
 
 ## Les IA et tes notes
 
-Sur un projet que tu viens de relier, **Autonome** est le mode initial. Clique sur **Mémoire** dans la vue Obsidian pour changer ce choix ou consulter les dernières opérations.
+À la première liaison, le mode par défaut est **Autonome**. Clique sur **Mémoire** dans la vue Obsidian pour changer ce choix ou consulter les dernières opérations. Une reconnexion reprend le dernier mode choisi et les partages précédents.
 
 | Mode | Ce que les outils IA permettent |
 | --- | --- |
@@ -43,12 +43,21 @@ Les IA qui reçoivent le contexte d’un nouveau travail disposent d’instructi
 - **Références IA → Retirer** retire l’accès pour les prochaines demandes. Les copies locales, les historiques et ce qu’un fil a déjà reçu subsistent. Pour suspendre tout un projet, utilise **Projets → Réglages Obsidian → Déconnecter ce projet**.
 - Les restrictions limitent les outils de NEXUS. Un programme local qui a accès au disque conserve les droits de ton compte Windows. Un passage demandé par un modèle distant peut être traité chez son fournisseur. Garde les secrets et les informations sensibles hors des fiches partagées.
 
+## Conserver un livrable ou une décision
+
+- **Garder en note** conserve la révision sélectionnée et ses annotations, y compris les extraits, le statut et les zones indiquées. Pour un livrable sans projet, **Classer et garder** demande de confirmer le projet. Un lot reste dans **Livrables**.
+- **Fiche de décision** ouvre un formulaire. Renseigne ton choix, les options envisagées, les raisons, les conséquences et la source. Tu peux consulter les annotations et reprendre les passages utiles. Elles ne sont pas copiées automatiquement. Vérifie le projet et la révision avant de cliquer sur **Créer la note privée**. Annuler laisse le coffre intact.
+- Les deux actions épinglent la révision et créent une note privée, même en mode Autonome. Seul **Partager une version** ajoute ta note aux références des IA. Le bouton **Revoir le livrable** permet de rouvrir cette révision. Aucune action n’envoie de message dans T3.
+- Si tu répètes le même archivage, NEXUS retrouve la note sans écraser tes modifications. Si les annotations ont changé, confirme une copie séparée. Une nouvelle révision possède sa propre note. Après une interruption, rouvre le coffre pour terminer une écriture préparée et épinglée. Si la note manque, relance l’archivage.
+- Les propriétés de la note identifient le livrable, sa révision et sa provenance. Conserve-les si tu renommes le fichier dans Obsidian. Les liens écrits dans le Markdown indiquent le port utilisé lors de l’export. Si ce port change, utilise **Revoir le livrable** dans NEXUS. Les anciens liens « Revoir dans l’Atelier » sont aussi reconnus.
+- Pour un visuel, confirme la copie des pièces jointes dans **Fichiers**. Les images prises en charge restent des images. Les sources HTML et SVG sont conservées en texte. Pour un dessin SVG simple et autonome, le navigateur essaie aussi de produire une image PNG. Un visuel interactif se consulte dans **Livrables**.
+
 ## Revenir au travail
 
 - **Ctrl + K** recherche aussi les notes. Les onglets, les liens, les notes qui se citent et la carte aident à naviguer. Pour modifier la même note dans deux applications, enregistre d’abord ta saisie dans l’une. Si elle a changé ailleurs, NEXUS garde le brouillon et propose une comparaison ou une copie.
-- **Vers T3** prépare la sélection ou la note dans un tiroir. Relis le projet, le texte et l’option de contexte, décochée au départ. **Insérer dans le brouillon** ajoute le texte à un brouillon du même projet. Dans un fil existant, utilise **Copier**, puis colle le passage. Tu gardes la main sur l’envoi.
-- Un aperçu sans projet demande un classement explicite. Pour un visuel, confirme la copie des pièces jointes. Les images prises en charge sont conservées dans `Fichiers`. Les sources HTML et SVG sont copiées en texte. Les lots restent dans Aperçus. Les notes trop grandes pour l’éditeur (128 Kio) restent consultables dans Obsidian.
-- Pour retrouver le panneau habituel, coche **Garder l’ancien panneau Aperçu dans ce navigateur** dans les réglages Obsidian. Les notes restent accessibles en pleine page.
+- **Vers T3** prépare toute la sélection ou tout le corps de la note dans un tiroir. Relis le projet, le texte et l’option de contexte, décochée au départ. **Insérer dans le brouillon** ajoute le texte à un nouveau brouillon du même projet. Au-delà de 48 000 caractères, contexte compris, réduis toi-même le texte ou utilise **Copier** pour le garder en entier. Dans un fil existant, colle le passage manuellement. Tu gardes la main sur l’envoi.
+- Pour distinguer des titres identiques, indique le chemin, par exemple `[[Studio/Prises/Micro]]`. Un titre seul privilégie le même dossier puis le même projet. Une ambiguïté reste à résoudre. **Actualiser le coffre** recharge les projets reliés et leurs liens. Les notes de plus de 128 Kio restent consultables dans Obsidian.
+- Pour afficher uniquement les livrables dans F10, coche **Garder seulement les livrables dans le panneau F10 de ce navigateur** dans les réglages Obsidian. Les notes restent accessibles en pleine page.
 
 ## Panneau facultatif dans l’application Obsidian
 
@@ -56,7 +65,7 @@ Ce module de bureau peut afficher l’état et le journal, indiquer la note acti
 
 1. Un module tiers dispose des droits de l’application. Si tu souhaites l’utiliser, vérifie les [sources de NEXUS · Atelier](extensions/nexus-atelier). Copie le dossier `nexus-atelier` avec ses trois fichiers dans `.obsidian/plugins/` du coffre choisi. Active le module dans Obsidian uniquement si tu lui fais confiance.
 2. Ouvre la vue **Obsidian** de NEXUS, puis **… → Extension facultative → Créer un code**. Dans le panneau NEXUS d’Obsidian, renseigne le port affiché et le code à usage unique, valable deux minutes.
-3. En mode édition, sélectionne un passage enregistré et choisis **Préparer le passage sélectionné**. Retrouve-le dans **À relire**. L’association expire au bout de douze heures ou à l’arrêt de NEXUS. **Déconnecter ce panneau** supprime les passages temporaires en attente.
+3. En mode édition, sélectionne un passage enregistré et choisis **Préparer le passage sélectionné**. Retrouve-le dans **À relire**. L’association expire au bout de douze heures ou à l’arrêt de NEXUS. Conserve les passages utiles avant de délier l’extension ou de déconnecter son projet. Une déconnexion refusée ou celle d’un autre projet laisse les passages en place.
 
 ## Sauvegarde et retour en arrière
 
@@ -64,4 +73,4 @@ Avant une mise à jour, termine les appels et les travaux en cours et enregistre
 
 Pour un problème limité aux notes, déconnecte le projet dans NEXUS. La reconnexion au même projet reprend le mode et les partages précédents. Si le coffre a été déplacé ou le registre endommagé, remets le dossier à sa place ou compare une sauvegarde dans un dossier séparé. Évite de remplacer isolément un registre. L’état, le journal et l’Atelier restent disponibles sans le coffre.
 
-Une version antérieure de NEXUS ignore les notes. Tu peux continuer à les lire dans Obsidian. Garde les originaux épinglés dans Aperçus et conserve les données récentes en cas de retour à une version précédente du code.
+Une version antérieure de NEXUS peut ignorer les notes. Tu peux continuer à les lire dans Obsidian. Garde les originaux épinglés dans Livrables et conserve les données récentes en cas de retour à une version précédente du code.

@@ -6,7 +6,7 @@
   "start_url": "/m/index.html",
   "scope": "/m/",
   "display": "standalone",
-  "background_color": "#f4f3f8",
+  "background_color": "#f3f3f8",
   "theme_color": "#5640ac",
   "lang": "fr",
   "icons": [{ "src": "/nexus-icon.png", "type": "image/png", "sizes": "256x256", "purpose": "any" }]

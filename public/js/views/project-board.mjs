@@ -106,7 +106,7 @@ export function bindBoard(container, ctx, project, rerender) {
   container.querySelectorAll('[data-pb-work]').forEach((b) => b.addEventListener('click', () => {
     const p = st.data.pistes.find((x) => x.id === b.getAttribute('data-pb-work'));
     if (!p) return;
-    ctx.openDemande(project.id, { title: `Piste : ${p.title}`.slice(0, 120), text: pisteText(p, st.data.statuses) });
+    if (ctx.openDemande(project.id, { title: `Piste : ${p.title}`.slice(0, 120), text: pisteText(p, st.data.statuses) }) === false) return;
     ctx.notify('La piste est écrite dans la demande : choisis l’IA, relis, puis envoie.', 'info');
   }));
 }
