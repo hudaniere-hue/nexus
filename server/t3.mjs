@@ -8,41 +8,50 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getConfiguredPort } from './config.mjs';
 import { buildProjectContext, buildProjectToolsBlock } from './project-context.mjs';
-import { t3Config, t3Env, t3Program } from './t3-config.mjs';
+import { diagnosticT3, t3Config, t3Env, t3Program, verifierEcritureT3 } from './t3-config.mjs';
 import { sonderT3, t3GardienEtat } from './t3-gardien.mjs';
 import { nouveauFilPath } from './t3-relais.mjs';
+import { lancerDansAtelier } from './t3-lancement.mjs';
+import { tourT3 } from '../public/js/atelier-identifiants.mjs';
+import { readThreadsFromSqlite, readLastResponseFromSqlite } from './t3-projections.mjs';
+export { readThreadsFromSqlite };
 import { EFFORT_ORDER, clampEffort, findModel } from '../public/js/models.mjs';
 
 const VALID_PROVIDERS = new Set(['claudeAgent', 'antigravity']);
+const ACCORD = 'approval-required';
+const MODES_T3 = ['approval-required', 'auto-accept-edits', 'auto', 'full-access'];
 const T3_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
 const MODEL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
 // Lecture directe dans statev2.sqlite (en lecture seule, ~1 ms, aucun sous-processus ni session MCP créée).
 // Si un futur T3 change ce format, repli automatique sur `t3 thread list` (gardé 25 s, au plus 2 en parallèle).
 const CACHE_TTL_MS = 25000;
 const SQLITE_CACHE_TTL_MS = 4000;
-const EMPTY_TTL_MS = 3 * 60 * 1000;
 const PARALLEL = 2;
 const RUNNING = new Set(['queued', 'pending', 'preparing', 'starting', 'running', 'working', 'streaming', 'waiting']);
 const FAILED = new Set(['failed', 'error']);
 
 let customRunnerForTests = null;
 let customPingForTests = null;
+let customTransportForTests = null;
 let customProjectsForTests = null;
 let threadsCache = { at: 0, key: '', ttl: CACHE_TTL_MS, value: null };
 let threadsPending = null;
-const emptyProjects = new Map(); // projet sans fil T3 -> date de la dernière lecture
+const derniersReleves = new Map();
+let generation = 0;
 
-export function setT3TestHooks({ runner = null, ping = null, projets = null } = {}) {
+export function setT3TestHooks({ runner = null, ping = null, projets = null, transport = null } = {}) {
+  customTransportForTests = transport || (runner ? async () => { throw Error('Transport T3 non simulé.'); } : null);
   customProjectsForTests = projets;
   customRunnerForTests = runner;
   customPingForTests = ping;
+  derniersReleves.clear();
   invalidateT3Cache();
 }
 
 export function invalidateT3Cache() {
   threadsCache = { at: 0, key: '', ttl: CACHE_TTL_MS, value: null };
   threadsPending = null;
-  emptyProjects.clear();
+  generation++;
 }
 
 function badRequest(message, statusCode = 400) {
@@ -51,8 +60,8 @@ function badRequest(message, statusCode = 400) {
 
 export function isT3Configured() {
   if (customRunnerForTests) return true;
-  const { actif, home } = t3Config();
-  return Boolean(actif && (t3Program() || (home && fs.existsSync(path.join(home, 'userdata', 'statev2.sqlite')))));
+  const { actif, home, cli } = t3Config();
+  return Boolean(actif && (t3Program() || (home && (cli || fs.existsSync(path.join(home, 'userdata', 'statev2.sqlite')) || fs.existsSync(path.join(home, 'runtime', 'versions'))))));
 }
 
 export function t3PageUrl() {
@@ -125,13 +134,24 @@ function resolveCliCommand(args) {
 
 /** Ce que T3 reproche, sans la pile d'appels qui suit (elle noyait la cause : « already exists » n'était plus vu). */
 export function t3ErrorText(raw) {
-  const lines = String(raw || '').split(/\r?\n/).filter((l) => l.trim() && !/^\s+at /.test(l));
+  const lines = String(raw || '').replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/(bearer\s+|["']?(?:credential|token|password|api[-_]?key)["']?\s*[:=]\s*["']?)[^"'\s&,]+/gi, '$1[masqué]')
+    .split(/\r?\n/).filter((l) => l.trim() && !/^\s+at /.test(l));
   return lines.join(' ').replace(/^\[[\d:.]+\]\s*ERROR\s*(\(#\d+\))?:?\s*/, '').trim().slice(0, 400);
 }
 
-function runT3(args, { input = '', timeoutMs = 15000 } = {}) {
+function jsonT3(raw) {
+  try { return JSON.parse(raw); }
+  catch { throw badRequest('Réponse JSON de T3 illisible. Réessaie dans un instant.', 502); }
+}
+
+async function runT3(args, { input = '', timeoutMs = 15000 } = {}) {
+  const lecture = args[0] === 'thread' && ['list', 'show'].includes(args[1]);
+  if (!lecture) await verifierEcritureT3();
   if (customRunnerForTests) {
-    return Promise.resolve(customRunnerForTests(args, input));
+    const r = await customRunnerForTests(args, input);
+    if (r?.code === 0 && typeof r.stdout === 'string') return r.stdout;
+    return r;
   }
   const { bin, argv } = resolveCliCommand(args);
   return new Promise((resolve, reject) => {
@@ -149,8 +169,17 @@ function runT3(args, { input = '', timeoutMs = 15000 } = {}) {
       reject(Object.assign(new Error(`T3 n’a pas répondu dans le délai imparti (${Math.round(timeoutMs / 1000)} s).`), { statusCode: 504 }));
     }, timeoutMs);
 
-    p.stdout.on('data', (d) => { stdout += d; });
-    p.stderr.on('data', (d) => { stderr += d; });
+    p.stdout.on('data', (d) => {
+      if (settled) return;
+      stdout += d;
+      if (stdout.length > 16 * 1024 * 1024) {
+        settled = true;
+        clearTimeout(timer);
+        try { p.kill(); } catch { /* déjà arrêté */ }
+        reject(badRequest('Réponse de T3 trop volumineuse. Lecture interrompue sans utiliser de données partielles.', 502));
+      }
+    });
+    p.stderr.on('data', (d) => { if (stderr.length < 65536) stderr += d; });
     p.on('error', (err) => {
       if (settled) return;
       settled = true;
@@ -162,7 +191,10 @@ function runT3(args, { input = '', timeoutMs = 15000 } = {}) {
       settled = true;
       clearTimeout(timer);
       if (code === 0) resolve(stdout);
-      else reject(Object.assign(new Error(`T3 : ${t3ErrorText(stderr || stdout) || `code ${code}`}`), { statusCode: 502 }));
+      else {
+        const cause = args[0] === 'auth' ? 'Connexion refusée.' : t3ErrorText(stderr || (args[1] === 'show' ? '' : stdout));
+        reject(badRequest(`T3 : ${cause || `code ${code}`}`, 502));
+      }
     });
     p.stdin.end(input);
   });
@@ -176,11 +208,11 @@ async function serverReady() {
   return (await sonderT3()) === 'pret';
 }
 
-function readEnvironmentId() {
-  const { home } = t3Config();
+function readEnvironmentId(home = t3Config().home) {
   if (!home) return '';
   try {
-    return fs.readFileSync(path.join(home, 'userdata', 'environment-id'), 'utf8').trim();
+    const id = fs.readFileSync(path.join(home, 'userdata', 'environment-id'), 'utf8').trim();
+    return T3_ID_RE.test(id) ? id : '';
   } catch {
     return '';
   }
@@ -206,20 +238,26 @@ function readConfiguredProviders() {
 export const lien = (id) => {
   const safeId = assertSafeT3Id(id);
   const envId = readEnvironmentId();
-  return envId ? `${t3PageUrl()}/${envId}/${encodeURIComponent(safeId)}` : `${t3PageUrl()}/`;
+  return envId ? `${t3PageUrl()}/${encodeURIComponent(envId)}/${encodeURIComponent(safeId)}` : `${t3PageUrl()}/`;
 };
 
 export async function etat() {
   const configure = isT3Configured();
   const garde = t3GardienEtat();
+  const version = await diagnosticT3();
   if (!configure) {
-    return { configure: false, disponible: false, serveurOk: false, relaisOk: false, url: t3PageUrl(), environmentId: '', providers: readConfiguredProviders(), garde };
+    return { configure: false, disponible: false, serveurOk: false, relaisOk: false, url: t3PageUrl(), environmentId: '', providers: readConfiguredProviders(), garde, ...version };
   }
-  const serveurOk = await serverReady();
-  const relaisOk = customPingForTests ? Boolean(await customPingForTests(t3PageUrl())) : garde.actif && Boolean(garde.relais);
+  const serveurOk = await serverReady().catch(() => false);
+  let relaisOk = garde.actif && Boolean(garde.relais);
+  if (customPingForTests) {
+    try { relaisOk = Boolean(await customPingForTests(t3PageUrl())); }
+    catch { relaisOk = false; }
+  }
   return {
     configure: true,
-    disponible: serveurOk && relaisOk,
+    disponible: serveurOk && relaisOk && !version.lectureSeule,
+    ...version,
     serveurOk,
     relaisOk,
     url: t3PageUrl(),
@@ -250,103 +288,24 @@ export function projetPourDossier(projects, dossier) {
  * Projets connus de T3 : [{ id, titre, dossier }]. T3 n'a pas de commande pour les lister : sa base est lue en LECTURE
  * SEULE. Si une version de T3 change cette table, la liste est vide et la page le dit (rien d'autre ne casse).
  */
-async function t3Projects() {
+async function t3Projects(fil = '') {
   if (customProjectsForTests) return customProjectsForTests;
+  if (!t3Config().home) return [];
   let db;
   try {
     const { DatabaseSync } = await import('node:sqlite');
     db = new DatabaseSync(path.join(t3Config().home, 'userdata', 'statev2.sqlite'), { readOnly: true, timeout: 1000 });
+    if (fil) {
+      // Lire d’abord uniquement l’association du fil, avant de demander ses messages à la CLI.
+      return db.prepare(`
+        SELECT p.project_id AS id, p.workspace_root AS dossier
+        FROM projection_projects p JOIN orchestration_v2_projection_threads f ON f.project_id = p.project_id
+        WHERE f.thread_id = ? AND f.deleted_at IS NULL AND p.deleted_at IS NULL
+      `).all(fil);
+    }
     return db.prepare('SELECT project_id AS id, title AS titre, workspace_root AS dossier FROM projection_projects WHERE deleted_at IS NULL').all().map((r) => ({ ...r }));
   } catch {
     return [];
-  } finally {
-    try { db?.close(); } catch { /* déjà fermée */ }
-  }
-}
-
-/**
- * Lit tous les fils de T3 directement dans statev2.sqlite en LECTURE SEULE (~1 ms), sans lancer t3.exe ni créer
- * de session MCP dans auth_sessions. Renvoie null si la base est absente ou si son schéma a changé (repli CLI).
- */
-export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 'userdata', 'statev2.sqlite'), now = Date.now()) {
-  if (!dbPath || !fs.existsSync(dbPath)) return null;
-  let db;
-  try {
-    const { DatabaseSync } = await import('node:sqlite');
-    db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1000 });
-    const projs = db.prepare('SELECT project_id AS id, title AS titre, workspace_root AS dossier FROM projection_projects WHERE deleted_at IS NULL').all();
-    const tRows = db.prepare('SELECT thread_id, project_id, payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND archived_at IS NULL').all();
-    const rRows = db.prepare(`
-      SELECT r.thread_id, r.run_id, r.status
-      FROM orchestration_v2_projection_runs r
-      INNER JOIN (
-        SELECT thread_id, MAX(ordinal) AS max_ord
-        FROM orchestration_v2_projection_runs
-        GROUP BY thread_id
-      ) m ON r.thread_id = m.thread_id AND r.ordinal = m.max_ord
-    `).all();
-    // Selon la version de T3, le type d'attente peut exister seulement dans
-    // les demandes en cours. Ne lire ni leur contenu ni les réponses.
-    const waiting = new Map();
-    try {
-      const typed = db.prepare('PRAGMA table_info(orchestration_v2_projection_runtime_requests)').all()
-        .some((column) => column.name === 'kind');
-      const sql = typed
-        ? "SELECT DISTINCT thread_id, kind FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL"
-        : "SELECT DISTINCT thread_id, NULL AS kind FROM orchestration_v2_projection_runtime_requests WHERE status = 'pending' AND resolved_at IS NULL";
-      for (const r of db.prepare(sql).all()) {
-        const id = String(r.thread_id || '');
-        const kinds = waiting.get(id) || new Set();
-        kinds.add(r.kind);
-        waiting.set(id, kinds);
-      }
-    } catch { /* table facultative */ }
-
-    const projById = new Map(projs.map((p) => [String(p.id), { id: String(p.id), titre: String(p.titre || ''), dossier: String(p.dossier || '') }]));
-    const latestRun = new Map(rRows.map((r) => [String(r.thread_id), { runId: String(r.run_id || ''), status: String(r.status || 'idle') }]));
-
-    const items = [];
-    for (const row of tRows) {
-      const tp = JSON.parse(row.payload_json || '{}');
-      if (tp.deletedAt || tp.archivedAt) continue;
-      // Les sous-tâches déléguées ont un parentThreadId : comme `t3 thread list`, seuls les fils principaux comptent.
-      if (tp.lineage?.parentThreadId) continue;
-      const id = String(tp.id || row.thread_id || '');
-      const projectId = String(tp.projectId || row.project_id || '');
-      const pInfo = projById.get(projectId);
-      const run = latestRun.get(id);
-      const settled = tp.settledOverride !== null && tp.settledOverride !== undefined
-        ? Boolean(tp.settledOverride)
-        : Boolean(tp.settledAt);
-      const snoozedUntil = tp.snoozedUntil ? String(tp.snoozedUntil) : null;
-      const snoozedUntilMs = snoozedUntil ? new Date(snoozedUntil).getTime() : NaN;
-      const snoozed = Boolean(tp.snoozedAt) && (!snoozedUntil || (Number.isFinite(snoozedUntilMs) && snoozedUntilMs > now));
-      const pending = waiting.get(id);
-      const needsApproval = Number(tp.pendingApprovalCount) > 0 || !!pending?.has('command') || !!pending?.has('file_change');
-      const needsAnswer = Number(tp.pendingUserInputCount) > 0 || !!pending?.has('user_input');
-      const waitingForInput = !!pending || needsApproval || needsAnswer;
-      items.push({
-        threadId: id,
-        projectId,
-        dossier: pInfo?.dossier || '',
-        title: String(tp.title || 'Sans titre'),
-        status: run?.status || 'idle',
-        latestRunId: run?.runId || '',
-        providerInstanceId: String(tp.providerInstanceId || tp.modelSelection?.instanceId || ''),
-        model: String(tp.modelSelection?.model || ''),
-        waitingForInput,
-        needsApproval,
-        needsAnswer,
-        settled,
-        snoozed,
-        snoozedUntil: snoozed ? snoozedUntil : null,
-        createdAt: String(tp.createdAt || ''),
-        updatedAt: String(tp.updatedAt || tp.createdAt || ''),
-      });
-    }
-    return { projs: [...projById.values()], items };
-  } catch {
-    return null;
   } finally {
     try { db?.close(); } catch { /* déjà fermée */ }
   }
@@ -358,39 +317,52 @@ export async function readThreadsFromSqlite(dbPath = path.join(t3Config().home, 
  */
 export async function projetAffiche({ fil = '', projetT3 = '' } = {}, projects = []) {
   let t3Id = projetT3 ? assertSafeT3Id(projetT3) : '';
-  if (!t3Id && fil) {
+  const environnement = readEnvironmentId();
+  if (fil) {
     const id = assertSafeT3Id(fil);
-    const known = threadsCache.value?.fils.find((f) => f.id === id);
-    if (known) return { connu: true, projetId: known.projetId, nom: known.projetNom, titre: known.titre };
+    const known = threadsCache.value?.fils.find((f) => f.id === id && !f.perime);
+    if (known?.projetT3 && threadsCache.key === cleInventaire(projects) && Date.now() - threadsCache.at < threadsCache.ttl) {
+      if (t3Id && t3Id !== known.projetT3) throw badRequest('Le fil et le projet T3 ne correspondent pas.', 409);
+      return { connu: true, projetId: known.projetId, projetT3: known.projetT3, nom: known.projetNom, titre: known.titre };
+    }
+    let rattachement = '';
     if (!customRunnerForTests) {
-      const sql = await readThreadsFromSqlite();
-      const hit = sql?.items.find((x) => x.threadId === id);
-      if (hit?.projectId) t3Id = hit.projectId;
+      const correspondances = await t3Projects(id);
+      if (correspondances.length === 1) rattachement = correspondances[0].id;
     }
-    if (!t3Id) {
-      const shown = JSON.parse(await runT3(['thread', 'show', id, '--messages', '1', '--json']));
-      t3Id = String(shown.thread?.projectId || '');
+    if (!rattachement) {
+      const shown = jsonT3(await runT3(['thread', 'show', id, '--messages', '1', '--json']));
+      const thread = shown?.thread;
+      if ((thread?.threadId ?? thread?.id) !== id || (thread.environmentId && thread.environmentId !== environnement)) {
+        throw badRequest('T3 n’a pas confirmé le fil demandé.', 409);
+      }
+      rattachement = String(thread.projectId || '');
     }
+    if (t3Id && t3Id !== rattachement) throw badRequest('Le fil et le projet T3 ne correspondent pas.', 409);
+    t3Id = rattachement;
   }
   if (!t3Id) return { connu: false, projetId: '', nom: '', titre: '' };
-  const found = (await t3Projects()).find((p) => p.id === t3Id);
+  const found = (await t3Projects()).find((p) => p.id === t3Id && (!p.environmentId || p.environmentId === environnement));
   if (!found) return { connu: false, projetId: '', nom: '', titre: '' };
   const projet = projetPourDossier(projects, found.dossier);
-  if (projet) emptyProjects.delete(projet.id); // l'utilisateur y est : ses nouveaux fils doivent être vus tout de suite
-  return { connu: true, projetId: projet?.id || '', nom: projet?.name || found.titre, titre: '', dossier: found.dossier };
+  if (projet) threadsCache.at = 0;
+  return { connu: true, projetId: projet?.id || '', projetT3: t3Id, nom: projet?.name || found.titre, titre: '', dossier: found.dossier };
 }
 
 export async function connexion() {
+  // T3 éteint, cette commande ouvrirait elle-même la base. Une version plus récente la transformerait sans sauvegarde.
+  if (!await serverReady()) throw badRequest('T3 n’est pas encore prêt. Réessaie dans un instant.', 503);
   const raw = await runT3(['auth', 'pairing', 'create', '--ttl', '2m', '--label', 'NEXUS', '--json']);
-  const r = JSON.parse(raw);
-  const token = r.credential || r.token || r.code;
-  if (!token) throw Object.assign(new Error('T3 n’a renvoyé aucun jeton de connexion.'), { statusCode: 502 });
+  const r = jsonT3(raw);
+  const token = r?.credential || r?.token || r?.code;
+  if (typeof token !== 'string' || !token.trim()) throw badRequest('T3 n’a renvoyé aucun jeton de connexion.', 502);
   return { url: `${t3PageUrl()}/pair#token=${encodeURIComponent(token)}`, cles: Object.keys(r) };
 }
 
 function normalizeThread(f, projet) {
   const id = String(f.threadId || f.id || '');
   const statut = String(f.status || 'idle');
+  const attend = Boolean(f.waitingForInput || f.needsApproval || f.needsAnswer);
   return {
     id,
     titre: String(f.title || 'Sans titre'),
@@ -398,10 +370,10 @@ function normalizeThread(f, projet) {
     modele: String(f.model || ''),
     provider: String(f.providerInstanceId || f.provider || f.providerId || ''),
     runId: String(f.latestRunId || ''),
-    attend: Boolean(f.waitingForInput),
+    attend,
     accord: !!f.needsApproval,
     question: !!f.needsAnswer,
-    enCours: RUNNING.has(statut) && !f.waitingForInput,
+    enCours: RUNNING.has(statut) && !attend,
     echec: FAILED.has(statut),
     range: Boolean(f.settled || f.snoozed),
     // 1.21.0 : « Clos » (settled) caché de l'accueil ; « Reportés » (snoozed) dans leur propre sous-section.
@@ -410,125 +382,265 @@ function normalizeThread(f, projet) {
     reveil: f.snoozed && f.snoozedUntil ? String(f.snoozedUntil) : '',
     maj: String(f.updatedAt || f.lastActivityAt || f.createdAt || ''),
     projetId: projet?.id || '',
+    projetT3: String(f.projectId || ''),
     projetNom: projet?.name || '',
     page: id && T3_ID_RE.test(id) ? lien(id) : t3PageUrl(),
   };
 }
 
-export async function fils(projet) {
-  assertLocalT3Project(projet);
-  if (!customRunnerForTests) {
-    const sql = await readThreadsFromSqlite();
-    if (sql) {
-      const root = normPath(projet.path);
-      return sql.items
-        .filter((item) => item.dossier && normPath(item.dossier) === root)
-        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-        .map((f) => normalizeThread(f, projet));
-    }
-  }
+async function filsCli(projet, environmentId, timeoutMs = 15000, projections = null) {
   let raw;
   try {
-    raw = await runT3(['thread', 'list', '--project', projet.path, '--json']);
+    raw = await runT3(['thread', 'list', '--project', projet.path, '--json'], { timeoutMs });
   } catch (err) {
-    // Projet jamais ouvert dans T3 : il n'a simplement pas de fil.
+    // Seule l’absence explicite du projet fait foi. Une panne n’est pas une liste vide.
     if (/No T3 Code project matches/i.test(err.message)) return [];
     throw err;
   }
-  const list = JSON.parse(raw);
-  return (Array.isArray(list) ? list : []).map((f) => normalizeThread(f, projet));
+  const list = jsonT3(raw);
+  if (!Array.isArray(list)) throw badRequest('Inventaire de T3 illisible.', 502);
+  const connus = projections || (list.length ? await t3Projects() : []);
+  const seen = new Set();
+  for (const f of list) {
+    const id = f?.threadId || f?.id;
+    if (typeof id !== 'string' || !T3_ID_RE.test(id) || seen.has(id)
+      || (f.environmentId && f.environmentId !== environmentId)
+      || (f.projectId && connus.length && !connus.some((p) => p.id === f.projectId && p.dossier
+        && (!p.environmentId || p.environmentId === environmentId) && normPath(p.dossier) === normPath(projet.path)))
+      || (f.workspaceRoot && normPath(f.workspaceRoot) !== normPath(projet.path))) {
+      throw badRequest('Inventaire de T3 incohérent pour ce projet.', 502);
+    }
+    seen.add(id);
+  }
+  return list.map((f) => normalizeThread(f, projet));
+}
+
+export async function fils(projet) {
+  assertLocalT3Project(projet);
+  const sql = !customRunnerForTests && await readThreadsFromSqlite();
+  if (!sql || sql.incomplet) return filsCli(projet, readEnvironmentId());
+  const root = normPath(projet.path);
+  return sql.items
+    .filter((item) => item.dossier && normPath(item.dossier) === root)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .map((f) => normalizeThread(f, projet));
+}
+
+const locaux = (projects) => (Array.isArray(projects) ? projects : [])
+  .filter((p) => (!p.nodeId || p.nodeId === 'local') && p.path);
+function cleSource() {
+  const { home, cli, serveur, page } = t3Config();
+  return JSON.stringify([home, cli, serveur, page, readEnvironmentId()]);
+}
+function cleInventaire(projects) {
+  return JSON.stringify([cleSource(), locaux(projects).map((p) => [p.id, p.name, normPath(p.path)])]);
 }
 
 /**
- * Agrège les fils T3 de tous les projets locaux de NEXUS (utilisé par l'Accueil et les badges).
- * Ne lève jamais d'erreur si T3 est arrêté ou non configuré.
+ * `disponible` signifie que tout l’inventaire est fiable, y compris pour le veilleur.
+ * Quand T3 ne répond plus, les derniers fils connus portent `perime`. Seuls les écrans qui affichent cette mention les
+ * demandent (`perimes: true`). Les autres lecteurs, dont Dot, ne reçoivent que des fils vérifiés : un accord ou une
+ * question d’avant l’arrêt ne doit jamais être annoncé comme actuel.
  */
-export async function tousLesFils(projects = [], { force = false } = {}) {
-  if (!isT3Configured()) {
-    return { disponible: false, fils: [], enAttente: 0, enCours: 0 };
-  }
-  const locals = (Array.isArray(projects) ? projects : []).filter((p) => (!p.nodeId || p.nodeId === 'local') && p.path);
-  const key = locals.map((p) => `${p.id}:${p.path}`).join('|');
-  if (!force && threadsCache.value && threadsCache.key === key && Date.now() - threadsCache.at < (threadsCache.ttl || CACHE_TTL_MS)) {
-    return threadsCache.value;
-  }
-  // Plusieurs écrans demandent en même temps (accueil, veille) : une seule lecture pour tous.
-  if (threadsPending?.key === key) return threadsPending.promise;
-  const promise = readAllThreads(locals, key, force);
-  const pending = { key, promise };
-  threadsPending = pending;
-  try { return await promise; } finally { if (threadsPending === pending) threadsPending = null; }
+export async function tousLesFils(projects = [], { force = false, perimes = false } = {}) {
+  const r = await inventaire(projects, force);
+  if (perimes || !r.fils.some((f) => f.perime)) return r;
+  const fils = r.fils.filter((f) => !f.perime);
+  const inconnus = !r.complet && !fils.length;
+  return { ...r, fils, enAttente: inconnus ? null : fils.filter((f) => f.attend).length, enCours: inconnus ? null : fils.filter((f) => f.enCours).length };
 }
 
-async function readAllThreads(locals, key, force) {
-  if (!await serverReady()) {
-    const offline = { disponible: false, fils: [], enAttente: 0, enCours: 0 };
-    threadsCache = { at: Date.now(), key, ttl: SQLITE_CACHE_TTL_MS, value: offline };
-    return offline;
+async function inventaire(projects, force) {
+  if (!isT3Configured()) {
+    return { configure: false, disponible: false, complet: false, incomplet: false, partiel: false, perime: false, source: '', fils: [], enAttente: 0, enCours: 0, projets: [], erreurs: [] };
   }
+  const key = cleInventaire(projects);
+  if (!force && threadsCache.value && threadsCache.key === key && Date.now() - threadsCache.at < threadsCache.ttl) {
+    return threadsCache.value;
+  }
+  if (threadsPending?.key === key) return threadsPending.promise;
+  const pending = { key, promise: readAllThreads(locaux(projects), generation) };
+  threadsPending = pending;
+  try {
+    const value = await pending.promise;
+    if (threadsPending === pending) {
+      const ttl = value.complet && value.source === 'cli' ? CACHE_TTL_MS : SQLITE_CACHE_TTL_MS;
+      threadsCache = { at: Date.now(), key, ttl, value };
+    }
+    return value;
+  } finally { if (threadsPending === pending) threadsPending = null; }
+}
 
-  // Voie rapide : lecture directe de statev2.sqlite en lecture seule (aucun t3.exe lancé, aucune écriture SQLite).
-  if (!customRunnerForTests) {
-    const sql = await readThreadsFromSqlite();
-    if (sql) {
-      const byRoot = new Map(locals.map((p) => [normPath(p.path), p]));
-      const merged = [];
-      const seen = new Set();
-      for (const item of sql.items) {
-        if (!item.threadId || seen.has(item.threadId)) continue;
-        const proj = item.dossier ? (byRoot.get(normPath(item.dossier)) || projetPourDossier(locals, item.dossier)) : null;
-        if (!proj) continue;
-        seen.add(item.threadId);
-        merged.push(normalizeThread(item, proj));
-      }
-      merged.sort((a, b) => Number(b.attend) - Number(a.attend) || Number(b.enCours) - Number(a.enCours) || String(b.maj).localeCompare(String(a.maj)));
-      const summary = {
-        disponible: true,
-        fils: merged,
-        enAttente: merged.filter((x) => x.attend).length,
-        enCours: merged.filter((x) => x.enCours).length,
-      };
-      threadsCache = { at: Date.now(), key, ttl: SQLITE_CACHE_TTL_MS, value: summary };
-      return summary;
+function erreurInventaire(err) {
+  if (err?.statusCode === 504) return 'T3 a dépassé le délai de lecture.';
+  if (err?.statusCode === 503) return 'La commande T3 est indisponible.';
+  if (err?.statusCode === 502 && /illisible|incohérent/.test(err.message)) return 'La liste de T3 est illisible ou incohérente.';
+  return 'Impossible de lire les fils de ce projet dans T3.';
+}
+
+async function readAllThreads(projets, epoch) {
+  const origine = cleSource();
+  const environnement = readEnvironmentId();
+  const pret = await serverReady().catch(() => false);
+  const sql = !customRunnerForTests && await readThreadsFromSqlite();
+  const source = sql && !sql.incomplet ? 'sqlite' : pret ? 'cli' : '';
+  const groupes = projets.map((p) => ({
+    p, cle: JSON.stringify([origine, p.id, normPath(p.path)]), fils: [],
+    erreur: pret ? '' : 'T3 ne répond pas. Les travaux en cours ne peuvent pas être vérifiés.',
+  }));
+  if (sql && !sql.incomplet) {
+    const parProjet = new Map(groupes.map((g) => [g.p.id, g]));
+    const parDossier = new Map(projets.map((p) => [normPath(p.path), p]));
+    for (const item of sql.items) {
+      const p = item.dossier && (parDossier.get(normPath(item.dossier)) || projetPourDossier(projets, item.dossier));
+      if (p) parProjet.get(p.id).fils.push(normalizeThread(item, p));
+    }
+  } else if (pret) {
+    const projections = await t3Projects();
+    const limite = Date.now() + 10000;
+    for (let i = 0; i < groupes.length; i += PARALLEL) {
+      await Promise.all(groupes.slice(i, i + PARALLEL).map(async (g) => {
+        const reste = limite - Date.now();
+        if (reste <= 0) { g.erreur = 'Délai de lecture de l’inventaire T3 dépassé.'; return; }
+        try { g.fils = await filsCli(g.p, environnement, Math.min(5000, reste), projections); }
+        catch (err) { g.erreur = erreurInventaire(err); }
+      }));
+    }
+    const vus = new Map();
+    for (const g of groupes) for (const f of g.fils) {
+      const autre = vus.get(f.id);
+      if (autre) autre.erreur = g.erreur = 'T3 associe le même fil à plusieurs projets.';
+      vus.set(f.id, g);
     }
   }
 
-  const now = Date.now();
-  const wanted = locals.filter((p) => force || !(now - (emptyProjects.get(p.id) || 0) < EMPTY_TTL_MS));
-  const results = [];
-  for (let i = 0; i < wanted.length; i += PARALLEL) {
-    results.push(...await Promise.all(wanted.slice(i, i + PARALLEL).map(async (p) => {
-      const list = await fils(p).catch(() => null);
-      if (list && !list.length) emptyProjects.set(p.id, Date.now());
-      else emptyProjects.delete(p.id);
-      return list || [];
-    })));
-  }
-  const seen = new Set();
-  const merged = [];
-  for (const group of results) {
-    for (const item of group) {
-      if (!item.id || seen.has(item.id)) continue;
-      seen.add(item.id);
-      merged.push(item);
+  const releveLe = new Date().toISOString();
+  const erreurs = [];
+  const lignes = [];
+  const change = origine !== cleSource() || generation !== epoch;
+  const etats = groupes.map((g) => {
+    const projetId = g.p.id;
+    if (change) g.erreur = 'L’environnement T3 a changé pendant la lecture. Actualise les fils.';
+    let dernier = change ? null : derniersReleves.get(g.cle);
+    if (g.erreur) {
+      erreurs.push({ projetId, message: g.erreur });
+    } else {
+      dernier = { fils: g.fils, source, releveLe };
+      derniersReleves.set(g.cle, dernier);
     }
-  }
-  merged.sort((a, b) => Number(b.attend) - Number(a.attend) || Number(b.enCours) - Number(a.enCours) || String(b.maj).localeCompare(String(a.maj)));
-
-  const summary = {
-    disponible: true,
-    fils: merged,
-    enAttente: merged.filter((x) => x.attend).length,
-    enCours: merged.filter((x) => x.enCours).length,
+    // Une base hors ligne reste consultable, sans la qualifier de relevé à jour.
+    const perime = !!g.erreur;
+    const groupe = dernier || (sql && !change ? { fils: g.fils, source } : null);
+    for (const f of groupe?.fils || []) {
+      lignes.push({ ...f, projetNom: g.p.name || '', perime, releveLe: groupe.releveLe || '' });
+    }
+    return { projetId, complet: !perime, perime, source: groupe?.source || '', releveLe: groupe?.releveLe || '' };
+  });
+  const complet = pret && !change && !erreurs.length;
+  const vus = new Set();
+  // En cas de déplacement, une ancienne association ne doit jamais masquer le relevé courant.
+  const fils = lignes.sort((a, b) => Number(a.perime) - Number(b.perime))
+    .filter((f) => !vus.has(f.id) && vus.add(f.id))
+    .sort((a, b) => Number(b.attend) - Number(a.attend) || Number(b.enCours) - Number(a.enCours) || String(b.maj).localeCompare(String(a.maj)));
+  const inconnus = !complet && !fils.length;
+  const enAttente = inconnus ? null : fils.filter((x) => x.attend).length;
+  const enCours = inconnus ? null : fils.filter((x) => x.enCours).length;
+  return {
+    configure: true, disponible: complet, complet, incomplet: !complet, partiel: !complet && etats.some((e) => e.complet), perime: !complet, source, releveLe,
+    projets: etats, erreurs, erreur: erreurs[0]?.message || (!complet ? 'Inventaire T3 indisponible.' : ''),
+    fils, enAttente, enCours, risqueRelance: !complet || !!sql?.incomplet || !!sql?.occupe || !!enAttente || !!enCours,
   };
-  threadsCache = { at: Date.now(), key, ttl: CACHE_TTL_MS, value: summary };
-  return summary;
 }
 
 export async function lire(id) {
   const safeId = assertSafeT3Id(id);
-  const r = JSON.parse(await runT3(['thread', 'show', safeId, '--json']));
-  return { statut: r.thread?.status || 'unknown', messages: r.messages || [], page: lien(safeId) };
+  const r = jsonT3(await runT3(['thread', 'show', safeId, '--json']));
+  if (!r?.thread || !Array.isArray(r.messages)) throw badRequest('Fil T3 illisible.', 502);
+  return { statut: r.thread.status || 'unknown', messages: r.messages, page: lien(safeId) };
+}
+
+function reponseComplete(r, runId, identite) {
+  const { thread } = r;
+  const tours = [...(r.recentRuns || []), ...(r.runs || [])];
+  const final = (s) => ['completed', 'complete', 'final', 'succeeded'].includes(s);
+  const candidats = r.messages.filter((m) => {
+    if (m?.role !== 'assistant' || !tourT3(m.runId, identite.threadId)
+      || (runId && m.runId !== runId) || typeof m.text !== 'string' || !m.text.trim()
+      || m.partial || m.truncated || m.textTruncated || m.streaming || m.isStreaming || m.isFinal === false
+      || m.visibility === 'inherited' || m.visibility === 'synthetic' || m.phase === 'commentary'
+      || m.phase === 'partial_answer' || m.delivery === 'async'
+      || (m.sourceThreadId && m.sourceThreadId !== identite.threadId)
+      || Object.entries(identite).some(([k, v]) => m[k] != null && m[k] !== v)) return false;
+    if (thread.activeRunId === m.runId || (m.status && !final(m.status))) return false;
+    const historiques = tours.filter((tour) => tour?.runId === m.runId || tour?.id === m.runId);
+    if (historiques.some((tour) => !final(tour.status))) return false;
+    const dernier = thread.latestRunId === m.runId;
+    if (dernier && thread.status && thread.status !== 'idle' && !final(thread.status)) return false;
+    return final(m.status) || historiques.length > 0 || ((dernier || !thread.latestRunId) && final(thread.status));
+  });
+  if (candidats.every((m) => Number.isInteger(m.position))) candidats.sort((a, b) => a.position - b.position);
+  return candidats.at(-1);
+}
+
+/**
+ * Lecture ponctuelle pour la mémoire du projet. Les titres, le cache d’accueil et les dossiers parents
+ * ne suffisent jamais à autoriser cette lecture. Aucun message n’est mémorisé par le pont T3.
+ */
+export async function lireReponseT3(projet, id, { runId = '', environmentId = '' } = {}) {
+  assertLocalT3Project(projet);
+  if (![id, environmentId].every((v) => typeof v === 'string' && (!v || T3_ID_RE.test(v)))
+      || (runId !== '' && !tourT3(runId, id))) {
+    throw badRequest('Identifiant de fil, de tour ou d’environnement T3 invalide.');
+  }
+  const threadId = assertSafeT3Id(id);
+  const environnement = readEnvironmentId();
+  if (!environnement || (environmentId && environmentId !== environnement)) {
+    throw badRequest('L’environnement du fil ne correspond pas à celui de cet Atelier ou ne peut pas être vérifié.', 409);
+  }
+  const origine = cleSource();
+  const projets = (await t3Projects(threadId)).filter((p) => !p.environmentId || p.environmentId === environnement);
+  const cibles = projets.filter((p) => p.dossier && normPath(p.dossier) === normPath(projet.path));
+  const projectId = cibles[0]?.id;
+  if (cibles.length !== 1 || typeof projectId !== 'string' || !T3_ID_RE.test(projectId)
+    || projets.filter((p) => p.id === projectId).length !== 1) {
+    throw badRequest('Impossible de vérifier le dossier exact de ce projet dans T3.', 409);
+  }
+  const identite = { threadId, environmentId: environnement, projectId };
+  const page = `${t3PageUrl()}/${encodeURIComponent(environnement)}/${encodeURIComponent(threadId)}`;
+  const absent = () => badRequest(`Aucune réponse complète de l’assistant vérifiable pour ce ${runId ? 'tour' : 'fil'} T3.`, 409);
+  const local = customProjectsForTests ? { code: 'unsupported' } :
+    await readLastResponseFromSqlite({ ...identite, dossier: projet.path, runId });
+  if (origine !== cleSource() || local.code === 'mismatch') {
+    throw badRequest('Le projet ou l’environnement T3 a changé pendant la lecture.', 409);
+  }
+  if (local.code === 'ok') return { ...identite, page, texte: local.texte, runId: local.runId, titre: local.titre };
+  if (local.code === 'none') throw absent();
+  if (local.code === 'too_large') throw badRequest('Cette réponse dépasse la limite de 4 Mio.', 413);
+  if (local.code !== 'unsupported') throw badRequest('Lecture de l’historique T3 temporairement indisponible.', 503);
+
+  // Un ancien schéma peut fournir le rattachement, sans les éléments d’un tour.
+  const r = jsonT3(await runT3(['thread', 'show', threadId, '--json']));
+  const t = r?.thread;
+  const relecture = await t3Projects(threadId);
+  if (!relecture.some(p => p.id === projectId && p.dossier && normPath(p.dossier) === normPath(projet.path))) {
+    throw badRequest('Le projet T3 a changé pendant la lecture.', 409);
+  }
+  if (origine !== cleSource() || (t?.threadId ?? t?.id) !== threadId || (t.id != null && t.id !== threadId)
+    || t.projectId !== projectId || (r.project?.id != null && r.project.id !== projectId)
+    || [t, r, r.project].filter(Boolean).some((s) => (s.workspaceRoot != null && normPath(s.workspaceRoot) !== normPath(projet.path))
+      || Object.entries(identite).some(([k, v]) => s[k] != null && s[k] !== v))) {
+    throw badRequest('Ce fil T3 n’est pas rattaché au projet et à l’environnement demandés.', 403);
+  }
+  if (!Array.isArray(r.messages) || (r.runs != null && !Array.isArray(r.runs)) || (r.recentRuns != null && !Array.isArray(r.recentRuns))) {
+    throw badRequest('Historique du fil T3 illisible.', 502);
+  }
+  const m = reponseComplete(r, runId, identite);
+  if (!m) throw absent();
+  if (Buffer.byteLength(m.text) > 4 * 1024 * 1024) throw badRequest('Cette réponse dépasse la limite de 4 Mio.', 413);
+  return {
+    texte: m.text, runId: m.runId, ...identite, titre: String(t.title || 'Sans titre'),
+    page,
+  };
 }
 
 /** Ajoute le projet à T3 s'il n'y est pas. Une autre erreur que « il existe déjà » est rendue telle quelle. */
@@ -540,41 +652,61 @@ async function ajouterProjet(projet) {
   }
 }
 
-const RUNTIME_MODES = ['approval-required', 'auto-accept-edits', 'full-access'];
+/** Réglage de T3 pour ce projet, puis le réglage général. Lève une erreur si T3 ne l'a pas écrit lisiblement. */
+function reglageMode(home, projetT3, environnement) {
+  const s = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'settings.json'), 'utf8'));
+  // T3 (0.1.16 et 0.1.18) indexe les exceptions par projectId. Tolérer les anciens exports qualifiés.
+  const overrides = s.projectSettingsOverrides;
+  const propre = (overrides?.[projetT3] ?? overrides?.[environnement + ':' + projetT3])?.defaultRuntimeMode;
+  return { propre, mode: propre || s.defaultRuntimeMode || '' };
+}
+
+/** Mode d’un nouveau fil ouvert depuis NEXUS : celui de T3 ('' : son défaut). Réglage illisible : demande d’accord. */
+export function accordProjet(home, projetT3, environnement) {
+  try {
+    if (!home || !T3_ID_RE.test(projetT3 || '') || !T3_ID_RE.test(environnement || '')) throw new Error();
+    const { propre, mode } = reglageMode(home, projetT3, environnement);
+    // Suivre le réglage de T3. À l’installation, NEXUS le pose sur « demande d’accord » ; la personne peut le changer dans T3.
+    const lisible = !mode || MODES_T3.includes(mode);
+    return { mode: lisible ? mode : ACCORD, origine: propre ? 'projet' : 'global', ajuste: !lisible };
+  } catch { return { mode: ACCORD, origine: 'inconnu', ajuste: true }; }
+}
 
 /**
- * Mode d'accord d'un nouveau fil, tel que réglé dans T3 (celui du projet d'abord). '' : T3 applique son défaut.
- * Réglages illisibles : « approval-required », le plus prudent.
+ * Mode que T3 appliquera à un fil ouvert SANS mode explicite : c'est le cas de Dot, qui l'annonce avant de lancer.
+ * Rendre le vrai réglage, même permissif. Annoncer « demande d'accord » pour un fil en accès complet serait dangereux.
+ * '' : rien de réglé, T3 applique son défaut. Réglages illisibles : « approval-required », comme en 1.26.
  */
-export function modeAccord(home, projetT3) {
+export function modeAccord(home, projetT3, environnement = readEnvironmentId(home)) {
   try {
-    const s = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'settings.json'), 'utf8'));
-    const own = Object.entries(s.projectSettingsOverrides || {}).find(([k]) => projetT3 && k.includes(projetT3));
-    const mode = own?.[1]?.defaultRuntimeMode || s.defaultRuntimeMode || '';
-    return !mode || RUNTIME_MODES.includes(mode) ? mode : 'approval-required';
-  } catch { return 'approval-required'; }
+    const { mode } = reglageMode(home, projetT3, environnement);
+    return !mode || MODES_T3.includes(mode) ? mode : ACCORD;
+  } catch { return ACCORD; }
 }
 
 /** Prépare l'ouverture d'un projet dans T3 : son dernier fil encore ouvert, et de quoi y commencer un nouveau fil. */
 export async function ouvrirProjet(projet) {
   assertLocalT3Project(projet);
   assertEditable(projet);
-  const own = (list) => list.find((p) => normPath(p.dossier) === normPath(projet.path));
+  await verifierEcritureT3();
+  const environnement = readEnvironmentId();
+  const own = (list) => list.find((p) => p.dossier && (!p.environmentId || p.environmentId === environnement) && normPath(p.dossier) === normPath(projet.path));
   let found = own(await t3Projects());
   if (!found) {
     await ajouterProjet(projet);
     found = own(await t3Projects());
   }
-  const list = await fils(projet).catch(() => []);
+  const list = await fils(projet);
   const last = list.filter((f) => !f.range)[0] || null;
-  emptyProjects.delete(projet.id);
-  const environnement = readEnvironmentId();
+  invalidateT3Cache();
+  const accord = accordProjet(t3Config().home, found?.id, environnement);
   // Projet sans fil ouvert : page du relais qui prépare un nouveau fil dans CE projet (l'accueil de T3 en choisirait un autre).
-  const nouveau = found && environnement ? nouveauFilPath({ projetT3: found.id, environnement, dossier: found.dossier, mode: modeAccord(t3Config().home, found.id) }) : '';
+  const nouveau = found && environnement ? nouveauFilPath({ projetT3: found.id, environnement, dossier: found.dossier, mode: accord.mode }) : '';
   return {
     projetId: projet.id,
     projetT3: found?.id || '',
     environnement,
+    accord,
     nouveau,
     fils: list,
     dernier: last,
@@ -597,19 +729,21 @@ export async function discuter(projet, inputOrText, legacyModel) {
   const rawModel = assertSafeModel(opts.modele || '');
   const effort = assertSafeEffort(opts.effort || '');
   const avecContexte = opts.avecContexte !== false;
+  await verifierEcritureT3();
 
   // Résout modèle + effort proprement pour Claude et Antigravity.
   let modelArg = rawModel;
-  let optionArgs = [];
+  const options = [];
   if (provider === 'claudeAgent') {
     if (!modelArg) modelArg = 'claude-sonnet-5-5';
-    if (effort) optionArgs = ['--option', `effort=${effort}`];
-  } else if (provider === 'antigravity' && modelArg) {
+    if (effort) options.push({ id:'effort', value:effort });
+  } else if (provider === 'antigravity') {
+    if (!modelArg) modelArg = 'gemini-4-neon';
     // T3 attend le modèle seul et l’effort à part. Les noms propres à T3 restent inchangés.
     const model = findModel('agy', modelArg);
     if (model) {
       modelArg = model.id;
-      if (!model.noEffort) optionArgs = ['--option', `thought_level=${clampEffort(model, effort || 'medium')}`];
+      if (!model.noEffort) options.push({ id:'thought_level', value:clampEffort(model, effort || 'medium') });
     }
   }
 
@@ -626,17 +760,50 @@ export async function discuter(projet, inputOrText, legacyModel) {
     prompt = [ctx.header, outils, texte].filter(Boolean).join('\n\n');
   }
 
-  await ajouterProjet(projet);
-
-  const title = texte.split(/\r?\n/)[0].trim().slice(0, 64) || projet.name;
-  const startArgs = ['thread', 'start', projet.path, '-', '--title', title, '--generate-title', '--provider', provider];
-  if (modelArg) startArgs.push('--model', modelArg, ...optionArgs);
-  startArgs.push('--json');
-
-  const r = JSON.parse(await runT3(startArgs, { input: prompt, timeoutMs: 30000 }));
-  invalidateT3Cache();
-  const id = assertSafeT3Id(r.threadId || r.id);
-  return { id, page: lien(id), provider, modele: modelArg };
+  const source = cleSource(), environnement = readEnvironmentId();
+  if (!environnement || !await serverReady()) throw badRequest('Atelier indisponible. Le brouillon est conservé.', 503);
+  const local = async () => (await t3Projects()).filter(p => p.dossier && normPath(p.dossier) === normPath(projet.path)
+    && (!p.environmentId || p.environmentId === environnement));
+  const autorise = async () => source === cleSource() && (!opts.verifierProjet || await opts.verifierProjet());
+  let matches = await local();
+  if (!matches.length && await autorise()) {
+    await ajouterProjet(projet);
+    matches = await local();
+  }
+  if (matches.length !== 1 || !T3_ID_RE.test(matches[0].id) || !await autorise()) {
+    throw badRequest('Le projet ou ses droits ont changé. Vérifie le dossier exact dans l’Atelier.', 409);
+  }
+  const projectId = matches[0].id;
+  const {serveur, port} = t3Config();
+  const title = Array.from(texte.split(/\r?\n/)[0].trim()).slice(0,64).join('') || projet.name;
+  const { mode } = accordProjet(t3Config().home, projectId, environnement);
+  if (mode !== ACCORD) {
+    // La commande de T3 applique son propre réglage. Une session MCP serait plafonnée à « demande d’accord ».
+    try {
+      await verifierEcritureT3();
+      const cibles = await local();
+      if (cibles.length !== 1 || cibles[0].id !== projectId || !await autorise()) throw badRequest('Le projet ou ses droits ont changé. Vérifie le dossier exact dans l’Atelier.', 409);
+      const args = ['thread', 'start', projet.path, '-', '--title', title, '--generate-title', '--provider', provider, '--model', modelArg];
+      for (const o of options) args.push('--option', `${o.id}=${o.value}`);
+      const r = JSON.parse(await runT3([...args, '--json'], { input: prompt, timeoutMs: 30000 }));
+      const id = assertSafeT3Id(r.threadId || r.id);
+      return { id, runId: typeof r.runId === 'string' ? r.runId : '', page: t3PageUrl() + '/' + encodeURIComponent(environnement) + '/' + encodeURIComponent(id), provider, modele: modelArg, runtimeMode: mode };
+    } finally { invalidateT3Cache(); }
+  }
+  try {
+    const {threadId:id,runId,avertissement} = await lancerDansAtelier({
+      ...(customTransportForTests ? {identite:()=>source} : {}),
+      projectId, serveur, port, commande:runT3, transport:customTransportForTests || undefined, prompt, title,
+      modelSelection:{ instanceId:provider, model:modelArg, ...(options.length ? {options} : {}) },
+      verifier:async () => {
+        await verifierEcritureT3();
+        const cibles = await local();
+        return cibles.length === 1 && cibles[0].id === projectId && await autorise();
+      },
+    });
+    return { id, runId, page:t3PageUrl() + '/' + encodeURIComponent(environnement) + '/' + encodeURIComponent(id),
+      provider, modele:modelArg, runtimeMode:ACCORD, ...(avertissement ? {avertissement} : {}) };
+  } finally { invalidateT3Cache(); }
 }
 
 // Une seule demande Dot validée sur le PC. Pas de génération de titre, ni réponse

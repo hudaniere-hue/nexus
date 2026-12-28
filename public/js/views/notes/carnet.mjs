@@ -1,20 +1,19 @@
 import { $, $$, icon, button, esc, dt, set, selectText, explain, dialog } from './ui.mjs';
-import { fold, resolveLink, noteKey } from '../../coffre.mjs';
+import { noteKey, withoutSourceLink } from '../../coffre.mjs';
+import { bindNoteSearch } from './recherche.mjs';
 import { api } from '../../api.mjs';
 import { noteBody } from '../../obsidian-format.mjs';
 import { parseRichMarkdown } from '../../apercu-render.mjs';
 import { graphView, relations } from './carte.mjs';
-import { editPage, editorAction, saveCurrent, warnConflict } from './edition.mjs';
+import { editPage, editorAction, saveCurrent, warnConflict, updateEditWarning } from './edition.mjs';
 import { referenceChoice, invalidate, nativeGuide } from './dialogues.mjs';
 
-const accessTag = (n) =>
-  n.managed
-    ? 'Fiche IA · partagée'
-    : n.linked
-      ? 'Version approuvée'
-      : n.revision
-        ? 'Référence à revoir'
-        : 'Non partagée';
+function accessTag(n) {
+  if (n.unavailable) return 'Copie partagée indisponible';
+  if (n.managed) return 'Fiche IA · partagée';
+  if (n.linked) return 'Version approuvée';
+  return n.revision ? 'Référence à revoir' : 'Non partagée';
+}
 const accessType = (n) => (n.managed ? 'managed' : n.linked ? 'shared' : n.revision ? 'stale' : 'private');
 export const resultHTML = (
   w,
@@ -40,52 +39,37 @@ function explorer(w, root) {
   $('select', root).value = w.kind || '';
   const filter = $('input', root);
   const scope = $('select', root);
-  let generation = 0,
-    timer;
-  const draw = async () => {
-    const pass = ++generation;
-    w.filter = filter.value;
-    w.kind = scope.value;
-    const ids = w.kind === 'all' ? w.projects.map((p) => p.id) : [w.id];
-    let entries = w.notes.filter((n) => ids.includes(n.id));
-    if (w.filter.trim() || w.kind === 'all') {
-      const found = await Promise.all(
-        ids.map(async (id) => {
-          const { notes } = await api.obsidianNotes(id, { q: filter.value });
+  const list = $('.nv-notes-list', root);
+  bindNoteSearch(filter, scope, list, {
+    remember(value) {
+      w.filter = value;
+      w.kind = scope.value;
+    },
+    async read(value) {
+      const kind = scope.value;
+      const ids = kind === 'all' ? w.projects.map((p) => p.id) : [w.id];
+      let entries = w.notes.filter((n) => ids.includes(n.id));
+      if (value.trim() || kind === 'all') {
+        const found = await Promise.all(ids.map(async (id) => {
+          const { notes } = await api.obsidianNotes(id, { q: value });
           return notes.map((n) => ({ ...n, id, key: noteKey(id, n.file) }));
-        }),
-      );
-      entries = found.flat();
-    }
-    if (pass !== generation || !root.isConnected) return;
-    const items = entries.filter((n) =>
-      w.kind === 'references'
-        ? n.revision
-        : w.kind === 'managed'
-          ? n.managed
-          : w.kind.startsWith('/')
-            ? n.folder === w.kind.slice(1)
-            : w.kind.startsWith('#')
-              ? n.tags.includes(w.kind.slice(1))
-              : true,
-    );
-    $('.nv-notes-list', root).innerHTML =
-      items
-        .map((n) => resultHTML(w, n, 'data-do="n-visit" data-id="' + n.id + '" data-file="' + esc(n.file) + '"'))
+        }));
+        entries = found.flat();
+      }
+      return entries.filter((n) => {
+        if (kind === 'references') return n.revision;
+        if (kind === 'managed') return n.managed;
+        if (kind.startsWith('/')) return n.folder === kind.slice(1);
+        if (kind.startsWith('#')) return n.tags.includes(kind.slice(1));
+        return true;
+      });
+    },
+    render(items) {
+      list.innerHTML = items.map((n) => resultHTML(w, n, 'data-do="n-visit" data-id="' + esc(n.id) + '" data-file="' + esc(n.file) + '"'))
         .join('') || '<p class="nv-hint">Aucune note pour ce filtre.</p>';
-  };
-  filter.oninput = () => {
-    clearTimeout(timer);
-    generation++;
-    timer = setTimeout(() => draw().catch((e) => w.handle(e)), 130);
-  };
-  filter.onkeydown = (e) => {
-    if (e.key === 'Enter') {
-      $('.nv-result', root)?.click();
-    }
-  };
-  scope.onchange = () => draw().catch((e) => w.handle(e));
-  draw().catch((e) => w.handle(e));
+    },
+    onError: (e) => w.handle(e),
+  });
 }
 function tabs(w, n) {
   if (n && !w.tabs.some((t) => t.id === n.id && t.file === n.file)) {
@@ -106,10 +90,7 @@ function tabs(w, n) {
 }
 function richNote(w, host, current) {
   // Remplacer les liens dans les nœuds texte uniquement, jamais par substitution dans le HTML.
-  const source = noteBody(current.text).replace(
-    /\[Revoir dans l’Atelier\]\(http:\/\/127\.0\.0\.1:\d+\/#\/discussion\/[\w-]+\/[\w-]+\)$/,
-    '',
-  );
+  const source = withoutSourceLink(noteBody(current.text), current.source);
   host.innerHTML = parseRichMarkdown(source.replace(/```(mermaid|chartjs|chart)/g, '```text')).html;
   // Rien n’est chargé à la lecture. Afficher la destination complète avant de quitter NEXUS.
   for (const a of $$('a', host)) {
@@ -164,7 +145,7 @@ function richNote(w, host, current) {
         pos = m.index + m[0].length;
         continue;
       }
-      const target = resolveLink(m[1], current.id, w.folders, w.notes, current.file);
+      const target = w.index.resolve(m[1], current.id, current.file);
       if (!target) continue;
       parts.append(text.slice(pos, m.index));
       const b = document.createElement('button');
@@ -262,6 +243,7 @@ function richNote(w, host, current) {
   );
 }
 export async function renderNotebook(w, root, map) {
+  w.priorList = w.inventory;
   root.classList.add('nv-book');
   if (w.full) root.classList.add('all');
   const id = w.id,
@@ -322,12 +304,11 @@ export async function renderNotebook(w, root, map) {
       <a class="nv-btn" id="nv-open-one" href="${esc(n.uri)}" title="Ouvrir cette note dans Obsidian" aria-label="Ouvrir cette note dans Obsidian">${icon('crystal')}<span>Obsidian</span>${icon('external')}</a>
       ${button('n-to-t3', 'messages', 'Vers T3', 'Préparer un brouillon avec le passage sélectionné ou la note')}
       <div class="nv-spacer"></div>${button('n-more', 'more', '', 'Autres actions de la note')}</div>
-    ${n.revision && !n.linked ? '<div class="nv-note-foot"><span>Les IA ont encore l’ancienne version.</span>' + button('n-ref', 'shield', 'Revoir le partage') + '</div>' : ''}
+    ${n.revision && !n.linked ? '<div class="nv-note-foot"><span>' + (n.unavailable ? 'Copie partagée indisponible.' : 'Les IA ont encore l’ancienne version.') + '</span>' + button('n-ref', 'shield', 'Revoir le partage') + '</div>' : ''}
     <div class="nv-page-scroll"><article class="nv-article nv-prose md-body"></article>
-    ${n.source ? button('n-source', 'file', 'Revoir dans l’Atelier') : ''}
+    ${n.source ? button('n-source', 'file', 'Revoir le livrable' + (n.sourceRevision ? ' · révision ' + n.sourceRevision : '')) : ''}
 
     ${relations(w, n)}</div>`;
-  w.priorList = w.notes.map((n) => n.version).join();
   const article = $('.nv-article', zone);
   richNote(w, article, n);
   $$('[data-do="n-to-t3"],[data-do="n-more"]', zone).forEach((b) => (b.onmousedown = (e) => e.preventDefault()));
@@ -335,19 +316,26 @@ export async function renderNotebook(w, root, map) {
 }
 export async function updateVisibleNote(w) {
   if (w.view === 'projects' || (!w.full && !w.open)) return;
-  const previous = w.current?.version,
-    list = w.priorList || '',
-    id = w.id;
-  w.priorList = w.notes.map((n) => n.version).join();
-  if (w.id !== id || w.view === 'projects') return;
+  const selected = w.selected;
   if (w.isEditing()) {
-    if (w.draftFor(w.prefs.file)?.version !== w.selected?.version) warnConflict();
+    if (w.draftFor(w.prefs.file)?.version !== selected?.version) warnConflict();
+    // Changer les badges sans remplacer le textarea, le curseur ni le brouillon.
+    const mode = $('.nc-tools .nc-mode span:not(.nv-i)');
+    if (mode) mode.textContent = 'Mémoire · ' + w.modeLabel;
+    const tag = $('.nv-note-top .nc-access');
+    if (selected && tag) {
+      tag.dataset.access = accessType(selected);
+      tag.textContent = accessTag(selected);
+      updateEditWarning(selected);
+    }
+    if (w.priorList !== w.inventory) {
+      const panel = $('.nv-explorer');
+      if (panel) explorer(w, panel);
+      w.priorList = w.inventory;
+    }
     return;
   }
-  if (w.full || w.mode !== 'reports') {
-    if (previous !== w.selected?.version || w.issue || list !== w.notes.map((n) => n.version).join())
-      await w.paint();
-  }
+  if (w.current?.version !== selected?.version || w.issue || w.priorList !== w.inventory) await w.paint();
 }
 export async function noteAction(w, key, btn) {
   const n = w.current;
@@ -383,8 +371,7 @@ export async function noteAction(w, key, btn) {
       const selection = selectText($('.nv-article'));
       const content = selection || noteBody(n.text);
       // Le tiroir NEXUS est le seul lieu de relecture et reste modifiable.
-      await w.compose('Depuis « ' + n.title + ' »\n\n' + content.slice(0, 24000), n.id);
-      if (content.length > 24000) w.notice('Seuls les premiers 24 000 caractères sont repris.', true);
+      await w.compose('Depuis « ' + n.title + ' »\n\n' + content, n.id);
       return;
     }
     case 'n-journal': {

@@ -1,66 +1,71 @@
+import { bindHistory, historyHtml, historyList } from './historique.mjs';
 import { api } from '../api.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { bindMarkdownCopyButtons, escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { copyRich, copyRichMessage, printSections } from '../output-tools.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, EFFORT_TIMEOUT_SEC, modelOptionsHtml } from '../models.mjs';
 import { formatDuration, formatTimeoutChoice, statusBadgeHtml, statusInfo } from '../format.mjs';
+import { highlightSource, showRunLivrables } from '../sources-livrables.mjs';
 
 export function renderLibrary(container, ctx) {
   const { state, ui, notify, refreshState } = ctx;
   const { skills, runs, settings } = state;
-  ctx.syncHash?.();
-
-  // Version 1.7.0 : la liste est légère (state.runs sans texte) ; le détail de la demande choisie est lu
-  // par api.getRun et gardé dans ui (relu seulement si son statut a changé).
+  const back = state.ui?.livrableRunId ? state.ui : ui;
+  if (back.livrableRunId) {
+    ui.selectedHistoryRunId = back.livrableRunId;
+    ui.historyFocusRunId = back.livrableRunId;
+    back.livrableRunId = '';
+    ui.historyRunDetail = null;
+  }
+  // Un lien explicite reste prioritaire, même hors filtre ou hors de la liste récente.
+  const list = historyList(ctx);
   ui.historyCtx = ctx;
-  const pickedRun = runs.find((r) => r.id === ui.selectedHistoryRunId) || runs[0] || null;
+  const id = ui.selectedHistoryRunId || runs[0]?.id;
+  const pickedRun = runs.find((r) => r.id === id) || list.rows.find((r) => r.id === id);
+  const initial = !ui.selectedHistoryRunId;
+  if (id) ui.selectedHistoryRunId = id;
+  ctx.syncHash?.({replace:initial});
   const cached = ui.historyRunDetail;
-  const detailReady = Boolean(pickedRun && cached && cached.id === pickedRun.id && cached.status === pickedRun.status);
-  const selectedRun = detailReady ? { ...cached.run, ...pickedRun, prompt: cached.run.prompt, entries: cached.run.entries } : pickedRun;
-  if (pickedRun && !detailReady && ui.historyRunLoading !== pickedRun.id) {
-    ui.historyRunLoading = pickedRun.id;
-    api.getRun(pickedRun.id).then((run) => {
-      ui.historyRunDetail = { id: pickedRun.id, status: pickedRun.status, run };
+  const detailReady = Boolean(id && cached?.id === id && cached.status === pickedRun?.status);
+  const selectedRun = detailReady ? cached.run : null;
+  if (id && !detailReady && ui.historyRunLoading?.id !== id) {
+    const request = { id, status: pickedRun?.status };
+    ui.historyRunLoading = request;
+    if (!pickedRun) ui.historyFocusRunId = id;
+    api.getRun(id).then((run) => {
+      if (run?.id !== id) throw new Error('L’exécution reçue ne correspond pas au lien.');
+      if (ui.historyRunLoading === request) ui.historyRunDetail = { ...request, run };
     }).catch((err) => {
-      ui.historyRunDetail = { id: pickedRun.id, status: pickedRun.status, run: { prompt: '', entries: [], error: err?.message || 'Lecture impossible.' } };
+      if (ui.historyRunLoading !== request) return;
+      const error = err.status === 404 ? 'Exécution introuvable dans l’historique et ses archives.' : err.message || 'Lecture impossible.';
+      ui.historyRunDetail = { ...request, error };
     }).finally(() => {
-      ui.historyRunLoading = '';
-      // Toujours sur la page « Historique » en attente du détail : on redessine (avec l'état le plus récent).
-      if (container.isConnected && container.querySelector('[data-history-loading]')) renderLibrary(container, ui.historyCtx || ctx);
+      if (ui.historyRunLoading !== request) return;
+      ui.historyRunLoading = null;
+      if (container.isConnected && container.querySelector('[data-history-loading]') &&
+          (!ctx.activeView || ctx.activeView() === 'library')) renderLibrary(container, ui.historyCtx || ctx);
     });
   }
 
+  const scroll = container.querySelector('#lib-rows')?.scrollTop || 0;
+  const active = container.ownerDocument?.activeElement;
+  const previous = active && container.contains(active) && active.id;
+  const fields = [...container.querySelectorAll('#lib-preferences input, #lib-preferences select')]
+    .map(el => [el.id, el.value]);
+  const section = ui.librarySection;
+  ui.librarySection = '';
+  const opened = new Set([...container.querySelectorAll('.ux-history-fold[open]')].map(e => e.id));
   container.innerHTML = `
-    <section class="split-main">
-      <!-- Journal complet des exécutions -->
-      <div class="card" style="display:grid;gap:0.85rem">
-        <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="terminal"></span> Journal des Exécutions (${runs.length})</h2>
-        </div>
-        ${runs.length === 0 ? `
-          <div class="empty-state">Aucune exécution enregistrée pour l’instant.</div>
-        ` : `
-          <div class="list-stack" style="max-height:480px;overflow-y:auto">
-            ${runs.map((r) => `
-              <div class="list-row ${selectedRun?.id === r.id ? 'selected' : ''}" style="cursor:pointer;${selectedRun?.id === r.id ? 'border-color:var(--cyan)' : ''}" data-pick-run="${escapeHtml(r.id)}">
-                <div class="list-row-main">
-                  <div class="list-row-title">${escapeHtml(r.title)}</div>
-                  <div class="list-row-sub">${escapeHtml(r.kind.toUpperCase())} · ${new Date(r.createdAt).toLocaleString('fr-FR')} · ${formatDuration(r.durationMs)}</div>
-                </div>
-                <div class="row-actions">
-                  ${statusBadgeHtml(r)}
-                  <button class="btn btn-ghost btn-sm" type="button" data-del-run="${escapeHtml(r.id)}">Suppr.</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        `}
-      </div>
+    <section class="split-main ux-history">
+      ${historyHtml(ctx, id)}
 
       <!-- Détail du run sélectionné -->
-      <div class="card" style="display:grid;gap:0.85rem">
+      <div class="card" style="display:grid;gap:0.85rem" data-history-detail>
         <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="file-text"></span> Détail de l’Exécution</h2>
+          <h2 class="card-title"><span class="icon-slot" data-icon="file-text"></span> Détail de l’exécution</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="lib-back">Retour à la liste</button>
+        </div>
+        <div>
           ${selectedRun ? `
             <div class="flex-gap">
               <button class="btn btn-ghost btn-sm" type="button" id="lib-copy-rich" title="Copier toutes les réponses avec la mise en forme, pour Word, Google Docs ou un mail">
@@ -75,22 +80,27 @@ export function renderLibrary(container, ctx) {
             </div>
           ` : ''}
         </div>
-        ${!selectedRun ? `
+        ${!id ? `
           <div class="empty-state">Sélectionne une exécution à gauche pour consulter son prompt, les commandes exactes et la sortie complète.</div>
         ` : !detailReady ? `
           <div class="empty-state" data-history-loading>Chargement du détail…</div>
-        ` : selectedRun.error ? `
-          <div class="empty-state">Détail illisible : ${escapeHtml(selectedRun.error)}</div>
+        ` : cached.error ? `
+          <div role="alert" class="empty-state">${escapeHtml(cached.error)} <code>${escapeHtml(id)}</code>
+            <button type="button" class="btn btn-ghost btn-sm" id="lib-retry">Réessayer</button></div>
         ` : `
+          <div class="flex-gap"><strong>${escapeHtml(selectedRun.title || selectedRun.id)}</strong>
+            ${selectedRun.archivedAt ? '<span class="badge badge-muted">Archive mensuelle</span>' : ''}
+            ${statusBadgeHtml(selectedRun)}</div>
           <div class="cmd-preview" style="max-height:200px;overflow-y:auto">${escapeHtml(selectedRun.prompt || '')}</div>
           <div style="display:grid;gap:0.85rem;max-height:460px;overflow-y:auto">
-            ${(selectedRun.entries || []).map((e) => `
+            ${(selectedRun.entries || []).map((e, index) => `
               <div class="card" style="padding:0.85rem;background:var(--surface-sub)">
                 <div class="flex-between" style="margin-bottom:0.5rem">
                   <strong>${escapeHtml(e.label || e.agent)}</strong>
                   <span class="badge ${statusInfo(e)[1]}">${escapeHtml(statusInfo(e)[0])} · ${formatDuration(e.durationMs)}</span>
                 </div>
                 <div class="cmd-preview" style="margin-bottom:0.65rem">${escapeHtml(e.displayCommand)}</div>
+                <div class="flex-gap" data-livrables-entry="${index}" hidden></div>
                 <div class="md-body">${renderMarkdown(e.stdout || e.stderr || 'Aucune sortie.')}</div>
                 ${e.stdout && e.stderr && e.status !== 'success' ? `<div class="cmd-preview" style="margin-top:0.65rem;color:var(--amber)">${escapeHtml(e.stderr)}</div>` : ''}
               </div>
@@ -101,11 +111,8 @@ export function renderLibrary(container, ctx) {
     </section>
 
     <section class="grid-2">
-      <!-- Skills Antigravity détectés -->
-      <div class="card" style="display:grid;gap:0.85rem">
-        <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="book"></span> Skills Antigravity Installés (${skills.length})</h2>
-        </div>
+      <details class="card ux-history-fold" id="lib-skills">
+        <summary id="lib-skills-title">Compétences et skills Antigravity (${skills.length})</summary>
         ${skills.length === 0 ? `
           <div class="empty-state">Aucun skill détecté dans <code>~/.gemini/config/skills</code>.</div>
         ` : `
@@ -122,13 +129,10 @@ export function renderLibrary(container, ctx) {
             `).join('')}
           </div>
         `}
-      </div>
+      </details>
 
-      <!-- Réglages globaux -->
-      <div class="card" style="display:grid;gap:0.85rem;align-content:start">
-        <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="shield"></span> Préférences &amp; Garde-fous</h2>
-        </div>
+      <details class="card ux-history-fold" id="lib-preferences">
+        <summary id="lib-preferences-title">Préférences et garde-fous</summary>
         <div class="form-row">
           <div class="field">
             <label for="set-agent">IA par défaut</label>
@@ -172,30 +176,51 @@ export function renderLibrary(container, ctx) {
           <span class="muted" style="font-size:0.78rem">Garantie active : <code>--dangerously-skip-permissions</code> est toujours bloqué.</span>
           <button class="btn btn-primary btn-sm" type="button" id="btn-save-settings">Enregistrer</button>
         </div>
-      </div>
+      </details>
     </section>
   `;
 
+  const left = container.querySelector('#lib-rows');
+  if (left) left.scrollTop = scroll;
+  for (const [field, value] of fields) {
+    const el = container.querySelector('#' + field);
+    if (el) el.value = value;
+  }
+  for (const key of opened) container.querySelector('#' + key).open = true;
+  if (previous) {
+    const el = container.querySelector('#' + CSS.escape(previous));
+    el?.focus({preventScroll:true});
+    if (el && active.selectionStart != null) el.setSelectionRange(active.selectionStart, active.selectionEnd);
+  }
+  if (section) {
+    ui.historyFocusRunId = '';
+    const fold = container.querySelector('#lib-' + section);
+    if (fold) {
+      fold.open = true;
+      const title = fold.querySelector('summary');
+      title.focus({preventScroll:true});
+      title.scrollIntoView({block:'start'});
+    }
+  }
+  bindHistory(container, ctx, id, () => renderLibrary(container, ctx));
+  container.querySelector('#lib-back')?.addEventListener('click', () => {
+    const target = container.querySelector('[data-open-run][aria-current]') || container.querySelector('#lib-query');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  });
   hydrateIcons(container);
   bindMarkdownCopyButtons(container, () => notify('Copié.', 'ok'));
-
-  container.querySelectorAll('[data-pick-run]').forEach((row) => {
-    row.addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-del-run]')) return;
-      ui.selectedHistoryRunId = row.getAttribute('data-pick-run');
-      renderLibrary(container, ctx);
-    });
+  container.querySelectorAll('[data-livrables-entry]').forEach((host) => {
+    showRunLivrables(host, ctx, selectedRun, Number(host.dataset.livrablesEntry));
   });
-
-  container.querySelectorAll('[data-del-run]').forEach((btn) => {
-    btn.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      const id = btn.getAttribute('data-del-run');
-      await api.deleteRun(id);
-      if (ui.selectedHistoryRunId === id) ui.selectedHistoryRunId = null;
-      notify('Exécution supprimée de l’historique.', 'info');
-      await refreshState();
-    });
+  if (detailReady && ui.historyFocusRunId === id) {
+    ui.historyFocusRunId = '';
+    container.querySelector('.selected[data-pick-run]')?.scrollIntoView({ block: 'nearest' });
+    highlightSource(container.querySelector('[data-history-detail]'));
+  }
+  container.querySelector('#lib-retry')?.addEventListener('click', () => {
+    ui.historyRunDetail = null;
+    renderLibrary(container, ctx);
   });
 
   const runSections = (run) => {
@@ -231,6 +256,6 @@ export function renderLibrary(container, ctx) {
     };
     await api.updateSettings(payload);
     notify('Préférences enregistrées.', 'ok');
-    await refreshState();
+    await refreshState({silent:true});
   });
 }

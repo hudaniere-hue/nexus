@@ -1,4 +1,5 @@
 import { $, $$, icon, esc, button, dt, dialog, explain } from './ui.mjs';
+import { bindNoteSearch } from './recherche.mjs';
 import { api } from '../../api.mjs';
 import { noteBody } from '../../obsidian-format.mjs';
 import { newNote } from '../obsidian.mjs';
@@ -32,20 +33,16 @@ export function quickSearch(w) {
   const search = $('[type=search]', d),
     all = $('[type=checkbox]', d),
     list = $('.nv-choices', d);
-  let gen = 0,
-    timer;
-  const draw = async () => {
-    const pass = ++gen;
-    const ids = all.checked ? w.projects.map((p) => p.id) : [w.id];
-    try {
-      const data = await Promise.all(
-        ids.map(async (id) => {
-          const { notes } = await api.obsidianNotes(id, { q: search.value });
-          return notes.map((n) => ({ ...n, id, key: id + '/' + n.file }));
-        }),
-      );
-      if (pass !== gen) return;
-      const rows = data.flat();
+  bindNoteSearch(search, all, list, {
+    async read(value) {
+      const ids = all.checked ? w.projects.map((p) => p.id) : [w.id];
+      const data = await Promise.all(ids.map(async (id) => {
+        const { notes } = await api.obsidianNotes(id, { q: value });
+        return notes.map((n) => ({ ...n, id, key: id + '/' + n.file }));
+      }));
+      return data.flat();
+    },
+    render(rows) {
       list.innerHTML =
         rows.map((n, i) => resultHTML(w, n, 'data-at="' + i + '"')).join('') ||
         '<p class="nv-hint">Aucun résultat.</p>';
@@ -55,32 +52,17 @@ export function quickSearch(w) {
         const row = rows[+btn.dataset.at];
         try {
           d.close();
-          await w.openNote(row.file, row.id, { full: w.full || w.view !== 't3' || row.id !== w.id });
+          await w.openNote(row.file, row.id, { full: !w.inPanel || row.id !== w.id });
         } catch (e) {
           w.handle(e);
         }
       };
-    } catch (e) {
-      list.textContent = e.message;
-    }
-  };
-  search.oninput = () => {
-    clearTimeout(timer);
-    gen++;
-    timer = setTimeout(draw, 120);
-  };
-  all.onchange = draw;
-  search.onkeydown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      $('.nv-result', list)?.click();
-    }
-  };
+    },
+  });
   $('#nv-create', d).onclick = () => {
     d.close();
     newNote(w.ctx, w.id, { title: search.value });
   };
-  draw();
 }
 export async function recall(w) {
   const id = w.id;
@@ -340,14 +322,19 @@ export async function settings(w) {
       pair.disabled = false;
     }
   };
-  $('#nv-revoke', d).onclick = async () => {
-    try {
-      await api.workshop('delier', {});
+  $('#nv-revoke', d).onclick = () => {
+    const { projectId, paired, passages } = w.box;
+    const unlink = async () => {
+      await api.workshop('delier', {
+        ...(paired ? { projectId } : {}), passages: passages.map((p) => p.id),
+      });
       d.close();
       await w.inbox();
       w.notice('Liaison terminée.');
-    } catch (e) {
-      w.handle(e);
-    }
+    };
+    if (!passages.length) return unlink().catch((e) => w.handle(e));
+    dialog('Délier l’extension',
+      '<p>La déconnexion effacera ' + passages.length + ' passage(s) temporaire(s). Pour les conserver, annule et ouvre « À relire ».</p>',
+      'Délier et effacer les passages', unlink);
   };
 }

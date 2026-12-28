@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { hash, uid } from '../../src/core.mjs';
 import { readOwn, replaceOwn } from './notebook.mjs';
+import { keysProgram } from './profil.mjs';
 import { validBindings, labels } from './bindings.mjs';
 
-export const validationExe = (root) => join(root, process.platform === 'win32' ? 'DotVoiceKeys.exe' : 'DotVoiceKeys');
+export const validationExe = (root) => keysProgram(root, 'DotVoiceKeys4.exe');
 const read = (root, name) => JSON.parse(readOwn(join(root, name + '.json'), 256) || 'null');
 function write(root, name, record) {
   const file = join(root, name + '.json');

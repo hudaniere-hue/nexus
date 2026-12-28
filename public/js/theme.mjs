@@ -26,6 +26,9 @@ export function changerTheme(valeur) {
   poser(v);
 }
 
+/** Bouton clair ou sombre de la page détachée (apercu.html). */
+export const basculerTheme = () => changerTheme(theme() === 'clair' ? 'sombre' : 'clair');
+
 /** Prévenu à chaque changement de thème (l'Atelier T3 s'en sert). */
 export function surTheme(f) {
   ecouteurs.add(f);

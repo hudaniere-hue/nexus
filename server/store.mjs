@@ -266,9 +266,12 @@ export async function appendArchive(type, items) {
 /** Mois disponibles pour un type d'archive, du plus récent au plus ancien. */
 export async function listArchiveMonths(type) {
   if (!ARCHIVE_TYPES.includes(type)) throw new Error('Type d’archive inconnu.');
-  const names = await fs.readdir(archiveDir()).catch(() => []);
+  const entries = await fs.readdir(archiveDir(), { withFileTypes: true }).catch(err => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
   const re = new RegExp(`^${type}-(\\d{4}-\\d{2})\\.jsonl$`);
-  return names.map((n) => (n.match(re) || [])[1]).filter(Boolean).sort().reverse();
+  return entries.filter(e => e.isFile()).map(e => e.name.match(re)?.[1]).filter(Boolean).sort().reverse();
 }
 
 /** Lit une archive. Un élément archivé deux fois (même id) n'est rendu qu'une fois : la dernière version. */
@@ -382,6 +385,36 @@ export async function saveProjects(list) {
 
 export async function getRuns() {
   return readJsonOrInit(fileFor('runs'), () => []);
+}
+
+/** Un lien peut viser une demande absente des 40 dernières, ou déjà rangée dans une archive. */
+export async function getRunById(id) {
+  assertSafeId(id);
+  const active = (await getRuns()).find((run) => run.id === id);
+  if (active) return active;
+  const months = await listArchiveMonths('runs');
+  // Les identifiants créés par le lanceur contiennent la date. Les anciens formats restent lisibles.
+  const stamp = /^(?:mission|thread|duel|relay)-(\d{13})-[a-f0-9]{6}$/.exec(id)?.[1];
+  const index = stamp ? months.indexOf(monthOf(Number(stamp))) : -1;
+  if (index > 0) months.unshift(...months.splice(index, 1));
+  for (const month of months) {
+    // Un mois peut contenir de très gros résultats. Ne garder que la dernière ligne valide de cet id.
+    const file = await fs.open(path.join(archiveDir(), `runs-${month}.jsonl`), 'r');
+    let found = null;
+    try {
+      for await (const line of file.readLines()) {
+        if (!line.includes(id)) continue;
+        try {
+          const item = JSON.parse(line);
+          if (item?.id === id) found = item;
+        } catch { /* Ligne incomplète après un arrêt brutal, comme dans readArchive. */ }
+      }
+    } finally {
+      await file.close();
+    }
+    if (found) return found;
+  }
+  return null;
 }
 
 export const MAX_RUNS = 120;

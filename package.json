@@ -1,13 +1,14 @@
 {
   "name": "nexus",
-  "version": "1.26.0-mac.alpha.1",
+  "version": "1.30.0-mac.alpha.1",
   "description": "NEXUS — Poste de pilotage multi-IA local avec Dot, Codex (GPT), Antigravity (agy), Claude Code, Ollama et vos nœuds SSH",
   "type": "module",
   "private": true,
   "license": "MIT",
   "scripts": {
     "start": "node server/index.mjs",
-    "test": "node --test tests/"
+    "essai": "node outils/essai-129.mjs",
+    "test": "node --test --test-concurrency=2 \"tests/*.test.mjs\""
   },
   "engines": {
     "node": ">=22.16.0"

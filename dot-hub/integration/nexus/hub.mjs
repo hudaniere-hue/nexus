@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { createServer as httpServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { voiceHost } from './voice-host.mjs';
-import { fileURLToPath } from 'node:url';
+import { keysProgram, readOptions } from './profil.mjs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { runtimeRoot } from '../../src/store.mjs';
@@ -16,16 +16,13 @@ import { spawnTerminal } from '../antigravity/terminal.mjs';
 // nouvelle branche doit être essayée avant d'être ajoutée ici.
 export const hubVersion = (value) => /^1\.6\.\d{1,3}$/.test(String(value).trim());
 
-// Canal de navigation éphémère, sans message ni commande entrante.
+// Canal local éphémère. La lecture du style ne déclenche aucun envoi.
 export async function navigation(root, origin, keys = false) {
   if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(origin)) throw Error();
   const token = randomBytes(24).toString('hex');
   const started = Date.now();
   let latest = '';
-  const voice = voiceHost(
-    root,
-    join(root, process.platform === 'win32' ? 'DotVoiceKeys.exe' : 'DotVoiceKeys'),
-  );
+  const voice = voiceHost(root, keysProgram(root, 'DotVoiceKeys3.exe'));
   const server = httpServer((req, res) => {
     const preview = keys && req.method === 'GET' && req.url === '/voice-style/' + token;
     if (
@@ -134,13 +131,7 @@ export async function startHub(onExit, root = join(runtimeRoot(), 'hub'), origin
         if (link) {
           const url = new URL(link);
           if (url.port !== port || url.hash.length < 20) throw Error();
-          const events = origin
-            ? await navigation(
-                root,
-                origin,
-                JSON.parse(readOwn(join(root, 'dot-options.json'), 2048)).keys === true,
-              )
-            : null;
+          const events = origin ? await navigation(root, origin, readOptions(root).keys === true) : null;
           if (events) url.searchParams.set('dot', events.key);
           if (events?.keys) url.searchParams.set('keys', '1');
           term.exited.then(() => {

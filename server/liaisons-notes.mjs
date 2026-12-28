@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { directory, validLabel } from './fichiers-notes.mjs';
 import { ensure, atomJson, fail, readJson, createDisk } from './coffre.mjs';
-import { initializeMemory, createMemory, verifyMemory } from './memoire-notes.mjs';
+import { initializeMemory, createMemory, verifyMemory, checkMode } from './memoire-notes.mjs';
 import { ROOT_DIR, getDataPaths } from './config.mjs';
 import { getProjects } from './store.mjs';
 import { isForbiddenContextPath, isLocalProject } from './project-context.mjs';
@@ -230,8 +230,9 @@ export function createBindings(port) {
     await atomJson(file, s);
     update(s);
   }
-  async function connect({ projectId: id, vault, revision }) {
+  async function connect({ projectId: id, vault, revision, mode }) {
     assertSafeId(id);
+    if (mode !== undefined) checkMode(mode);
     const projects = await getProjects();
     const p = unique(projects, id);
     if (!eligible(p) || p.editPolicy === 'none')
@@ -256,7 +257,9 @@ export function createBindings(port) {
         guard: path.join(guards, previous.binding + '.json'),
       };
       await directory(path.join(settings.vault, previous.folder));
-      await verifyMemory(c);
+      const saved = await verifyMemory(c);
+      if (mode !== undefined && saved.mode !== mode)
+        throw fail('La reconnexion reprend le mode précédent. Modifie-le ensuite dans Mémoire.', 409);
       await apply(settings.projects.map((r) => (r === previous ? { ...r, active: true } : r)));
     } else {
       const binding = randomUUID();
@@ -268,15 +271,15 @@ export function createBindings(port) {
       disk.verifyFolder(id, folder);
       await fs.mkdir(path.join(settings.vault, folder));
       const meta = await ensure(path.join(dir, binding));
-      await initializeMemory({ meta, binding, guard: path.join(guards, binding + '.json') });
+      await initializeMemory({ meta, binding, guard: path.join(guards, binding + '.json') }, mode);
       await apply([...settings.projects, { id, path: p.path, folder, binding, active: true }]);
     }
     return info();
   }
   // La déconnexion ne dépend ni de la présence du coffre ni de la santé du registre.
-  async function disconnect({ projectId: id, revision }) {
+  async function disconnect({ projectId: id = '', revision }) {
     if (!(await load()) || settings.revision !== revision) throw stale();
-    if (id) unique(settings.projects, assertSafeId(id));
+    if (typeof id !== 'string' || (id && !Object.hasOwn(folders, id))) throw denied();
     await apply(settings.projects.map((r) => (!id || id === r.id ? { ...r, active: false } : r)));
     return info();
   }
@@ -332,6 +335,10 @@ export function createBindings(port) {
     scope,
     context,
     folders,
+    // Détacher une liaison sous verrou ne doit pas déclencher la reprise de ses notes.
+    get revision() {
+      return settings?.revision ?? 0;
+    },
     get memory() {
       return memory;
     },

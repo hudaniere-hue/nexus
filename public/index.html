@@ -28,6 +28,9 @@
   <link rel="stylesheet" href="/css/mise-a-jour.css">
   <link rel="stylesheet" href="/css/apercu.css">
   <link rel="stylesheet" href="/css/obsidian.css">
+  <link rel="stylesheet" href="/livrables-rendu.css">
+  <link rel="stylesheet" href="/css/livrables.css">
+  <link rel="stylesheet" href="/css/ergonomie.css">
   <link rel="stylesheet" href="/css/dot.css">
   <script>
     // Thème posé avant l’affichage : ton dernier choix, sinon celui de Windows (suite dans js/theme.mjs).
@@ -46,6 +49,7 @@
   <div class="app-shell">
     <!-- Barre latérale -->
     <aside class="sidebar" id="sidebar">
+      <button type="button" class="icon-btn mobile-only" aria-label="Fermer le menu" id="close-sidebar">×</button>
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
           <svg class="brand-logo" viewBox="0 0 100 100" fill="none">
@@ -60,10 +64,10 @@
         </div>
       </div>
 
-      <button class="cmd-trigger" id="open-palette-btn" type="button" title="Ouvrir la palette rapide (⌘K)">
+      <button class="cmd-trigger" id="open-palette-btn" type="button" title="Trouver une page, un projet, une note, un fil, un livrable ou une demande (⌘K)">
         <span class="cmd-trigger-left">
           <span class="icon-slot" data-icon="search"></span>
-          <span>Commande rapide…</span>
+          <span>Rechercher partout…</span>
         </span>
         <kbd>⌘K</kbd>
       </button>
@@ -85,6 +89,11 @@
         <button class="nav-item" data-view="projects" type="button" title="Projets">
           <span class="icon-slot" data-icon="folder"></span>
           <span>Projets</span>
+        </button>
+        <button class="nav-item" data-view="livrables" type="button" title="Livrables · F10">
+          <span class="icon-slot" data-icon="file"></span>
+          <span>Livrables</span>
+          <span class="nav-pill" id="lv-unread" hidden></span>
         </button>
         <button class="nav-item" data-view="obsidian" id="nc-nav" type="button" title="Obsidian · Notes et mémoire du projet" hidden>
           <span class="icon-slot" id="nc-mark"></span>
@@ -119,7 +128,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="health-box" id="sidebar-health">
+        <div class="health-box" id="sidebar-health" tabindex="0" role="button" aria-label="Revérifier les outils de ce PC">
           <div class="health-row" title="Atelier T3 Code">
             <span class="dot dot-muted" id="dot-t3"></span>
             <span>Atelier T3</span>
@@ -156,7 +165,7 @@
     <div class="main-wrap">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn mobile-only" id="toggle-sidebar-btn" type="button" aria-label="Menu">☰</button>
+          <button class="icon-btn mobile-only" id="toggle-sidebar-btn" aria-controls="sidebar" aria-expanded="false" type="button" aria-label="Menu">☰</button>
           <div>
             <h1 class="page-title" id="page-title">Accueil</h1>
             <p class="page-subtitle" id="page-subtitle">Ce qui t’attend, ce qui tourne, et où en est chaque projet</p>
@@ -164,6 +173,8 @@
         </div>
         <div class="topbar-actions">
           <button type="button" data-dot-toggle class="dn-toggle" title="Ouvrir Dot" aria-label="Ouvrir Dot"><i class="dn-orb"></i></button>
+          <button type="button" id="display-toggle" class="icon-btn" popovertarget="display-menu" aria-label="Thème, sons et alertes" title="Thème, sons et alertes"><span class="icon-slot" data-icon="contrast"></span></button>
+          <div id="display-menu">
           <div class="theme-switch" role="group" aria-label="Thème">
             <button type="button" data-theme-set="clair" aria-pressed="false" title="Thème clair" aria-label="Thème clair"><span class="icon-slot" data-icon="sun"></span><span class="theme-label">Clair</span></button>
             <button type="button" data-theme-set="sombre" aria-pressed="false" title="Thème sombre" aria-label="Thème sombre"><span class="icon-slot" data-icon="moon"></span><span class="theme-label">Sombre</span></button>
@@ -176,6 +187,7 @@
             <span class="icon-slot" data-icon="volume"></span>
             <span id="sound-toggle-label">Sons ON</span>
           </button>
+          </div>
           <button class="btn btn-primary btn-sm" id="quick-mission-btn" type="button" aria-label="Ouvrir l’Atelier T3" title="Ouvrir l’Atelier T3 Code">
             <span class="icon-slot" data-icon="terminal"></span>
             <span>Atelier (T3)</span>
@@ -197,10 +209,11 @@
         <div class="loading-state">Initialisation du poste de pilotage NEXUS…</div>
       </main>
       <section id="dot-workspace" hidden aria-label="Mon assistant"></section>
+      <section id="lv-workspace" aria-label="Bibliothèque de livrables" hidden></section>
       <section id="t3-zone" hidden>
         <header class="t3-bar">
           <div class="t3-bar-left">
-            <button class="icon-btn mobile-only" id="t3-mobile-menu" type="button" aria-label="Menu">☰</button>
+            <button class="icon-btn mobile-only" id="t3-mobile-menu" aria-controls="sidebar" aria-expanded="false" type="button" aria-label="Menu">☰</button>
             <button class="t3-bar-btn t3-bar-icon hide-mobile" id="t3-rail-btn" type="button" title="Déployer ou compacter la barre NEXUS">
               <span class="icon-slot" data-icon="panel"></span>
             </button>
@@ -212,7 +225,7 @@
               <span id="t3-status-text">Atelier T3</span>
             </span>
             <select id="t3-projet" class="t3-proj-select" aria-label="Projet affiché dans T3" title="Suit le projet affiché dans T3. Choisis-en un autre : T3 y va aussi."></select>
-            <button class="t3-bar-btn hide-mobile" id="t3-notes-btn" type="button" title="Lire ou modifier l’état et consigner dans le journal sans quitter T3">
+            <button class="t3-bar-btn hide-mobile" id="t3-notes-btn" aria-controls="t3-notes-drawer" aria-expanded="false" type="button" title="Lire ou modifier l’état et consigner dans le journal sans quitter T3">
               <span class="icon-slot" data-icon="book"></span>
               <span>État &amp; Journal</span>
             </button>
@@ -224,13 +237,13 @@
           <button type="button" class="t3-quotas" id="t3-quotas" title="Quotas restants · Cliquer pour actualiser">Lecture des quotas…</button>
           <div class="t3-bar-right">
             <button type="button" data-dot-toggle class="dn-toggle" title="Ouvrir Dot dans un panneau" aria-label="Ouvrir Dot"><i class="dn-orb"></i></button>
-            <button class="t3-bar-btn" id="t3-apercu-btn" type="button" title="Panneau Aperçu (rapports et visuels IA) — F10">
+            <button class="t3-bar-btn" id="t3-apercu-btn" type="button" title="Ouvrir les livrables du fil · F10">
               <span class="icon-slot" data-icon="eye"></span>
-              <span class="t3-apercu-label">Aperçu</span>
+              <span class="t3-apercu-label">Livrables</span>
               <span class="t3-apercu-badge" id="t3-apercu-badge" hidden>0</span>
             </button>
             <button class="t3-bar-btn" id="nc-resume" type="button" hidden>Passage</button>
-            <button class="t3-bar-btn primary" id="t3-compose-btn" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
+            <button class="t3-bar-btn primary" id="t3-compose-btn" aria-controls="t3-drawer" aria-expanded="false" type="button" title="Démarrer un nouveau fil T3 pré-chargé avec l’état et les consignes NEXUS du projet">
               <span class="icon-slot" data-icon="plus"></span>
               <span>Nouveau fil avec contexte</span>
             </button>
@@ -327,64 +340,85 @@
             </div>
           </div>
           <div class="ap-resizer" id="t3-apercu-resizer" hidden title="Glisser pour redimensionner (double-clic : 48 %)"></div>
-          <aside id="t3-apercu-panel" class="ap-panel" aria-label="Panneau Aperçu" hidden>
+          <aside id="t3-apercu-panel" class="ap-panel" aria-label="Livrables" hidden>
             <input type="file" id="ap-file-input" hidden accept=".md,.markdown,.html,.htm,.svg,.png,.jpg,.jpeg,.webp,.gif,.txt,.json,.csv,.log,.js,.mjs,.ts,.py,.ps1,.css,.yml,.yaml">
             <header class="ap-head">
               <div class="ap-head-left">
-                <div id="nc-tabs" class="nv-segments" role="group" aria-label="Aperçus et notes" hidden></div>
-                <span class="ap-brand-title"><span class="icon-slot" data-icon="eye"></span> Aperçu</span>
-                <button type="button" class="ap-icon-btn" id="ap-history-btn" title="Liste des aperçus récents">
+                <div id="nc-tabs" class="nv-segments" role="group" aria-label="Livrables et notes" hidden></div>
+                <span class="ap-brand-title"><span class="icon-slot" data-icon="file"></span> Livrables</span>
+                <button type="button" class="ap-icon-btn" id="ap-history-btn" title="Liste des livrables" aria-controls="ap-history" aria-expanded="false">
                   <span class="icon-slot" data-icon="list"></span>
                   <span>Liste</span>
                 </button>
-                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-upload-btn" title="Ouvrir un fichier local dans Aperçu">
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-upload-btn" title="Importer un fichier local" aria-label="Importer un fichier local">
                   <span class="icon-slot" data-icon="upload"></span>
                 </button>
+                <button type="button" class="ap-icon-btn" id="lv-latest" title="Ouvrir la dernière réponse complète de ce fil" hidden>Dernière réponse</button>
               </div>
               <div class="ap-head-right">
-                <button type="button" class="ap-icon-btn" id="ap-auto-btn" aria-pressed="false" title="Ouverture automatique dès qu’une IA envoie un aperçu">Auto</button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="lv-detach" title="Ouvrir dans Livrables sans quitter ce fil" aria-label="Ouvrir la bibliothèque de livrables"><span class="icon-slot" data-icon="panel"></span></button>
+                <button type="button" class="ap-icon-btn" id="ap-auto-btn" aria-pressed="false" title="Ouvrir les nouveaux livrables du fil actif dans l’Atelier">Auto</button>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-size-btn" title="Largeur normale / large"><span class="icon-slot" data-icon="columns"></span></button>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-full-btn" title="Plein écran dans l’Atelier"><span class="icon-slot" data-icon="expand"></span></button>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-tab-btn" title="Ouvrir dans un nouvel onglet"><span class="icon-slot" data-icon="external"></span></button>
-                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-close-btn" title="Fermer le panneau Aperçu (F10)"><span class="icon-slot" data-icon="close"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-close-btn" title="Fermer les livrables (F10)"><span class="icon-slot" data-icon="close"></span></button>
               </div>
             </header>
 
             <section id="nc-panel" class="nv-panel" aria-label="Notes du projet" hidden></section>
             <div id="ap-history" class="ap-history" hidden>
               <div class="ap-history-top">
-                <div class="segmented" role="group" aria-label="Filtre d’aperçus">
+                <select id="lv-project" aria-label="Projet des livrables"></select>
+                <div class="segmented" role="group" aria-label="Périmètre des livrables">
+                  <button type="button" id="lv-scope-thread" hidden>Ce fil</button>
                   <button type="button" id="ap-scope-proj">Ce projet</button>
                   <button type="button" id="ap-scope-all" class="active">Tous</button>
                 </div>
-                <select id="nc-filter" aria-label="Afficher les aperçus" hidden><option value="all">Tous les documents</option><option value="unread">Non lus</option><option value="pinned">Épinglés</option><option value="none">Sans projet</option></select>
-                <input type="search" id="ap-hist-search" placeholder="Filtrer par titre ou auteur…">
+                <select id="nc-filter" aria-label="État des livrables">
+                  <option value="all">Tous les états</option><option value="unread">Non lus</option>
+                  <option value="review">À corriger</option><option value="approved">Validés</option>
+                  <option value="pinned">Épinglés</option><option value="none">Sans projet</option>
+                </select>
+                <input type="search" id="ap-hist-search" aria-label="Rechercher dans les livrables" placeholder="Titre, auteur, fichier…">
+                <span id="lv-count" class="lv-sub" role="status"></span>
               </div>
               <div id="ap-history-list" class="ap-history-list"></div>
+              <button type="button" class="ap-icon-btn" id="lv-more" hidden>Afficher la suite</button>
             </div>
 
+            <div class="lv-reader" id="lv-reader">
             <div id="ap-docbar" class="ap-docbar" hidden>
               <div class="ap-doc-meta">
                 <span class="ap-fmt-pill" id="ap-doc-fmt">MD</span>
                 <div style="min-width:0">
-                  <div class="ap-doc-title" id="ap-doc-title"></div>
-                  <div class="ap-doc-sub" id="ap-doc-sub"></div>
+                  <div class="ap-doc-title" id="ap-doc-title" role="heading" aria-level="2" tabindex="-1"></div>
+                  <div class="ux-byline">
+                    <div class="ap-doc-sub" id="ap-doc-sub"></div>
+                    <button type="button" class="lv-source" id="lv-source" hidden></button>
+                  </div>
                 </div>
               </div>
               <div class="ap-doc-actions">
-                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-toc-btn" title="Sommaire du rapport" hidden><span class="icon-slot" data-icon="list"></span></button>
+                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-toc-btn" title="Sommaire du rapport" aria-controls="ap-toc" aria-expanded="false" hidden><span class="icon-slot" data-icon="list"></span></button>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-search-btn" title="Chercher dans le document"><span class="icon-slot" data-icon="search"></span></button>
-                <button type="button" class="ap-icon-btn ap-only-icon" id="ap-pin-btn" aria-pressed="false" title="Épingler (protégé contre la purge)"><span class="icon-slot" data-icon="pin"></span></button>
-                <button type="button" class="ap-icon-btn" id="ap-notes-btn" title="Annoter ce document et préparer un retour pour l’IA">
+                <button type="button" class="ap-icon-btn" id="ap-notes-btn" aria-controls="ap-notes-drawer" title="Annoter ce document et préparer un retour pour l’IA">
                   <span class="icon-slot" data-icon="note"></span>
                   <span data-ap-notes-label>Annoter</span>
                 </button>
-                <button type="button" class="ap-icon-btn" id="nc-archive" hidden>Garder en note</button>
+                <button type="button" class="ap-icon-btn" id="lv-corrections" title="Relire et préparer un brouillon sans envoi" hidden>Préparer les corrections</button>
+                <button type="button" class="ap-icon-btn" id="lv-classer" hidden>Classer dans un projet</button>
                 <div class="ap-save-wrap">
-                  <button type="button" class="ap-icon-btn ap-only-icon" id="ap-save-btn" title="Enregistrer / Exporter">
+                  <button type="button" class="ap-icon-btn" id="ap-save-btn" title="Enregistrer et exporter" aria-label="Enregistrer et exporter" aria-expanded="false" aria-controls="ap-save-menu">
                     <span class="icon-slot" data-icon="save"></span>
+                    <span class="ux-save-label">Enregistrer et exporter</span><span class="ux-save-short">Actions</span><span aria-hidden="true">⌄</span>
                   </button>
-                  <div id="ap-save-menu" class="ap-save-menu" hidden>
+                  <div id="ap-save-menu" class="ap-save-menu" role="group" aria-label="Enregistrer et exporter" popover="manual" hidden>
+                    <button type="button" id="ap-pin-btn" aria-pressed="false"><span class="icon-slot" data-icon="pin"></span><span>Épingler pour conserver</span></button>
+                    <button type="button" id="nc-archive" hidden>Garder en note</button>
+                    <button type="button" id="lv-export"><span class="icon-slot" data-icon="file"></span><span>Exporter avec les annotations</span></button>
+                    <button type="button" id="lv-link"><span class="icon-slot" data-icon="copy"></span><span>Copier le lien vers cette version</span></button>
+                    <button type="button" id="lv-decision"><span class="icon-slot" data-icon="book"></span><span>Fiche de décision</span></button>
+                    <div class="ap-save-sep"></div>
                     <button type="button" id="ap-save-download"><span class="icon-slot" data-icon="download"></span><span>Télécharger le fichier</span></button>
                     <button type="button" id="ap-save-project"><span class="icon-slot" data-icon="folder"></span><span>Garder dans le projet</span></button>
                     <div class="ap-save-sep"></div>
@@ -395,6 +429,14 @@
               </div>
             </div>
 
+            <div class="lv-versions" id="lv-versions" hidden>
+              <select id="lv-version" aria-label="Version ouverte"></select>
+              <button class="ap-icon-btn" id="lv-compare" type="button" hidden>Comparer</button>
+              <select id="lv-vs" aria-label="Version à comparer" hidden></select>
+              <button class="ap-icon-btn" id="lv-approve" type="button" aria-pressed="false">Valider</button>
+              <button class="ap-icon-btn" id="lv-add" type="button" aria-label="Nouvelle version" title="Nouvelle version"><span class="icon-slot" data-icon="plus"></span><span class="ux-extra-label">Nouvelle version</span></button>
+              <span class="lv-sub" id="lv-kept"></span>
+            </div>
             <div id="ap-searchbar" class="ap-searchbar" hidden>
               <input type="search" id="ap-search-input" placeholder="Chercher dans ce document…">
               <span class="ap-search-count" id="ap-search-count"></span>
@@ -408,23 +450,27 @@
               <div id="ap-stage" class="ap-stage"></div>
             </div>
 
+            </div>
             <div id="ap-notes-drawer" class="ap-notes-drawer" hidden>
               <div class="ap-notes-head">
-                <h4><span class="icon-slot" data-icon="note"></span> Annotations &amp; retour vers l’IA</h4>
+                <h4><span class="icon-slot" data-icon="note"></span> Annotations</h4>
+                <button type="button" class="ap-icon-btn" id="lv-zone" hidden>Marquer une zone</button>
+                <button type="button" class="ap-icon-btn" id="lv-quote" hidden>Citer la sélection</button>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-notes-close" title="Fermer"><span class="icon-slot" data-icon="close"></span></button>
               </div>
               <div id="ap-note-quote" class="ap-note-quote" hidden>
                 <span id="ap-note-quote-text"></span>
                 <button type="button" class="ap-icon-btn ap-only-icon" id="ap-note-quote-clear" title="Retirer l’extrait">×</button>
               </div>
-              <textarea id="ap-note-input" placeholder="Écris une remarque sur ce rapport ou visuel…"></textarea>
+              <textarea id="ap-note-input" aria-label="Nouvelle annotation" maxlength="4000" placeholder="Que souhaites-tu modifier ?"></textarea>
               <div class="flex-between">
-                <span class="muted" style="font-size:0.72rem">Enregistré sur l’aperçu (lisible par les IA) ou copiable dans T3.</span>
+                <span class="muted" style="font-size:0.72rem">Les IA peuvent lire les remarques enregistrées.</span>
                 <div class="flex-gap">
-                  <button type="button" class="btn btn-ghost btn-sm" id="ap-note-copy">Copier pour T3</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="ap-note-save">Enregistrer la note</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="ap-note-copy">Copier</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="ap-note-save">Enregistrer</button>
                 </div>
               </div>
+              <button type="button" id="lv-prepare" class="btn btn-ghost btn-sm" title="Préparer un brouillon sans envoi" hidden>Préparer les corrections</button>
               <div id="ap-notes-list" class="ap-notes-list"></div>
             </div>
           </aside>
@@ -434,21 +480,22 @@
   </div>
 
   <!-- Modale Palette de commandes ⌘K -->
-  <div class="modal-backdrop hidden" id="palette-modal" role="dialog" aria-modal="true" aria-label="Palette de commandes">
+  <dialog class="modal-backdrop hidden" id="palette-modal" role="dialog" aria-modal="true" aria-label="Palette de commandes">
     <div class="modal-card palette-card">
       <div class="palette-head">
         <span class="icon-slot" data-icon="search"></span>
-        <input type="text" id="palette-input" placeholder="Aller à une vue, lancer une mission, ouvrir un projet, inspecter une idée…" autocomplete="off">
-        <kbd>Esc</kbd>
+        <input type="text" id="palette-input" role="combobox" aria-controls="palette-list" aria-expanded="true" aria-autocomplete="list" aria-label="Rechercher partout dans NEXUS" placeholder="Page, projet, note, fil, livrable ou demande…" autocomplete="off" autofocus>
+        <button type="button" class="btn btn-ghost btn-sm" id="palette-close" aria-label="Fermer la palette">Échap</button>
       </div>
-      <div class="palette-list" id="palette-list"></div>
+      <div class="palette-list" id="palette-list" role="listbox" aria-label="Commandes"></div>
+      <span class="ux-sr" id="palette-status" role="status"></span>
     </div>
-  </div>
+  </dialog>
 
   <!-- Modale générique (Aperçu Snapshot / Nouveau Projet / Nouveau Nœud SSH) -->
-  <div class="modal-backdrop hidden" id="generic-modal" role="dialog" aria-modal="true">
+  <dialog class="modal-backdrop hidden" id="generic-modal" aria-modal="true">
     <div class="modal-card" id="generic-modal-card"></div>
-  </div>
+  </dialog>
 
   <!-- Conteneur de Toasts -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>

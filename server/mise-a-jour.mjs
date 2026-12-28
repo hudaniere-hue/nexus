@@ -16,6 +16,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import { T3_VERSION } from './t3-version.mjs';
 
 const VERIF_MS = 6 * 60 * 60 * 1000; // vérification automatique toutes les 6 h
 const FETCH_TIMEOUT_MS = 60 * 1000;
@@ -71,6 +72,23 @@ function versionDe(texteJson) {
   } catch {
     return '';
   }
+}
+
+/** Comparer les épingles sans exécuter le code distant. Une correction de l’installateur ne suffit pas. */
+export function versionT3Annoncee(source) {
+  return String(source).match(/^\s*(?:export\s+)?const\s+(?:T3_)?VERSION\s*=\s*['"](\d+\.\d+\.\d+(?:[-+][\w.-]+)?)['"]/m)?.[1] || '';
+}
+
+async function changementT3(fichiers) {
+  // Les deux derniers chemins servent pour les anciennes versions de NEXUS.
+  const sources = ['server/t3-version.mjs', 'installation/outils-communs.mjs', 'installation/installer-t3.mjs'];
+  if (!sources.some((f) => fichiers.includes(f))) return false;
+  for (const nom of sources) {
+    const r = await git(['show', `@{u}:${nom}`]);
+    const cible = r.ok && versionT3Annoncee(r.out);
+    if (cible) return cible !== T3_VERSION;
+  }
+  return false;
 }
 
 /** « 1.21.0 » → [1, 21, 0] ; comparaison de la base puis de la préversion Mac. */
@@ -181,7 +199,7 @@ export async function verifierMiseAJour({ reseau = true } = {}) {
       out.notes = notesDepuis(chg.out, vLocale);
       const fichiers = noms.out ? noms.out.split('\n') : [];
       out.fichiersChanges = fichiers.length;
-      out.t3Change = fichiers.some((f) => /^installation\/(?:installer-t3|t3-mac)\.mjs$/.test(f));
+      out.t3Change = await changementT3(fichiers);
       if (avance > 0) out.message = 'Ce dossier a des changements à lui (commits) que le dépôt n’a pas : la mise à jour automatique n’est pas possible. Demande à ton IA de regarder `git status` et `git log`.';
     }
     cache = out;
@@ -241,6 +259,7 @@ export async function lancerMiseAJour({ occupe = async () => [], retour = false 
 
   const avant = (await git(['rev-parse', 'HEAD'])).out;
   const versionAvant = await versionLocale();
+  if (retour) await garderLivrables(versionAvant);
   const r = retour ? await git(['reset', '--keep', cible]) : await git(['merge', '--ff-only', '@{u}']);
   if (!r.ok) throw erreur(500, 'git', `Git a refusé : ${r.err.split('\n').slice(0, 4).join(' ').slice(0, 400)} (rien n’a changé)`);
   const apres = (await git(['rev-parse', 'HEAD'])).out;
@@ -262,6 +281,19 @@ export async function lancerMiseAJour({ occupe = async () => [], retour = false 
   const relancer = cfg.relancer || relancerNexus;
   relancer({ avant, apres });
   return { avant, apres, versionAvant, versionApres };
+}
+
+/**
+ * Avant la 1.29, le nettoyage ne connaît que l'épingle : il effacerait plus tard des versions annotées ou validées.
+ * Un retour garde donc une copie de data/apercus dans data/sauvegardes-maj. Sans copie, pas de retour.
+ */
+async function garderLivrables(version) {
+  const source = path.join(cfg.dataDir, 'apercus');
+  if (!fsSync.existsSync(source)) return;
+  const cible = path.join(cfg.dataDir, 'sauvegardes-maj', `apercus-${version || 'avant-retour'}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
+  try { await fs.cp(source, cible, { recursive: true }); }
+  catch (e) { throw erreur(500, 'sauvegarde', `Les livrables n’ont pas pu être copiés avant le retour (${e.code || 'erreur'}) : rien n’a changé.`); }
+  journal(`Livrables copiés avant le retour : ${path.basename(cible)}.`);
 }
 
 function journal(texte) {

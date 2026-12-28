@@ -7,8 +7,11 @@ import { passage } from './notes/passage.mjs';
  * - T3 est lancé et surveillé par NEXUS (server/t3-gardien.mjs) : ici on montre son état réel, et « Relancer ».
  */
 import { api } from '../api.mjs';
+import { brancherAtelier } from '../atelier-pont.mjs';
 import { surTheme, theme } from '../theme.mjs';
 import { escapeHtml } from '../markdown.mjs';
+import { declarerTextes } from '../texte-en-attente.mjs';
+import { garder, retrouverTous } from '../brouillons-gardes.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, MODEL_CATALOG, clampEffort, findModel } from '../models.mjs';
 import { STATE_MAX, STATE_MAX_LINES, countStateLines, resetCheck, saveWithCheck } from './project-fiche.mjs';
 import { initApercu, ouvrirApercuPanel, setApercuProject, toggleApercuPanel } from './t3-apercu.mjs';
@@ -24,14 +27,26 @@ let currentProvider = 'claudeAgent';
 let availableProviders = ['claudeAgent', 'antigravity'];
 
 /** Le cadre : adresse de T3, ce qu'il affiche (dit par le pont), et où l'on voulait aller avant une reconnexion. */
-const cadre = { origine: '', environnement: '', vivant: false, chemin: '', voulu: '', pret: false, liaisons: 0, lieA: 0 };
+const cadre = { origine: '', environnement: '', vivant: false, chemin: '', voulu: '', pret: false, blocage: '', liaisons: 0, lieA: 0 };
 /** Projet affiché : id NEXUS, ou « hors » = nom d'un projet T3 que NEXUS ne connaît pas. */
-const affiche = { id: '', hors: '', demande: 0 };
+const affiche = { id: '', hors: '', demande: 0, choix: 0, compose: '' };
 /** Tiroir État & Journal : attaché au projet pour lequel il a été ouvert, tant que du texte n'est pas enregistré. */
 const notes = { projetId: '', version: '', lu: '' };
 let watchTimer = null;
+let controleEtat = null;
+let pont;
 
-const DRAWER_HINT = 'Le fil s’ouvrira directement dans T3 Code ci-dessous.';
+// Un texte par projet, gardé dans ce navigateur. Rien n'est recopié dans les réglages ni le stockage de T3.
+const brouillons = new Map(retrouverTous('atelier').map(([id, b]) => [id, Object.freeze(b)]));
+garder('atelier', () => {
+  if (projetTiroir && $('t3-texte')) garderBrouillon();
+  return [...brouillons].map(([id, b]) => [id, b.texte?.trim() ? b : null]);
+});
+declarerTextes(() => ([...brouillons.values()].some((b) => b.texte?.trim()) || (projetTiroir && $('t3-texte')?.value.trim()) ? ['une demande pour l’Atelier'] : []));
+const lancements = new Map();
+const erreurs = new Map();
+let projetTiroir = null;
+let lectureContexte = 0;
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,6 +66,7 @@ function setStatus(mode, text) {
   pill.className = `t3-status-pill${mode === 'ok' ? ' ok' : mode === 'err' ? ' err' : ''}`;
   dot.className = `dot ${mode === 'ok' ? 'dot-ok' : mode === 'err' ? 'dot-err' : 'dot-warn'}`;
   label.textContent = text;
+  pill.title = text;
 }
 
 /** Panneau par-dessus T3 quand il n'est pas utilisable. */
@@ -69,14 +85,14 @@ function providerCatalogKey(provider) {
   return provider === 'antigravity' ? 'agy' : 'claude';
 }
 
-function populateModels(selectedModel = '', selectedEffort = '') {
+function populateModels(selectedModel, selectedEffort = '') {
   const key = providerCatalogKey(currentProvider);
   const list = MODEL_CATALOG[key] || [];
   const selModel = $('t3-modele');
   if (!selModel) return;
 
   const fallback = key === 'claude' ? 'claude-sonnet-5-5' : 'gemini-4-neon';
-  const target = findModel(key, selectedModel)?.id || fallback;
+  const target = selectedModel === '' ? '' : findModel(key, selectedModel)?.id || fallback;
   selModel.innerHTML = list
     .map((m) => `<option value="${m.id}" ${m.id === target ? 'selected' : ''}>${m.label}</option>`)
     .join('');
@@ -103,15 +119,76 @@ function populateEfforts(selectedEffort = '') {
     .join('');
 }
 
-function selectProvider(provider, { model = '', effort = '' } = {}) {
+function selectProvider(provider, { model, effort = '' } = {}) {
   currentProvider = provider === 'antigravity' ? 'antigravity' : 'claudeAgent';
   document.querySelectorAll('[data-t3-provider]').forEach((btn) => {
     const id = btn.getAttribute('data-t3-provider');
     const active = id === currentProvider;
+    btn.setAttribute?.('aria-pressed', String(active));
     btn.classList.toggle('active-amber', active && id === 'claudeAgent');
     btn.classList.toggle('active-cyan', active && id === 'antigravity');
   });
   populateModels(model, effort);
+}
+
+function garderBrouillon() {
+  if (!projetTiroir) return;
+  const lu = {
+    texte: $('t3-texte').value,
+    provider: currentProvider,
+    modele: $('t3-modele').value,
+    effort: $('t3-effort').value,
+    avecContexte: $('t3-avec-contexte').checked,
+  };
+  const ancien = brouillons.get(projetTiroir);
+  if (ancien && Object.keys(lu).every(k => ancien[k] === lu[k])) return ancien;
+  const nouveau = Object.freeze(lu);
+  brouillons.set(projetTiroir, nouveau);
+  if (erreurs.delete(projetTiroir)) statutTiroir();
+  return nouveau;
+}
+
+function statutTiroir() {
+  const projet = currentProject();
+  const enCours = lancements.get(projetTiroir);
+  const message = $('t3-drawer-msg');
+  const submit = $('t3-submit-btn');
+  const disponible = availableProviders.includes(currentProvider);
+  const titre = $('t3-drawer')?.querySelector('.t3-drawer-title > span:last-child');
+  if (titre) titre.textContent = projet ? `Nouveau fil T3 · ${projet.name}` : 'Nouveau fil T3';
+  if (submit) {
+    submit.disabled = !projet || Boolean(enCours || cadre.blocage) || !disponible;
+    submit.textContent = enCours ? 'Lancement…' : 'Lancer dans l’Atelier';
+  }
+  if (message) {
+    const texte = cadre.blocage || (!projet && 'Choisis d’abord un projet dans la barre.') || enCours || erreurs.get(projetTiroir)
+      || (!disponible ? 'Cet agent est indisponible. Choisis-en un autre.' : 'Brouillon gardé pour ce projet, dans ce navigateur.');
+    if (message.textContent !== texte) {
+      message.setAttribute('role', 'status');
+      message.textContent = texte;
+    }
+  }
+}
+
+function chargerBrouillon(id) {
+  if (projetTiroir === id || !$('t3-texte')) return;
+  garderBrouillon();
+  projetTiroir = id;
+  const b = brouillons.get(id);
+  $('t3-texte').value = b?.texte || '';
+  $('t3-texte').disabled = !id;
+  $('t3-avec-contexte').checked = b?.avecContexte ?? true;
+  if (b) selectProvider(b.provider, { model: b.modele, effort: b.effort });
+  else applyProjectPreference(id);
+  statutTiroir();
+}
+
+function ajouterAuTiroir(texte) {
+  const ta = $('t3-texte');
+  if (!projetTiroir || !texte || !ta) return;
+  if (ta.value !== texte) ta.value = ta.value.trim() ? `${ta.value}\n\n${texte}` : texte;
+  garderBrouillon();
+  ta.focus();
 }
 
 function renderProjectTemplates() {
@@ -128,10 +205,7 @@ function renderProjectTemplates() {
   row.querySelectorAll('[data-t3-tpl]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tpl = templates[Number(btn.getAttribute('data-t3-tpl'))];
-      const ta = $('t3-texte');
-      if (!tpl || !ta) return;
-      ta.value = tpl.text || tpl.title || '';
-      ta.focus();
+      if (tpl) ajouterAuTiroir(tpl.text || tpl.title);
     });
   });
 }
@@ -141,7 +215,12 @@ function renderProjectSelect() {
   const sel = $('t3-projet');
   if (!sel) return;
   const locals = localProjects(lastState);
-  if (affiche.id && !locals.some((p) => p.id === affiche.id)) affiche.id = '';
+  if (affiche.id && !locals.some((p) => p.id === affiche.id)) {
+    affiche.id = '';
+    pont.oublier();
+    setApercuProject('');
+  }
+  chargerBrouillon(affiche.id);
   const options = locals.map((p) => new Option(p.name, p.id));
   const known = Boolean(currentProject());
   if (!known) {
@@ -150,7 +229,7 @@ function renderProjectSelect() {
     first.disabled = true;
     options.unshift(first);
   }
-  sel.disabled = !locals.length;
+  sel.disabled = !locals.length || Boolean(cadre.blocage);
   sel.replaceChildren(...options);
   sel.value = known ? affiche.id : '';
   const name = currentProject()?.name || '';
@@ -173,7 +252,6 @@ function setProjetAffiche(id, hors = '') {
   affiche.id = id;
   affiche.hors = hors;
   renderProjectSelect();
-  if (id) applyProjectPreference(id);
   setApercuProject(id || '');
   if (!$('t3-drawer')?.hidden) refreshContextSummary();
   if (!$('t3-notes-drawer')?.hidden) loadNotesDrawer();
@@ -182,26 +260,28 @@ function setProjetAffiche(id, hors = '') {
 function applyProjectPreference(projectId) {
   const proj = localProjects(lastState).find((p) => p.id === projectId);
   const pref = proj?.context?.preferred;
-  if (!pref) return;
-  if (pref.agent === 'agy' && availableProviders.includes('antigravity')) {
-    selectProvider('antigravity', { model: pref.model || '', effort: pref.effort || '' });
-  } else if (pref.agent === 'claude') {
-    selectProvider('claudeAgent', { model: pref.model || '', effort: pref.effort || '' });
-  }
+  const agent = pref?.agent === 'agy' ? 'antigravity' : 'claudeAgent';
+  if (availableProviders.includes(agent)) selectProvider(agent, { model: pref?.model || undefined, effort: pref?.effort });
+  else selectProvider(availableProviders[0]);
 }
 
 async function refreshContextSummary() {
   const summary = $('t3-ctx-summary');
   if (!summary) return;
+  const lecture = ++lectureContexte;
   const pid = currentProject()?.id;
   if (!pid) {
     summary.textContent = 'Aucun projet sélectionné';
     return;
   }
+  if (!$('t3-avec-contexte').checked) {
+    summary.textContent = 'Aucun contexte NEXUS ne sera joint.';
+    return;
+  }
   summary.textContent = 'Lecture du contexte…';
   try {
     const info = await api.getProjectContext(pid);
-    if (currentProject()?.id !== pid) return;
+    if (lecture !== lectureContexte || currentProject()?.id !== pid) return;
     const parts = [];
     if (!info.etatVide) parts.push('état projet');
     const filesCount = (info.files || []).filter((f) => !f.refused && f.exists !== false).length;
@@ -210,7 +290,7 @@ async function refreshContextSummary() {
     parts.push('nexus.mjs');
     summary.textContent = parts.length > 1 ? `Joint : ${parts.join(' · ')}` : 'État vide · nexus.mjs joint';
   } catch {
-    summary.textContent = 'Contexte indisponible';
+    if (lecture === lectureContexte && currentProject()?.id === pid) summary.textContent = 'Contexte indisponible';
   }
 }
 
@@ -222,10 +302,20 @@ function toggleDrawer(open) {
   if (next) { toggleNotesDrawer(false); $('nc-passage').hidden=true; }
   drawer.hidden = !next;
   btn?.classList.toggle('active', next);
+  btn?.setAttribute?.('aria-expanded', String(next));
   if (next) {
+    chargerBrouillon(currentProject()?.id || '');
+    statutTiroir();
     renderProjectTemplates();
     refreshContextSummary();
-    setTimeout(() => $('t3-texte')?.focus(), 30);
+    setTimeout(() => { if (!drawer.hidden && !document.querySelector?.('dialog[open]')) $(projetTiroir ? 't3-texte' : 't3-projet')?.focus(); }, 30);
+  } else {
+    garderBrouillon();
+    if (affiche.compose) {
+      affiche.compose = '';
+      const retrouve = pont.lire();
+      if (retrouve) setProjetAffiche(retrouve.projectId);
+    }
   }
 }
 
@@ -317,6 +407,7 @@ function toggleNotesDrawer(open) {
   if (next) { toggleDrawer(false); $('nc-passage').hidden=true; }
   drawer.hidden = !next;
   btn?.classList.toggle('active', next);
+  btn?.setAttribute?.('aria-expanded', String(next));
   if (next) loadNotesDrawer();
 }
 
@@ -325,7 +416,11 @@ function toggleNotesDrawer(open) {
 /** Adresse de T3 pour cette page : même nom d'hôte que NEXUS, sinon le navigateur refuse la session de T3. */
 function adresseT3(url) {
   const u = new URL(url);
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) u.hostname = location.hostname;
+  const local = ['localhost', '127.0.0.1'];
+  if (u.protocol !== 'http:' || !local.includes(u.hostname) || !local.includes(location.hostname) || u.username || u.password)
+    throw Error('Adresse locale de l’Atelier invalide.');
+  u.hostname = location.hostname;
+  if (u.origin === location.origin) throw Error('Le relais T3 doit avoir sa propre origine.');
   return u;
 }
 
@@ -340,6 +435,7 @@ function direThemeT3() {
 
 /** Va à une page de T3. Par le pont si la page est là, sinon en chargeant le cadre. */
 function allerDansT3(chemin) {
+  pont.oublier();
   const el = $('t3-cadre');
   if (!el || !cadre.origine) { cadre.voulu = chemin; return; }
   cadre.voulu = chemin;
@@ -352,6 +448,7 @@ function allerDansT3(chemin) {
 
 /** T3 demande une connexion : NEXUS lui donne un jeton neuf (2 minutes), puis revient à la page voulue. */
 async function relier() {
+  if (!cadre.pret) return;
   if (Date.now() - cadre.lieA < PAIR_RETRY_MS) return;
   if (cadre.liaisons >= PAIR_MAX) {
     setStatus('err', 'Connexion refusée');
@@ -363,6 +460,7 @@ async function relier() {
   setStatus('wait', 'Connexion à T3…');
   try {
     const u = adresseT3((await api.t3Connexion()).url);
+    if (!cadre.pret || u.origin !== cadre.origine || !cadre.chemin.startsWith('/pair')) return;
     $('t3-cadre').src = `${u.origin}/pair?n=${Date.now()}${u.hash}`;
     setTimeout(() => { if (cadre.chemin.startsWith('/pair')) relier(); }, PAIR_RETRY_MS + 200);
   } catch (err) {
@@ -372,12 +470,30 @@ async function relier() {
 }
 
 /** Message du pont : T3 vient d'afficher une autre page. */
-async function suivreT3({ chemin, projetT3 }) {
-  cadre.vivant = true;
+function suivreT3(e) {
+  const { chemin, projetT3 = '', version, veille } = e.data;
+  if ((version !== undefined && version !== 1) || typeof chemin !== 'string'
+    || !/^\/(?![\/\\])[^?#\\\x00-\x1f]{0,800}$/.test(chemin) || typeof projetT3 !== 'string') return;
+  if (veille) {
+    if (cadre.vivant && cadre.chemin === chemin && cadre.projetT3 === projetT3) pont.recevoir(e);
+    return;
+  }
   const avant = cadre.chemin;
-  cadre.chemin = String(chemin || '');
-  cadre.projetT3 = projetT3 || '';
+  // Une réponse tardive à « redire » ne peut pas acquitter un déplacement vers un autre fil.
+  if (cadre.vivant && cadre.voulu && chemin === avant && chemin !== cadre.voulu && !cadre.lieA) return;
+  const changement = avant && avant !== chemin && !chemin.startsWith('/pair');
+  if (changement) {
+    affiche.compose = '';
+    if (cadre.vivant && affiche.choix) {
+      affiche.demande++;
+      affiche.choix = 0;
+    }
+  }
+  cadre.vivant = true;
+  cadre.chemin = chemin;
+  cadre.projetT3 = projetT3;
   if (cadre.chemin.startsWith('/pair')) {
+    pont.oublier();
     // T3 affiche un instant la page demandée avant de réclamer la connexion : on y reviendra après.
     if (!cadre.voulu && avant !== '/' && !avant.startsWith('/pair')) cadre.voulu = avant;
     relier();
@@ -393,57 +509,78 @@ async function suivreT3({ chemin, projetT3 }) {
   cadre.lieA = 0;
   if (cadre.pret) { setStatus('ok', 'T3 prêt'); showOffline(false); }
 
-  const m = cadre.chemin.match(/^\/([^/]+)\/([^/]+)$/);
-  const fil = m && decodeURIComponent(m[1]) === cadre.environnement ? decodeURIComponent(m[2]) : '';
-  if (!fil && !projetT3) return; // réglages, accueil : on garde le dernier projet
-  const turn = ++affiche.demande;
-  try {
-    const r = await api.t3Affiche({ fil, projetT3 });
-    if (turn !== affiche.demande) return; // T3 a encore changé de page entre-temps
-    setProjetAffiche(r.projetId, r.projetId ? '' : r.nom || 'Projet inconnu');
-  } catch {
-    if (turn === affiche.demande) setProjetAffiche('', 'Projet inconnu');
-  }
+  // Pendant la résolution d'un autre fil, aucune action ne doit encore viser l'ancien projet.
+  if (changement && !affiche.choix && /^\/[^/]+\/[^/]+$/.test(chemin)) setProjetAffiche('');
+  pont.recevoir(e);
 }
 
 /** Emmène T3 dans un projet : son dernier fil ouvert, sinon un nouveau fil dans ce projet. */
 async function allerAuProjet(projectId) {
+  if (!localProjects(lastState).some(p => p.id === projectId)) return;
   const before = { id: affiche.id, hors: affiche.hors };
   const turn = ++affiche.demande;
+  affiche.choix = turn;
+  affiche.compose = '';
+  pont.oublier();
   setProjetAffiche(projectId);
   try {
-    if (!await surveiller()) throw Error('T3 indisponible. Le projet précédent reste sélectionné.');
+    if (!await surveiller() || !cadre.pret) throw Error(cadre.blocage || 'T3 indisponible. Le projet précédent reste sélectionné.');
     if (turn !== affiche.demande) return;
     const r = await api.t3OuvrirProjet(projectId);
     if (turn !== affiche.demande) return;
+    if (r.projetId !== projectId || (r.environnement && r.environnement !== cadre.environnement))
+      throw Error('Le projet ou l’environnement T3 a changé. Vérifie la destination.');
     if (r.dernier?.page) allerDansT3(new URL(r.dernier.page).pathname);
     else if (r.nouveau) allerDansT3(r.nouveau);
     else throw new Error('T3 n’a pas pu ouvrir ce projet : réessaie dans quelques secondes.');
   } catch (err) {
-    if (turn === affiche.demande) setProjetAffiche(before.id, before.hors);
+    if (turn !== affiche.demande) return;
+    setProjetAffiche(before.id, before.hors);
     lastCtx?.notify?.(err.message, 'err');
+  } finally {
+    if (affiche.choix === turn) affiche.choix = 0;
   }
 }
 
 /** Montre l'état RÉEL de T3 (lu auprès du garde-fou), et ouvre le cadre dès qu'il est prêt. Rend true si T3 est prêt. */
 function appliquerEtat(state) {
   const g = state.garde || {};
+  const etaitPret = cadre.pret;
+  const incompatible = state.lectureSeule || state.compatible === false;
+  cadre.blocage = state.distant ? 'L’Atelier est disponible uniquement sur le PC de NEXUS.'
+    : incompatible ? state.diagnostic || 'Cette version de T3 est incompatible. L’Atelier reste en lecture seule.' : '';
+  if ($('t3-projet')) $('t3-projet').disabled = Boolean(cadre.blocage) || !localProjects(lastState).length;
+  if ($('t3-compose-btn')) $('t3-compose-btn').disabled = Boolean(cadre.blocage);
+  if ($('t3-cadre')) $('t3-cadre').inert = Boolean(cadre.blocage);
   if (Array.isArray(state.providers) && state.providers.length) {
     availableProviders = state.providers.map((p) => p.id);
     document.querySelectorAll('[data-t3-provider]').forEach((btn) => { btn.disabled = !availableProviders.includes(btn.getAttribute('data-t3-provider')); });
+    if (!availableProviders.includes(currentProvider) && !brouillons.has(projetTiroir)) applyProjectPreference(projetTiroir);
   }
-  cadre.pret = Boolean(state.disponible) && !state.distant;
+  statutTiroir();
+  cadre.pret = Boolean(state.disponible) && !cadre.blocage;
+  if (!cadre.pret) pont.oublier();
   if (state.distant) {
     setStatus('err', 'Sur ce PC seulement');
     showOffline(true, { title: 'L’Atelier ne s’ouvre que sur le PC où tourne NEXUS', detail: 'T3 contient un terminal : il n’est pas publié par Tailscale. Depuis ton téléphone ou ton portable, passe par le Bureau à distance.', retry: false });
     return false;
   }
+  if (incompatible) {
+    setStatus('err', 'T3 en lecture seule');
+    showOffline(true, { title: 'Version de T3 incompatible', detail: cadre.blocage, retry: false });
+    return false;
+  }
   if (cadre.pret) {
     const u = adresseT3(state.url);
+    const autreOrigine = cadre.origine !== u.origin;
+    const nouvelEnvironnement = cadre.environnement !== state.environmentId;
+    if (autreOrigine || nouvelEnvironnement) pont.oublier();
+    if (autreOrigine) { cadre.vivant = false; cadre.chemin = ''; cadre.projetT3 = ''; }
     cadre.origine = u.origin;
     cadre.environnement = state.environmentId || '';
     const el = $('t3-cadre');
-    if (el && !el.getAttribute('src')) el.src = `${cadre.origine}${cadre.voulu || '/'}`;
+    if (el && (autreOrigine || !el.getAttribute('src'))) el.src = `${cadre.origine}${cadre.voulu || '/'}`;
+    else if ((!etaitPret || nouvelEnvironnement) && cadre.vivant) envoyer({ type: 'nexus-redire' });
     if (!cadre.chemin.startsWith('/pair')) { setStatus('ok', 'T3 prêt'); showOffline(false); }
     return true;
   }
@@ -468,14 +605,20 @@ function appliquerEtat(state) {
   return false;
 }
 
-/** Lit l'état de T3 maintenant, puis régulièrement tant que l'Atelier est affiché. */
-async function surveiller() {
+/** La barre et le tiroir peuvent demander l'état en même temps. Une seule lecture, sans résultat tardif concurrent. */
+function surveiller() {
+  controleEtat ??= lireEtatT3().finally(() => { controleEtat = null; });
+  return controleEtat;
+}
+
+async function lireEtatT3() {
   clearTimeout(watchTimer);
   let ready = false;
   try {
     ready = appliquerEtat(await api.t3Etat());
   } catch (err) {
     cadre.pret = false;
+    pont.oublier();
     setStatus('err', 'NEXUS ne répond pas');
     showOffline(true, { title: 'NEXUS ne répond pas', detail: err.message, retry: false });
   }
@@ -509,10 +652,33 @@ function wireOnce() {
   if (wired) return;
   wired = true;
 
+  pont = brancherAtelier({
+    cadre, fenetre: () => $('t3-cadre')?.contentWindow,
+    visible: () => !affiche.choix && document.visibilityState !== 'hidden'
+      && (!$('t3-zone')?.hidden || lastCtx?.activeView?.() === 'livrables'),
+    local: id => localProjects(lastState).some(p => p.id === id),
+    projetActif: () => currentProject()?.id,
+    afficher: (id, hors) => {
+      // Une ouverture explicite de « Nouveau fil » peut précéder la réponse de l'ancien cadre.
+      if (!$('t3-drawer')?.hidden && affiche.compose && affiche.compose !== id) return;
+      setProjetAffiche(id, hors);
+    },
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') pont.oublier();
+    else if (cadre.vivant && cadre.pret && !cadre.voulu) envoyer({ type: 'nexus-redire' });
+  });
+  window.addEventListener('nexus:capacite-atelier', ({ detail }) => {
+    const pill = $('t3-status-pill');
+    if (pill) pill.title = detail === 'native' ? 'Liaison native avec T3 · Insertion sans envoi'
+      : detail === 'brouillon' ? 'T3 standard · Insertion dans le nouveau brouillon uniquement'
+        : 'T3 standard · Utilise Copier puis colle le texte dans le fil.';
+  });
+
   selectProvider('claudeAgent');
 
   $('t3-mobile-menu')?.addEventListener('click', () => {
-    $('sidebar')?.classList.toggle('open');
+    lastCtx?.toggleSidebar?.();
   });
 
   $('t3-rail-btn')?.addEventListener('click', () => {
@@ -532,7 +698,7 @@ function wireOnce() {
   });
 
   $('t3-notes-btn')?.addEventListener('click', () => toggleNotesDrawer());
-  $('t3-notes-close')?.addEventListener('click', () => toggleNotesDrawer(false));
+  $('t3-notes-close')?.addEventListener('click', () => closeDrawer(true));
   $('t3-notes-etat')?.addEventListener('input', updateNotesEtatCount);
 
   $('t3-notes-save-etat')?.addEventListener('click', async () => {
@@ -620,11 +786,17 @@ function wireOnce() {
     toggleNotesDrawer(false);toggleDrawer(false);$('nc-passage').hidden=!$('nc-passage').hidden;
   });
   $('t3-compose-btn')?.addEventListener('click', () => toggleDrawer());
-  $('t3-drawer-close')?.addEventListener('click', () => toggleDrawer(false));
-  $('t3-drawer-cancel')?.addEventListener('click', () => toggleDrawer(false));
+  function closeDrawer(notes = false) {
+    if (notes) toggleNotesDrawer(false);
+    else toggleDrawer(false);
+    $(notes ? 't3-notes-btn' : 't3-compose-btn')?.focus?.({preventScroll:true});
+  }
+  $('t3-drawer-close')?.addEventListener('click', () => closeDrawer());
+  $('t3-drawer-cancel')?.addEventListener('click', () => closeDrawer());
 
   // Recharge T3 là où il est (le fil affiché reste affiché).
   $('t3-reload-btn')?.addEventListener('click', async () => {
+    pont.oublier();
     cadre.liaisons = 0;
     cadre.lieA = 0;
     if (!await surveiller()) return;
@@ -640,8 +812,22 @@ function wireOnce() {
   window.addEventListener('nexus-dot-appel', direAppel);
 
   window.addEventListener('message', (e) => {
-    if (!cadre.origine || e.origin !== cadre.origine || e.source !== $('t3-cadre')?.contentWindow) return;
-    if (e.data?.type === 'nexus-t3') { suivreT3(e.data); direThemeT3(); direAppel(); }
+    if (!pont.source(e)) return;
+    if (e.data?.type === 'nexus-atelier') {
+      if (!$('t3-zone')?.hidden || e.data.action === 'cible') pont.recevoir(e);
+      return;
+    }
+    if (e.data?.type === 'nexus-t3-quitte' && e.data.version === 1) {
+      cadre.vivant = false;
+      cadre.projetT3 = '';
+      pont.oublier();
+      return;
+    }
+    if (e.data?.type === 'nexus-t3') {
+      suivreT3(e);
+      if (!e.data.veille) { direThemeT3(); direAppel(); }
+      return;
+    }
     if (e.data?.type === 'nexus-dot-f8' && typeof e.data.appui === 'boolean') window.dispatchEvent(new CustomEvent('nexus-dot-f8', { detail:e.data.appui }));
     if (e.data?.type === 'nexus-t3-focus') lastCtx?.toggleFocusMode?.();
     if (e.data?.type === 'nexus-t3-apercu' && !document.querySelector('dialog[open]')) toggleApercuPanel();
@@ -653,71 +839,89 @@ function wireOnce() {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       selectProvider(btn.getAttribute('data-t3-provider'));
+      garderBrouillon();
+      statutTiroir();
     });
   });
 
   $('t3-modele')?.addEventListener('change', () => {
     populateEfforts($('t3-effort')?.value);
+    garderBrouillon();
   });
+  $('t3-effort')?.addEventListener('change', garderBrouillon);
+  $('t3-avec-contexte')?.addEventListener('change', () => {
+    garderBrouillon();
+    refreshContextSummary();
+  });
+  $('t3-texte')?.addEventListener('input', garderBrouillon);
 
   $('t3-texte')?.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || document.querySelector?.('dialog[open]')) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
-      $('t3-drawer')?.requestSubmit();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      toggleDrawer(false);
+      if (!e.repeat && !e.isComposing && !$('t3-submit-btn')?.disabled) $('t3-drawer')?.requestSubmit();
     }
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if ($('t3-drawer') && !$('t3-drawer').hidden) toggleDrawer(false);
-      if ($('t3-notes-drawer') && !$('t3-notes-drawer').hidden) toggleNotesDrawer(false);
-    }
+    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing || $('t3-zone')?.hidden ||
+        document.querySelector?.('dialog[open], #sidebar.open')) return;
+    if (!$('t3-drawer')?.hidden) closeDrawer();
+    else if (!$('t3-notes-drawer')?.hidden) closeDrawer(true);
+    else return;
+    e.preventDefault();
   });
 
   $('t3-drawer')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const proj = currentProject();
-    const textarea = $('t3-texte');
-    const submitBtn = $('t3-submit-btn');
-    const msg = $('t3-drawer-msg');
-    const texte = textarea.value.trim();
-    if (!proj) {
+    const choix = currentProject();
+    if (!choix || projetTiroir !== choix.id) {
       lastCtx?.notify?.('Choisis d’abord un projet dans la barre.', 'err');
       return;
     }
-    if (!texte) {
-      textarea.focus();
+    const proj = { id: choix.id, name: choix.name, path: choix.path };
+    if (lancements.has(proj.id) || $('t3-drawer').hidden || $('t3-zone').hidden || cadre.blocage) return;
+    // Toutes les valeurs viennent du même clic, avant le premier await.
+    const b = garderBrouillon();
+    const demande = Object.freeze({ ...b, texte: b.texte.trim(), projet: proj.id });
+    if (!demande.texte) {
+      $('t3-texte').focus();
       return;
     }
-
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Lancement…';
-    if (msg) msg.textContent = 'Préparation du contexte projet et ouverture du fil dans T3…';
+    const contexte = demande.avecContexte ? 'avec le contexte NEXUS' : 'sans le contexte NEXUS';
+    const navigation = affiche.demande;
+    const chemin = cadre.chemin;
+    erreurs.delete(proj.id);
+    lancements.set(proj.id, `Vérification de T3 pour « ${proj.name} »…`);
+    statutTiroir();
 
     try {
-      if (!await surveiller()) throw new Error('T3 Code n’est pas prêt : ton texte est gardé, réessaie dans quelques secondes.');
-      const res = await api.t3Discuter({
-        projet: proj.id,
-        texte,
-        provider: currentProvider,
-        modele: $('t3-modele')?.value || '',
-        effort: $('t3-effort')?.value || '',
-        avecContexte: $('t3-avec-contexte')?.checked !== false,
-      });
-      textarea.value = '';
-      toggleDrawer(false);
-      if (res.page) allerDansT3(new URL(res.page).pathname);
-      if (msg) msg.textContent = DRAWER_HINT;
-      lastCtx?.notify?.('Fil démarré dans l’Atelier T3 avec le contexte NEXUS.', 'ok');
+      if (!await surveiller() || !cadre.pret) throw Error(cadre.blocage || 'T3 Code n’est pas prêt. Le brouillon est conservé.');
+      if (!availableProviders.includes(demande.provider)) throw Error('L’agent choisi est indisponible. Le brouillon est conservé.');
+      if (!localProjects(lastState).some(p => p.id === demande.projet && p.path === proj.path))
+        throw Error('Le projet a changé. Vérifie la destination avant de réessayer.');
+      lancements.set(proj.id, `Ouverture du fil ${contexte}…`);
+      if (projetTiroir === proj.id) statutTiroir();
+      const res = await api.t3Discuter(demande);
+      if (!res?.id && !res?.page) throw Error('Lancement non confirmé. Vérifie les fils de T3 avant de réessayer.');
+      if (projetTiroir === proj.id) garderBrouillon();
+      const intact = brouillons.get(proj.id) === b;
+      if (intact) {
+        brouillons.set(proj.id, Object.freeze({ ...b, texte: '' }));
+        if (projetTiroir === proj.id) $('t3-texte').value = '';
+      }
+      if (intact && projetTiroir === proj.id && !$('t3-drawer').hidden && !$('t3-zone').hidden
+        && navigation === affiche.demande && chemin === cadre.chemin) {
+        if (res.page) allerDansT3(new URL(res.page).pathname);
+        toggleDrawer(false);
+      }
+      lastCtx?.notify?.(`Fil démarré pour « ${proj.name} » ${contexte}.${intact ? '' : ' Ton nouveau brouillon est conservé.'}${res.avertissement ? ' ' + res.avertissement : ''}`, 'ok');
     } catch (err) {
-      if (msg) msg.textContent = err.message;
-      lastCtx?.notify?.(err.message, 'err');
+      if (brouillons.get(proj.id) === b) erreurs.set(proj.id, err.message);
+      lastCtx?.notify?.(`« ${proj.name} » · ${err.message}`, 'err');
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Lancer dans l’Atelier';
+      lancements.delete(proj.id);
+      if (projetTiroir === proj.id) statutTiroir();
     }
   });
 }
@@ -735,12 +939,18 @@ export async function montrerT3(visible, data, ctx = null) {
   renderProjectSelect();
 
   if (!visible) {
+    if (affiche.choix) { affiche.demande++; affiche.choix = 0; }
+    // Dans Livrables, une correction peut viser explicitement le fil encore ouvert en arrière-plan.
+    if (lastCtx?.activeView?.() !== 'livrables') pont.oublier();
     clearTimeout(watchTimer);
     toggleDrawer(false);
     toggleNotesDrawer(false);
     return;
   }
-  if (!was) await surveiller();
+  if (!was) {
+    if (cadre.vivant && cadre.pret && !cadre.voulu) envoyer({ type: 'nexus-redire' });
+    await surveiller();
+  }
 }
 
 /**
@@ -758,19 +968,27 @@ export async function ouvrirDansT3({ projectId = '', threadUrl = '', compose = f
     if (!threadUrl && !compose && !text) return;
   }
 
+  if (threadUrl || compose || text) {
+    affiche.demande++;
+    affiche.choix = 0;
+  }
   if (threadUrl) {
-    if (projectId) setProjetAffiche(projectId);
     toggleDrawer(false);
+    if (projectId) setProjetAffiche(projectId);
     allerDansT3(new URL(threadUrl).pathname);
     return;
   }
   if (compose || text) {
-    if (projectId) setProjetAffiche(projectId);
-    toggleDrawer(true);
-    if (text && $('t3-texte')) {
-      $('t3-texte').value = text;
-      $('t3-texte').focus();
+    if (projectId) {
+      if (!localProjects(lastState).some(p => p.id === projectId)) {
+        lastCtx?.notify?.('Choisis un projet local pour ouvrir un fil T3.', 'err');
+        return;
+      }
+      affiche.compose = projectId;
+      setProjetAffiche(projectId);
     }
+    toggleDrawer(true);
+    if (text) ajouterAuTiroir(text);
     return;
   }
   if (projectId) await allerAuProjet(projectId);
@@ -813,5 +1031,5 @@ export function afficherPillsNav(home) {
 
 export function preparerPassage(id,text) {
   toggleNotesDrawer(false);toggleDrawer(false);
-  return passage(id,text,{ctx:lastCtx,cadre,currentProject,visit:allerAuProjet});
+  return passage(id,text,{ctx:lastCtx,currentProject,visit:allerAuProjet});
 }

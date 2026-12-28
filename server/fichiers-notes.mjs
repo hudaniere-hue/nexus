@@ -45,7 +45,8 @@ export async function readNote(dir, file) {
   const handle = await fs.open(full, 'r');
   try {
     const current = await handle.stat();
-    if (current.ino !== st.ino || current.dev !== st.dev || current.nlink !== 1 || current.size !== st.size)
+    // Node 22.16 sous Windows rend 0 comme numéro de disque avant l'ouverture : ne comparer que s'il est connu.
+    if (current.ino !== st.ino || (st.dev && current.dev !== st.dev) || current.nlink !== 1 || current.size !== st.size)
       throw missing();
     const data = Buffer.alloc(st.size + 1);
     const { bytesRead } = await handle.read(data, 0, data.length, 0);

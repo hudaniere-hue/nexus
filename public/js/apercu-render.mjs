@@ -15,6 +15,18 @@ import { escapeHtml } from './markdown.mjs';
 import { theme } from './theme.mjs';
 
 const loadedScripts = new Map();
+// L’export peut retrouver les graphiques d’une révision encore affichée, même
+// après une actualisation de ses notes. Aucune référence forte vers le DOM.
+const articles = new WeakMap();
+
+export function articleRendu(doc) {
+  if (!doc.id) return null;
+  for (const article of document.querySelectorAll('.ap-article')) {
+    const source = articles.get(article);
+    if (source?.id === doc.id && source.contenu === doc.contenu) return { article, parsed: source.parsed };
+  }
+  return null;
+}
 
 function loadVendorScript(src, globalName) {
   if (window[globalName]) return Promise.resolve(window[globalName]);
@@ -65,10 +77,14 @@ function slugifyHeading(text, seen) {
  * Convertit un Markdown en HTML enrichi et retourne aussi la table des matières + blocs dynamiques (Mermaid, Chart.js).
  */
 export function parseRichMarkdown(raw) {
-  const text = String(raw || '').replace(/\r\n/g, '\n');
+  const text = String(raw || '').replace(/\r\n/g, '\n').replace(/\0/g, '\uFFFD');
   if (!text.trim()) return { html: '<p class="muted">Document vide.</p>', headings: [], mermaidBlocks: [], chartBlocks: [] };
 
   const blocks = [];
+  // Le texte peut contenir le nom de notre marqueur. Il doit rester littéral
+  // et ne jamais dupliquer un bloc dynamique ni bloquer la boucle ci-dessous.
+  const marker = '\0AP_BLOCK_';
+  const isBlock = (line) => line.startsWith(marker) && line.endsWith('@@');
   const mermaidBlocks = [];
   const chartBlocks = [];
 
@@ -81,20 +97,20 @@ export function parseRichMarkdown(raw) {
       const mIdx = mermaidBlocks.length;
       mermaidBlocks.push(code);
       blocks.push(`<div class="ap-diagram" data-ap-mermaid="${mIdx}"><div class="ap-diagram-loading">Rendu du diagramme Mermaid…</div></div>`);
-      return `\n@@AP_BLOCK_${idx}@@\n`;
+      return `\n${marker}${idx}@@\n`;
     }
     if (lang === 'chart' || lang === 'chartjs') {
       const cIdx = chartBlocks.length;
       chartBlocks.push(code);
       blocks.push(`<div class="ap-chart" data-ap-chart="${cIdx}"><canvas></canvas></div>`);
-      return `\n@@AP_BLOCK_${idx}@@\n`;
+      return `\n${marker}${idx}@@\n`;
     }
     const cleanCode = escapeHtml(code);
     const cleanLang = escapeHtml(lang || 'texte');
     blocks.push(
       `<div class="code-block-wrap"><div class="code-block-bar"><span>${cleanLang}</span><button class="btn btn-ghost btn-sm copy-code-btn" type="button" data-copy-code="${idx}">Copier</button></div><pre><code>${cleanCode}</code></pre></div>`,
     );
-    return `\n@@AP_BLOCK_${idx}@@\n`;
+    return `\n${marker}${idx}@@\n`;
   });
 
   const lines = withPlaceholders.split('\n');
@@ -109,9 +125,8 @@ export function parseRichMarkdown(raw) {
 
     if (!trimmed) { i++; continue; }
 
-    const blockMatch = trimmed.match(/^@@AP_BLOCK_(\d+)@@$/);
-    if (blockMatch) {
-      out.push(blocks[Number(blockMatch[1])]);
+    if (isBlock(trimmed)) {
+      out.push(blocks[Number(trimmed.slice(marker.length, -2))]);
       i++;
       continue;
     }
@@ -202,7 +217,8 @@ export function parseRichMarkdown(raw) {
     while (
       i < lines.length
       && lines[i].trim()
-      && !/^(#{1,4}\s|>|[-*+]\s|\d+\.\s|@@AP_BLOCK_|---+$|\*\*\*+$)/.test(lines[i].trim())
+      && !isBlock(lines[i].trim())
+      && !/^(#{1,4}\s|>|[-*+]\s|\d+\.\s|---+$|\*\*\*+$)/.test(lines[i].trim())
     ) {
       para.push(renderInlineRich(lines[i].trim()));
       i++;
@@ -229,13 +245,14 @@ let mermaidSeq = 0;
 /**
  * Hydrate tous les blocs Mermaid et Chart.js d'un conteneur. Retourne un cleanup pour détruire les graphiques.
  */
-async function hydrateDynamicBlocks(container, { mermaidBlocks, chartBlocks }) {
+async function hydrateDynamicBlocks(container, { mermaidBlocks, chartBlocks }, signal) {
   const charts = [];
   const isLight = theme() === 'clair';
 
   if (mermaidBlocks.length) {
     try {
       const mermaid = await loadVendorScript('/vendor/mermaid.min.js', 'mermaid');
+      if (signal.aborted) return;
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
@@ -248,19 +265,23 @@ async function hydrateDynamicBlocks(container, { mermaidBlocks, chartBlocks }) {
         if (!code) continue;
         try {
           const { svg } = await mermaid.render(`ap-mmd-${++mermaidSeq}`, code);
+          if (signal.aborted) return;
           el.innerHTML = `<div class="ap-diagram-bar"><span>Mermaid</span><button type="button" class="btn btn-ghost btn-sm" data-copy-mmd>Copier code</button></div><div class="ap-diagram-svg">${svg}</div>`;
           el.querySelector('[data-copy-mmd]')?.addEventListener('click', async (ev) => {
+            const button = ev.currentTarget;
             try {
               await navigator.clipboard.writeText(code);
-              ev.currentTarget.textContent = 'Copié ✓';
-              setTimeout(() => { ev.currentTarget.textContent = 'Copier code'; }, 1400);
+              button.textContent = 'Copié ✓';
+              setTimeout(() => { button.textContent = 'Copier code'; }, 1400);
             } catch { /* presse-papiers refusé */ }
           });
         } catch (err) {
+          if (signal.aborted) return;
           el.innerHTML = `<div class="ap-diagram-err">Diagramme Mermaid invalide : ${escapeHtml(err?.message || String(err))}</div><pre><code>${escapeHtml(code)}</code></pre>`;
         }
       }
     } catch (err) {
+      if (signal.aborted) return;
       container.querySelectorAll('[data-ap-mermaid]').forEach((el) => {
         const code = mermaidBlocks[Number(el.getAttribute('data-ap-mermaid'))] || '';
         el.innerHTML = `<div class="ap-diagram-err">Bibliothèque Mermaid indisponible (${escapeHtml(err.message)}).</div><pre><code>${escapeHtml(code)}</code></pre>`;
@@ -271,11 +292,13 @@ async function hydrateDynamicBlocks(container, { mermaidBlocks, chartBlocks }) {
   if (chartBlocks.length) {
     try {
       const Chart = await loadVendorScript('/vendor/chart.umd.min.js', 'Chart');
+      if (signal.aborted) return;
       const pal = themeChartPalette(isLight);
       const nodes = container.querySelectorAll('[data-ap-chart]');
       for (const el of nodes) {
         const raw = chartBlocks[Number(el.getAttribute('data-ap-chart'))];
         if (!raw) continue;
+        const canvas = el.querySelector('canvas');
         try {
           const cfg = JSON.parse(raw);
           if (!cfg || typeof cfg !== 'object') throw new Error('Configuration JSON attendue.');
@@ -304,13 +327,15 @@ async function hydrateDynamicBlocks(container, { mermaidBlocks, chartBlocks }) {
               ...(cfg.options?.scales || {}),
             };
           }
-          const canvas = el.querySelector('canvas');
           charts.push(new Chart(canvas.getContext('2d'), cfg));
         } catch (err) {
+          // Chart.js peut enregistrer l’instance avant de rejeter sa configuration.
+          try { Chart.getChart?.(canvas)?.destroy(); } catch { /* aucune instance utilisable */ }
           el.innerHTML = `<div class="ap-diagram-err">Graphique Chart.js invalide : ${escapeHtml(err?.message || String(err))}</div><pre><code>${escapeHtml(raw)}</code></pre>`;
         }
       }
     } catch (err) {
+      if (signal.aborted) return;
       container.querySelectorAll('[data-ap-chart]').forEach((el) => {
         const raw = chartBlocks[Number(el.getAttribute('data-ap-chart'))] || '';
         el.innerHTML = `<div class="ap-diagram-err">Bibliothèque Chart.js indisponible (${escapeHtml(err.message)}).</div><pre><code>${escapeHtml(raw)}</code></pre>`;
@@ -376,8 +401,18 @@ export function highlightSearch(root, query) {
  * Affiche un document (markdown, html, svg, image, code, text) dans `host`.
  * Retourne un contrôleur `{ destroy(), syncTheme(), headings, search(q), getSelectionText() }`.
  */
-export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, notify } = {}) {
+export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, notify, signal, headingPrefix = '' } = {}) {
+  signal?.throwIfAborted();
   const cleanups = [];
+  let dynamic;
+  function destroy() {
+    signal?.removeEventListener('abort', destroy);
+    dynamic?.abort();
+    articles.delete(contentRoot);
+    while (cleanups.length) {
+      try { cleanups.pop()(); } catch { /* ok */ }
+    }
+  }
   const format = doc.format || 'markdown';
   let iframeEl = null;
   let contentRoot = null;
@@ -541,6 +576,22 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
     };
   }
 
+  signal?.addEventListener('abort', destroy, { once: true });
+
+  async function drawMarkdown() {
+    // Changer de thème ou quitter la comparaison peut interrompre un rendu.
+    dynamic?.abort();
+    const current = new AbortController();
+    dynamic = current;
+    contentRoot.innerHTML = cachedMd.html;
+    if (headingPrefix) {
+      for (const h of contentRoot.querySelectorAll('[id]')) h.id = headingPrefix + h.id;
+    }
+    const dispose = await hydrateDynamicBlocks(contentRoot, cachedMd, current.signal);
+    if (current.signal.aborted) dispose?.();
+    else current.signal.addEventListener('abort', dispose, { once: true });
+  }
+
   if (format === 'html') {
     const sep = rawUrl.includes('?') ? '&' : '?';
     const src = `${rawUrl}${sep}theme=${encodeURIComponent(theme())}`;
@@ -619,23 +670,25 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
     // Markdown enrichi
     const parsed = parseRichMarkdown(doc.contenu || '');
     cachedMd = parsed;
-    headings = parsed.headings;
-    host.innerHTML = `<div class="ap-doc-scroll"><article class="md-body ap-article">${parsed.html}</article></div>`;
+    headings = parsed.headings.map(h => ({ ...h, id: headingPrefix + h.id }));
+    host.innerHTML = '<div class="ap-doc-scroll"><article class="md-body ap-article"></article></div>';
     contentRoot = host.querySelector('.ap-article');
-    host.querySelectorAll('.copy-code-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const codeEl = btn.closest('.code-block-wrap')?.querySelector('pre code');
-        if (!codeEl) return;
-        try {
-          await navigator.clipboard.writeText(codeEl.textContent || '');
-          btn.textContent = 'Copié ✓';
-          setTimeout(() => { btn.textContent = 'Copier'; }, 1400);
-          onCopied?.();
-        } catch { /* refus */ }
-      });
-    });
-    const stopDyn = await hydrateDynamicBlocks(contentRoot, parsed);
-    cleanups.push(stopDyn);
+    articles.set(contentRoot, { id: doc.id, contenu: doc.contenu, parsed });
+    const copyCode = async (event) => {
+      const btn = event.target.closest('.copy-code-btn');
+      if (!btn) return;
+      const codeEl = btn.closest('.code-block-wrap')?.querySelector('pre code');
+      if (!codeEl) return;
+      try {
+        await navigator.clipboard.writeText(codeEl.textContent || '');
+        btn.textContent = 'Copié ✓';
+        setTimeout(() => { btn.textContent = 'Copier'; }, 1400);
+        onCopied?.();
+      } catch { /* refus */ }
+    };
+    contentRoot.addEventListener('click', copyCode);
+    cleanups.push(() => contentRoot.removeEventListener('click', copyCode));
+    await drawMarkdown();
   }
 
   return {
@@ -644,14 +697,11 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
       return host.querySelector('.ap-doc-scroll');
     },
     async syncTheme() {
+      if (dynamic?.signal.aborted || signal?.aborted) return;
       if (iframeEl?.contentWindow) {
         iframeEl.contentWindow.postMessage({ type: 'nexus-theme', theme: theme() }, '*');
       } else if (format === 'markdown' && cachedMd && contentRoot && (cachedMd.mermaidBlocks.length || cachedMd.chartBlocks.length)) {
-        // Re-rend proprement Mermaid et Chart.js dans le nouveau thème.
-        while (cleanups.length) { try { cleanups.pop()(); } catch { /* ok */ } }
-        contentRoot.innerHTML = cachedMd.html;
-        const stopDyn = await hydrateDynamicBlocks(contentRoot, cachedMd);
-        cleanups.push(stopDyn);
+        await drawMarkdown();
       }
     },
     search(query) {
@@ -663,10 +713,6 @@ export async function renderDocumentView(host, doc, { rawUrl = '', onCopied, not
       if (!sel || sel.isCollapsed || !host.contains(sel.anchorNode)) return '';
       return sel.toString().trim().slice(0, 600);
     },
-    destroy() {
-      while (cleanups.length) {
-        try { cleanups.pop()(); } catch { /* ok */ }
-      }
-    },
+    destroy,
   };
 }

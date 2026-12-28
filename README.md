@@ -1,10 +1,12 @@
 # NEXUS pour Mac · Alpha
 
-> **Mise à jour particulière · Dot 1.26.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
+> **Mise à jour particulière · Dot 1.30.0-mac.alpha.1.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. **Si Dot est déjà configuré, ferme-le avant la mise à jour puis rouvre-le.** Les mails et les alertes du téléphone sont facultatifs et se règlent ensuite. Pour une première installation, la configuration de Dot reste nécessaire. Lis [SETUP-DOT.md](SETUP-DOT.md) avant toute activation. Le parcours classique reste disponible.
 >
 > Ouvre **Configurer Dot · 1.26** dans NEXUS pour les étapes, le texte à donner à ton IA et le [guide de Dot](dot-hub/GUIDE-DOT.md). Les notes de projet, le profil Antigravity, les connecteurs et l’extension Edge se règlent séparément. Avec le Hub, le texte, la voix et les éléments de contexte utilisés peuvent être transmis à Google. Les règles de voix locale de Dot classique ne couvrent pas les appels Antigravity.
 
-NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version 1.26.0. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
+NEXUS rassemble tes projets, leur mémoire et tes assistants IA dans une page locale. Cette préversion Mac reprend la version 1.30.0. Elle vise d’abord les **Mac Apple Silicon**. Pour Windows, garde la [version habituelle](https://github.com/hudaniere-hue/nexus/tree/main).
+
+**Nouveau en 1.30** · [Livrables](LIVRABLES.md) remplace l’ancien panneau Aperçu. Ouvre une réponse avec **F10**, annote un passage, compare deux versions et garde la décision dans une note privée. **⌘K** cherche dans tout NEXUS. Détail dans les [changements](CHANGEMENTS.md).
 
 Les jauges Gemini, Codex et Claude Code indiquent les quotas restants. Claude Code doit avoir enregistré un relevé local récent sur ce Mac.
 
@@ -20,6 +22,10 @@ Consulte le [guide Mac](INSTALLER.md) pour l’application ou les sources. La pa
 **Raccourcis** · ⌘K ouvre la palette. ⌘Entrée envoie la demande dans les champs compatibles. F9 et F10 contrôlent les panneaux de l’Atelier. Selon le clavier, maintiens aussi la touche fn.
 
 ## Notes Obsidian et Dot V5
+
+## Essayer avec des exemples
+
+Depuis une copie des sources, exécute `npm run essai` puis ouvre l’adresse affichée. Un rapport fictif apparaît avec deux versions, un graphique et une remarque. L’envoi et les connexions aux services sont désactivés. Arrête la démo avec Ctrl+C.
 
 Pour essayer les notes, crée un projet de démonstration local autorisé en écriture et ouvre **Projets → Relier à Obsidian**. Choisis un nouveau dossier vide hors des projets. Un coffre déjà ajouté pour consultation peut rester en lecture seule. La liaison commence en mode Autonome. Dans **Mémoire**, choisis Assisté pour relire les propositions ou Manuel pour garder la rédaction en main. [Guide Obsidian](OBSIDIAN.md).
 

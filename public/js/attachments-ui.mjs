@@ -63,35 +63,57 @@ function readAsBase64(file) {
   });
 }
 
-/** Branche les événements du bloc. */
-export function bindContextBlock(container, prefix, state, notify) {
+const lectures = new WeakSet();
+const blocs = new WeakMap();
+export const readingFiles = (state) => lectures.has(state);
+
+/** Une lecture peut se terminer après un changement de projet ou un nouveau rendu. */
+export function bindContextBlock(container, prefix, state, notify, onChange = () => {}) {
   const listEl = container.querySelector(`#${prefix}-files-list`);
   const input = container.querySelector(`#${prefix}-files`);
-  const refreshList = () => { listEl.innerHTML = filesListHtml(state); };
+  const attach = container.querySelector(`#${prefix}-attach-btn`);
+  if (listEl) blocs.set(listEl, { state, onChange });
+  if (attach) attach.disabled = readingFiles(state);
+  const refreshList = () => {
+    const list = container.querySelector(`#${prefix}-files-list`);
+    const block = blocs.get(list);
+    if (block?.state !== state) return;
+    list.innerHTML = filesListHtml(state);
+    const btn = container.querySelector(`#${prefix}-attach-btn`);
+    if (btn) btn.disabled = readingFiles(state);
+    block.onChange();
+  };
 
-  container.querySelector(`#${prefix}-context`)?.addEventListener('input', (e) => { state.context = e.target.value; });
-  container.querySelector(`#${prefix}-attach-btn`)?.addEventListener('click', () => input.click());
+  container.querySelector(`#${prefix}-context`)?.addEventListener('input', (e) => { state.context = e.target.value; onChange(); });
+  attach?.addEventListener('click', () => input.click());
 
   input?.addEventListener('change', async () => {
     const picked = [...input.files];
     input.value = '';
-    for (const file of picked) {
-      if (state.files.length >= MAX_FILES) {
-        notify(`${MAX_FILES} fichiers au maximum.`, 'err');
-        break;
-      }
-      const total = state.files.reduce((n, f) => n + f.size, 0);
-      if (total + file.size > MAX_TOTAL_BYTES) {
-        notify(`« ${file.name} » dépasse la limite de ${MAX_TOTAL_BYTES / 1024 / 1024} Mo au total.`, 'err');
-        continue;
-      }
-      try {
-        state.files.push({ name: file.name, size: file.size, b64: await readAsBase64(file) });
-      } catch (err) {
-        notify(`Lecture impossible : ${file.name} (${err.message})`, 'err');
-      }
-    }
+    if (!picked.length || readingFiles(state)) return;
+    lectures.add(state);
     refreshList();
+    try {
+      for (const file of picked) {
+        if (state.files.length >= MAX_FILES) {
+          notify(`${MAX_FILES} fichiers au maximum.`, 'err');
+          break;
+        }
+        const total = state.files.reduce((n, f) => n + f.size, 0);
+        if (total + file.size > MAX_TOTAL_BYTES) {
+          notify(`« ${file.name} » dépasse la limite de ${MAX_TOTAL_BYTES / 1024 / 1024} Mo au total.`, 'err');
+          continue;
+        }
+        try {
+          state.files.push({ name: file.name, size: file.size, b64: await readAsBase64(file) });
+        } catch (err) {
+          notify(`Lecture impossible : ${file.name} (${err.message})`, 'err');
+        }
+      }
+    } finally {
+      lectures.delete(state);
+      refreshList();
+    }
   });
 
   listEl?.addEventListener('click', (e) => {

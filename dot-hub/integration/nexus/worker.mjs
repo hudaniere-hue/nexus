@@ -47,20 +47,24 @@ try {
     // Demandes du téléphone relayées par NEXUS. Aucun port ouvert ici.
     const { phoneChat } = await import('./phone.mjs');
     const { userError } = await import('../../src/core.mjs');
+    const { directReplies } = await import('./reponse.mjs');
     const chat = phoneChat();
+    const direct = directReplies();
     const ops = ['state', 'send', 'stop', 'fresh', 'list', 'resume', 'release'];
+    const directOps = ['read', 'prepare', 'reply'];
     app = { url: 'telephone', close: () => chat.close() };
     const idle = setInterval(() => {
-      if (Date.now() - last > 900000 && !chat.busy) void quit();
+      if (Date.now() - last > 900000 && !chat.busy && !direct.busy) void quit();
     }, 60000);
     idle.unref();
     let last = Date.now();
     process.on('message', async (msg) => {
-      if (msg?.type !== 'phone' || !ops.includes(msg.op)) return;
+      const target = ops.includes(msg?.op) ? chat : directOps.includes(msg?.op) ? direct : null;
+      if (msg?.type !== 'phone' || !target) return;
       last = Date.now();
       let answer;
       try {
-        answer = { data: await chat[msg.op](msg.body || {}) };
+        answer = { data: await target[msg.op](msg.body || {}) };
       } catch (e) {
         answer = { error: userError(e), status: e?.status || 503 };
       }

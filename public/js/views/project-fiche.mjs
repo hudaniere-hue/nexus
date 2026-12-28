@@ -8,6 +8,7 @@ import { connected, newNote, openLibrary } from './obsidian.mjs';
 import { escapeHtml, renderMarkdown } from '../markdown.mjs';
 import { EFFORT_LABELS, EFFORT_ORDER, modelOptionsHtml } from '../models.mjs';
 import { projectNodeId } from '../tag-filter.mjs';
+import { garder, retrouver } from '../brouillons-gardes.mjs';
 
 export const STATE_MAX = 4000;
 export const STATE_MAX_LINES = 40;
@@ -72,13 +73,35 @@ function draftFrom(project, server) {
   };
 }
 
+/** État et journal commencés : gardés dans ce navigateur jusqu'à leur enregistrement. */
+export function garderLesFiches(ui) {
+  garder('fiche', () => Object.entries(ui.projectFiches || {}).filter(([, f]) => f.draft && f.server).map(([id, f]) => {
+    const d = f.draft, s = f.server.state;
+    const etat = d.etat !== (s.etatVide && !s.etat ? s.modele : s.etat);
+    return [id, etat || d.journalText?.trim() ? { ...(etat ? { etat: d.etat, etatVersion: d.etatVersion } : {}), journalText: d.journalText || '' } : null];
+  }), { absentGarde: true });
+}
+
+function reprendre(id, draft) {
+  const g = retrouver('fiche', id);
+  if (!g) return draft;
+  if (typeof g.journalText === 'string') draft.journalText = g.journalText;
+  if (typeof g.etat === 'string' && g.etat !== draft.etat) {
+    // Garder la version d'origine : si l'état a changé depuis, l'enregistrement le signale au lieu d'écraser.
+    draft.retrouve = g.etatVersion !== draft.etatVersion ? 'change' : 'oui';
+    draft.etat = g.etat;
+    draft.etatVersion = g.etatVersion;
+  }
+  return draft;
+}
+
 export async function loadFiche(ui, project, { keepDraft = false } = {}) {
   ui.projectFiches ||= {};
   const previous = ui.projectFiches[project.id];
   try {
     const [context, state, kept] = await Promise.all([api.getProjectContext(project.id), api.getProjectState(project.id), api.listProjectAnswers(project.id).catch(() => ({ answers: [] }))]);
     const server = { context, state, answers: kept.answers || [] };
-    ui.projectFiches[project.id] = { server, draft: keepDraft && previous?.draft ? previous.draft : draftFrom(project, server), error: '' };
+    ui.projectFiches[project.id] = { server, draft: keepDraft && previous?.draft ? previous.draft : previous?.draft ? draftFrom(project, server) : reprendre(project.id, draftFrom(project, server)), error: '' };
   } catch (err) {
     ui.projectFiches[project.id] = { server: null, draft: null, error: err.message };
   }
@@ -175,6 +198,7 @@ export function ficheHtml(project, fiche) {
           <h2 class="card-title" id="pf-heading"><span class="icon-slot" data-icon="book"></span> État du projet — ${escapeHtml(project.name)}</h2>
         </div>
         <p class="muted" style="margin:0;font-size:0.8rem">Un court résumé : où on en est, et la suite. Il est injecté au début de chaque fil T3 et de chaque demande dans ce projet (${limits.stateLines} lignes et ${limits.stateChars} caractères au plus). Le détail va dans le journal.</p>
+        ${draft.retrouve ? `<p class="muted" role="status" style="margin:0;font-size:0.8rem">Brouillon retrouvé, pas encore enregistré.${draft.retrouve === 'change' ? ' L’état du projet a changé depuis : compare avant d’enregistrer.' : ''} <button class="btn btn-ghost btn-sm" type="button" id="pf-etat-oublier">Revenir au texte enregistré</button></p>` : ''}
         <textarea id="pf-etat" style="min-height:190px" aria-label="État du projet">${escapeHtml(draft.etat)}</textarea>
         <div class="flex-gap" style="flex-wrap:wrap">
           <button class="btn btn-primary btn-sm" type="button" id="pf-save-etat">Enregistrer l’état</button>
@@ -185,7 +209,8 @@ export function ficheHtml(project, fiche) {
         <div class="cmd-preview" id="pf-etat-check" hidden style="white-space:pre-wrap"></div>
         <div id="pf-etat-versions" hidden style="display:grid;gap:0.5rem"></div>
 
-        <h3 style="margin:0.4rem 0 0;font-size:0.92rem">Journal du projet <span class="muted" style="font-weight:400" id="pf-journal-total">(${server.state.journalTotal} entrée${server.state.journalTotal > 1 ? 's' : ''})</span></h3>
+        <details class="ux-project-fold" id="proj-journal">
+        <summary>Journal du projet <span class="muted" style="font-weight:400" id="pf-journal-total">(${server.state.journalTotal} entrée${server.state.journalTotal > 1 ? 's' : ''})</span></summary>
         <p class="muted" style="margin:0;font-size:0.8rem">Ce qui a été fait, trouvé, ce qui reste et les pièges. Les ${limits.headerJournalEntries || 3} dernières entrées apparaissent en aperçu au début d’un fil ; le reste se filtre ci-dessous ou via <span class="mono">projet journal</span>.</p>
         <textarea id="pf-journal-text" style="min-height:96px" aria-label="Nouvelle entrée du journal" placeholder="${escapeHtml(JOURNAL_PLACEHOLDER)}">${escapeHtml(draft.journalText)}</textarea>
         <div class="flex-gap" style="flex-wrap:wrap;justify-content:space-between;align-items:center">
@@ -196,7 +221,9 @@ export function ficheHtml(project, fiche) {
         <div class="list-stack" style="max-height:340px;overflow-y:auto" id="pf-journal">
           ${journalListHtml(server.state, draft.journalLimit || 20)}
         </div>
-        <h3 style="margin:0.4rem 0 0;font-size:0.92rem">Réponses gardées <span class="muted" style="font-weight:400">(${answers.length})</span></h3>
+        </details>
+        <details class="ux-project-fold" id="proj-reponses">
+        <summary>Réponses gardées <span class="muted" style="font-weight:400">(${answers.length})</span></summary>
         <p class="muted" style="margin:0;font-size:0.8rem">Ce que tu as gardé depuis une conversation avec « Garder dans le projet ». C’est rangé dans les données de NEXUS, pas dans le dossier du projet.</p>
         <div class="list-stack" style="max-height:260px;overflow-y:auto" id="pf-answers">
           ${answers.length === 0 ? '<div class="empty-state">Aucune réponse gardée pour l’instant.</div>' : answers.map((a) => `
@@ -206,12 +233,12 @@ export function ficheHtml(project, fiche) {
         </div>
         ${answers.length ? '<div><button class="btn btn-ghost btn-sm" type="button" id="pf-answers-open"><span class="icon-slot" data-icon="folder"></span> Ouvrir le dossier</button></div>' : ''}
         <div id="pf-answer-view" hidden></div>
+        </details>
       </div>
 
       <div class="card" style="display:grid;gap:0.8rem">
-        <div class="card-header" style="margin-bottom:0">
-          <h2 class="card-title"><span class="icon-slot" data-icon="sparkles"></span> Ce que les IA reçoivent</h2>
-        </div>
+        <details class="ux-project-fold" id="proj-contexte">
+          <summary>Ce que les IA reçoivent <span class="muted">· ${draft.files.length} fichier${draft.files.length > 1 ? 's' : ''}${draft.rules ? ' et consignes' : ''}</span></summary>
         <p class="muted" style="margin:0;font-size:0.8rem">Injecté au démarrage d’un fil T3 (avec contexte) et au premier tour des demandes NEXUS. NEXUS ne recopie pas les fichiers : il donne leur chemin, l’IA les lit elle-même.</p>
 
         <div class="field">
@@ -245,7 +272,7 @@ export function ficheHtml(project, fiche) {
         </div>
 
         ${local ? `
-        <details ${draft.allowedDirs || draft.script ? 'open' : ''}>
+        <details id="proj-avance" ${draft.allowedDirs || draft.script ? 'open' : ''}>
           <summary class="muted" style="cursor:pointer;font-size:0.82rem">Réglages avancés : dossiers supplémentaires, contrôle de confidentialité</summary>
           <div style="display:grid;gap:0.7rem;margin-top:0.6rem">
             <div class="field">
@@ -272,6 +299,9 @@ export function ficheHtml(project, fiche) {
           <label>Aperçu exact de ce qui est écrit au début de la demande</label>
           <div class="cmd-preview" id="pf-preview" style="white-space:pre-wrap;max-height:320px;overflow-y:auto">${server.context.preview ? escapeHtml(server.context.preview) : '<span class="muted">Rien pour l’instant : ce projet n’a ni état, ni consignes, ni fichiers à lire. Les demandes partent comme avant.</span>'}</div>
         </div>
+        </details>
+        <details class="ux-project-fold" id="proj-modeles">
+          <summary>Demandes prêtes <span class="muted">(${templates.length})</span></summary>
         <div class="field" id="pf-templates-field">
           <label>Demandes prêtes <span class="muted" style="font-weight:400">(12 au plus ; proposées dans l’Atelier T3 et dans « Nouvelle demande »)</span></label>
           <div id="pf-templates" style="display:grid;gap:0.6rem">
@@ -290,6 +320,7 @@ export function ficheHtml(project, fiche) {
             <button class="btn btn-primary btn-sm" type="button" id="pf-save-templates">Enregistrer les demandes prêtes</button>
           </div>
         </div>
+        </details>
       </div>
     </section>`;
 }
@@ -321,12 +352,13 @@ export function bindFiche(container, ctx, project, rerender) {
     b.onclick = action;
     parent.append(b);
   };
+  const memory = q('#proj-memory') || q('#pf-heading').parentElement;
   if (ctx.state.obsidian && (!project.nodeId || project.nodeId==='local') && !project.privacyCheck) {
     const linked=ctx.state.obsidian.linked?.includes(project.id);
-    vaultButton(q('#pf-heading').parentElement,linked?'Réglages Obsidian':'Relier à Obsidian',()=>ctx.manageNotes(project.id));
+    vaultButton(memory, linked ?'Réglages Obsidian':'Relier à Obsidian',()=>ctx.manageNotes(project.id));
   }
   if (vault) {
-    vaultButton(q('#pf-heading').parentElement, 'Notes', () => openLibrary(ctx, project.id));
+    vaultButton(memory, 'Notes du projet', () => openLibrary(ctx, project.id));
     vaultButton(q('#pf-save-etat').parentElement, 'Vers Obsidian', () => newNote(ctx, project.id, {
       kind: 'etat', title: 'État — ' + project.name, text: etat.value,
     }));
@@ -341,6 +373,11 @@ export function bindFiche(container, ctx, project, rerender) {
   };
   showEtat();
   etat.addEventListener('input', () => { d.etat = etat.value; showEtat(); });
+  q('#pf-etat-oublier')?.addEventListener('click', () => {
+    const s = fiche.server.state;
+    Object.assign(d, { etat: s.etatVide && !s.etat ? s.modele : s.etat, etatVersion: s.version, retrouve: '' });
+    rerender();
+  });
   const rules = q('#pf-rules');
   const showRules = counter(rules, q('#pf-rules-count'), limits.rulesChars || RULES_MAX);
   rules.addEventListener('input', () => { d.rules = rules.value; showRules(); });
@@ -594,13 +631,15 @@ export function bindFiche(container, ctx, project, rerender) {
     try {
       await api.updateProject(project.id, payload);
       notify('Enregistré. L’aperçu montre ce que les IA recevront.', 'ok');
-      const keepEtat = d.etat;
+      const baseEtat = d.etatVersion;
       const keepJournal = d.journalText;
       const keepTemplates = d.templates;
       await reloadFiche(false);
       const fresh = ui.projectFiches[project.id];
       if (fresh?.draft) {
-        fresh.draft.etat = keepEtat;
+        // Le texte et la version d’origine restent indissociables, même après relecture du serveur.
+        fresh.draft.etat = d.etat;
+        fresh.draft.etatVersion = baseEtat;
         fresh.draft.journalText = keepJournal;
         fresh.draft.templates = keepTemplates;
         rerender();

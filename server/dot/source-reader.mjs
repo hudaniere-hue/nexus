@@ -142,7 +142,7 @@ export async function collect({ dataDir, extDir, kind, now }) {
         throw Error('lien');
       h = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
       const stat = await h.stat();
-      if (stat.ino !== meta.ino || stat.dev !== meta.dev || !stat.isFile() || stat.size !== meta.size)
+      if (stat.ino !== meta.ino || (meta.dev && stat.dev !== meta.dev) || !stat.isFile() || stat.size !== meta.size)
         throw Error('fichier modifié');
       const size = calendar ? stat.size : Math.min(65536, stat.size);
       bytesLeft -= size;

@@ -52,5 +52,18 @@ test('routes du veilleur · ce Mac seulement, commandes connues, aucun démarrag
   assert.equal((await appel('POST', 'suivre', { quand: 'attend' }, moi)).code, 403);
   assert.equal((await appel('POST', 'mobile/presence', { mode: 'absent' }, moi)).corps.presence, 'absent');
   assert.equal((await appel('POST', 'mobile/abonner', { appareil: { endpoint: 'http://127.0.0.1/' } }, moi)).code, 400);
+  const page = (await appel('GET', 'mobile/etat?ou=telephone', null, moi)).corps;
+  assert.equal(page.nouveau.total, 0);
+  assert.equal(page.plusTard.length, 2);
+  assert.match(page.demain.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await appel('GET', 'mobile/etat?ou=constructor', null, moi)).code, 400);
+  assert.equal((await appel('POST', 'mobile/visite', { ou: 'telephone', jusqua: page.nouveau.jusqua }, moi)).corps.vu, true);
+  for (const jusqua of ['', '2999-01-01T00:00:00Z', 5]) assert.equal((await appel('POST', 'mobile/visite', { ou: 'telephone', jusqua }, moi)).code, 400);
+  assert.equal((await appel('POST', 'mobile/regler', { id: 'x', choix: 'fait' }, moi)).code, 404);
+  assert.equal((await appel('POST', 'mobile/regler', { id: 'x', choix: 'supprimer' }, moi)).code, 400);
+  assert.equal((await appel('POST', 'mobile/depart', { active: true }, moi)).code, 409, 'aucun emploi du temps ici');
+  assert.equal((await appel('POST', 'mobile/trajet', { minutes: 40 }, moi)).code, 404);
+  assert.equal((await appel('POST', 'regler', { id: 'x', choix: 'fait' }, moi)).code, 403);
+  assert.equal((await appel('GET', 'bilan?depuis=nouveau')).corps.periode.depuisLaDerniereFois, true);
   assert.equal((await appel('POST', 'mobile/pause', { active: true }, moi)).code, 404);
 });

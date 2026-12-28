@@ -124,8 +124,15 @@ test('mise à jour, démarrage noté réussi, retour à la version d’avant, pa
   assert.equal(e.suivi.etat, 'ok');
   assert.equal(e.versionLocale, '1.1.0');
 
+  // L'ancienne version pourrait nettoyer des livrables annotés : le retour en garde d'abord une copie.
+  ecrire(m.data, 'apercus/index.json', '[{"id":"ap-1","valide":true}]');
+  ecrire(m.data, 'apercus/ap-1/contenu.md', '# Version validée');
   await lancerMiseAJour({ retour: true });
   assert.equal(m.head(), avant);
+  const [copie] = fs.readdirSync(path.join(m.data, 'sauvegardes-maj'));
+  assert.match(copie, /^apercus-1\.1\.0-/);
+  assert.equal(fs.readFileSync(path.join(m.data, 'sauvegardes-maj', copie, 'ap-1', 'contenu.md'), 'utf8'), '# Version validée');
+  assert.ok(fs.existsSync(path.join(m.data, 'apercus', 'ap-1', 'contenu.md')), 'les données en place ne bougent pas');
   configurerMiseAJour({ root: m.nexus, dataDir: m.data, relancer: (x) => m.relances.push(x) });
   await finirMiseAJourAuDemarrage();
   e = await etatMiseAJour();

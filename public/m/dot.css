@@ -1,0 +1,202 @@
+/* Page de Dot sur téléphone. Mêmes teintes que l'orbe et le fond de NEXUS. */
+:root {
+  color-scheme: light;
+  --fond: #f3f3f8; --carte: #fff; --creux: #e7e7ef; --leve: #fff; --texte: #191a24; --doux: #62647a; --trait: #0000000f;
+  --iris: #5a3cc4; --iris-doux: #ece7fc; --sur: #fff;
+  --chaud: #a63c22; --chaud-doux: #fdebe4; --ok: #17694f;
+  --rond: ui-rounded, 'SF Pro Rounded', -apple-system, 'Segoe UI Variable Display', system-ui, sans-serif;
+  --bas: env(safe-area-inset-bottom, 0px);
+  --gauche: max(18px, env(safe-area-inset-left, 0px)); --droite: max(18px, env(safe-area-inset-right, 0px));
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --fond: #0b0d12; --carte: #161a24; --creux: #1a1f2c; --leve: #343c52; --texte: #eef0f7; --doux: #9aa1b8; --trait: #ffffff12;
+    --iris: #b5a3ff; --iris-doux: #262144; --sur: #14102a;
+    --chaud: #ffb096; --chaud-doux: #34201b; --ok: #7fdcbb;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html { background: var(--fond); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--texte); font: 17px/1.4 -apple-system, 'Segoe UI Variable Text', system-ui, sans-serif; }
+body.parle { position: fixed; inset: var(--garde, 0) 0 auto; }
+h1, h2, h3, p { margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; text-align: inherit; cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 3px solid var(--iris); outline-offset: 2px; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* L'orbe de Dot : violet quand tout va bien, chaud quand quelqu'un attend. */
+.orbe {
+  --a: #6f46db; --b: #38c8ed; --c: #cb8aff;
+  position: relative; isolation: isolate; display: block; flex: none; width: var(--taille, 68px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(ellipse at 34% 16%, #ffffffbf, transparent 26%), radial-gradient(ellipse 75% 55% at 70% 85%, var(--b), transparent 90%), radial-gradient(ellipse 60% 75% at 15% 34%, var(--c), transparent 95%), var(--a);
+  box-shadow: inset 0 0 2px 1px #ffffff65, 0 8px 30px color-mix(in srgb, var(--a) 34%, transparent);
+}
+.orbe.attend { --a: #b8452e; --b: #ffc974; --c: #ee8f78; }
+.orbe.absent { --a: #6b7086; --b: #a7b0c6; --c: #9a9fb4; }
+.orbe.pense { animation: respire 1.8s ease-in-out infinite; }
+@keyframes respire { 50% { transform: scale(.9); filter: saturate(1.25) brightness(1.08); } }
+
+#accueil { max-width: 560px; margin: auto; padding: calc(env(safe-area-inset-top, 0px) + 10px) var(--droite) calc(var(--bas) + 112px) var(--gauche); }
+.barre { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* Quatre places fixes : le doigt retrouve toujours le même bouton. */
+.lieux { flex: 1; max-width: 330px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--creux); border-radius: 20px; padding: 3px; }
+.lieux button { display: grid; justify-items: center; align-content: center; gap: 2px; height: 54px; border-radius: 17px; color: var(--doux); }
+.lieux span { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.lieux [aria-pressed=true] { background: var(--leve); color: var(--texte); box-shadow: 0 1px 4px #0000001c; }
+.rond { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; color: var(--doux); flex: none; }
+
+/* L'orbe parle : elle est à côté de la phrase, et sa lumière déborde sur la page. */
+.etat { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 30px 2px 26px; --taille: 56px; }
+.etat::before { content: ''; position: absolute; z-index: -1; left: -92px; top: -62px; width: 240px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--lueur, #6f46db), transparent); opacity: .16; pointer-events: none; }
+.etat:has(.attend) { --lueur: #e0633f; }
+.etat:has(.absent) { --lueur: transparent; }
+.etat h1 { font: 700 28px/1.12 var(--rond); letter-spacing: -.018em; text-wrap: balance; overflow-wrap: anywhere; padding-top: 3px; }
+.etat p { color: var(--doux); font-size: 16px; margin-top: 7px; text-wrap: balance; }
+.etat .bouton { margin-top: 16px; width: auto; padding: 0 22px; }
+.idees { display: flex; flex-wrap: wrap; gap: 8px; }
+.idees button { min-height: 46px; padding: 8px 17px; border-radius: 23px; background: var(--iris-doux); color: var(--iris); font-weight: 600; font-size: 16px; }
+
+.carte { background: var(--carte); border-radius: 22px; padding: 16px 18px; margin-bottom: 10px; }
+.carte .qui { color: var(--chaud); font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; gap: 12px; }
+.carte time { color: var(--doux); font-weight: 400; flex: none; }
+.carte h2 { font: 600 19px/1.28 var(--rond); margin-top: 5px; overflow-wrap: anywhere; }
+.carte .projet { color: var(--doux); font-size: 15px; margin-top: 3px; }
+.bouton { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border-radius: 24px; background: var(--iris); color: var(--sur); font-weight: 600; text-align: center; padding: 8px 18px; }
+.bouton.leger { background: var(--iris-doux); color: var(--iris); }
+.carte .bouton { margin-top: 14px; }
+/* Ce qui se règle ailleurs, ou se vérifie : plus discret qu'une question. */
+.groupe { background: var(--carte); border-radius: 22px; overflow: hidden; margin-bottom: 10px; }
+.affaire { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-top: 1px solid var(--trait); }
+.affaire:first-child { border: 0; }
+.affaire > svg:first-child { color: var(--chaud); }
+.affaire > svg:last-child:not(:first-child) { width: 18px; height: 18px; color: var(--doux); }
+.affaire > div { flex: 1; min-width: 0; }
+.affaire .qui { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; color: var(--doux); }
+.affaire .projet { color: var(--doux); font-size: 15px; }
+.affaire .lien { font-size: 16px; padding: 0 2px; }
+.affaire h2 { font: 600 17px/1.3 var(--rond); margin-top: 1px; overflow-wrap: anywhere; }
+
+/* Chaque affaire porte ses gestes : Fait, Dans une heure, Ce soir. */
+.section { font: 700 17px/1.3 var(--rond); padding: 0 4px 9px; }
+.bloc { border-top: 1px solid var(--trait); }
+.bloc:first-child, .bloc > .affaire { border: 0; }
+.bloc > .affaire { padding-bottom: 4px; }
+.gestes { display: flex; flex-wrap: wrap; column-gap: 22px; }
+.bloc .gestes { padding: 0 16px 5px 52px; }
+.gestes .lien { font-size: 16px; }
+.carte .gestes { justify-content: center; margin: 6px 0 -8px; }
+.pc .carte .gestes { justify-content: start; }
+i.neuf { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--iris); margin-right: 7px; vertical-align: 1px; }
+
+/* Le reste : une ligne par sujet, dépliée à la demande. */
+#reste { background: var(--carte); border-radius: 22px; overflow: hidden; margin-top: 18px; }
+#reste:empty { display: none; }
+.sujet { border-top: 1px solid var(--trait); }
+.sujet:first-child { border: 0; }
+.sujet > summary, .sujet > button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 11px 16px; list-style: none; cursor: pointer; }
+.sujet > summary::-webkit-details-marker { display: none; }
+.sujet > summary:focus-visible, .sujet > button:focus-visible { outline-offset: -3px; border-radius: 22px; }
+.sujet > * > svg:first-child { color: var(--iris); }
+.sujet > * > svg:last-child { width: 18px; height: 18px; color: var(--doux); transition: transform .2s; }
+.sujet[open] > summary > svg:last-child { transform: rotate(90deg); }
+.textes { flex: 1; min-width: 0; }
+.textes b { display: block; font-weight: 600; }
+.textes small { display: block; color: var(--doux); font-size: 15px; }
+summary .textes small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sujet[open] > summary .textes small { display: none; }
+.dedans { padding: 0 16px 10px 52px; }
+.rang { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; border-top: 1px solid var(--trait); }
+.rang b { font-weight: 500; overflow-wrap: anywhere; }
+.rang time { color: var(--doux); font-size: 14px; flex: none; }
+.rang svg { width: 16px; height: 16px; color: var(--doux); }
+.lien { color: var(--iris); font-weight: 600; min-height: 44px; flex: none; }
+.lien.danger { color: var(--chaud); }
+.dedans > .date { color: var(--doux); font-size: 15px; padding-bottom: 8px; }
+.dedans > .lien { width: 100%; border-top: 1px solid var(--trait); }
+#periode { color: var(--doux); font-size: 14px; padding: 16px 4px 0; }
+
+/* Champ d'écriture, toujours sous le pouce. */
+#appel-dot { position: fixed; inset: auto 0 0; padding: 28px max(14px, env(safe-area-inset-right, 0px)) calc(var(--bas) + 12px) max(14px, env(safe-area-inset-left, 0px)); background: linear-gradient(transparent, var(--fond) 28px); pointer-events: none; }
+#ecrire { pointer-events: auto; display: flex; align-items: center; gap: 12px; width: 100%; max-width: 532px; margin: auto; min-height: 54px; border-radius: 27px; padding: 0 18px 0 15px; background: var(--carte); color: var(--doux); box-shadow: 0 0 0 1px var(--trait), 0 3px 14px #00000014; --taille: 24px; }
+#ecrire span { flex: 1; }
+#ecrire .orbe { box-shadow: none; }
+
+.vue { position: fixed; inset: 0 0 auto; height: var(--haut, 100dvh); transform: translateY(var(--decale, 0)); display: flex; flex-direction: column; background: var(--fond); z-index: 2; }
+.vue > header { display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top, 0px) + 4px) 8px 4px; }
+.vue > header h2 { flex: 1; min-width: 0; text-align: center; font: 600 17px/1.3 var(--rond); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fil { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px var(--droite) 20px var(--gauche); display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 640px; margin: auto; }
+.moi { align-self: flex-end; max-width: 84%; background: var(--iris-doux); padding: 10px 16px; border-radius: 22px 22px 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dot { overflow-wrap: anywhere; }
+.dot p + p, .dot p + ul, .dot ul + p, .dot .cite { margin-top: 10px; }
+.dot ul { margin: 0; padding-left: 20px; }
+.dot li + li { margin-top: 5px; }
+.dot li::marker { color: var(--iris); }
+.dot code { font: 15px ui-monospace, Consolas, monospace; background: var(--creux); border-radius: 6px; padding: 1px 6px; }
+/* Question d'un agent, avec ses choix à toucher. */
+.question { display: grid; gap: 9px; }
+.question h3 { font: 600 20px/1.3 var(--rond); overflow-wrap: anywhere; white-space: pre-line; }
+.choix { display: block; width: 100%; padding: 14px 17px; border-radius: 20px; background: var(--carte); overflow-wrap: anywhere; }
+.choix b { font-weight: 600; }
+.choix small { display: block; color: var(--doux); font-size: 15px; margin-top: 2px; }
+.choix[aria-pressed=true] { box-shadow: 0 0 0 1.5px var(--iris); }
+.relecture { display: grid; gap: 10px; }
+.relecture .cite { white-space: pre-wrap; background: var(--carte); border-radius: 18px; padding: 14px 16px; font-weight: 500; box-shadow: 0 0 0 1.5px var(--iris); overflow-wrap: anywhere; }
+.fil > .sousligne { color: var(--doux); font-size: 15px; }
+.fil > details summary { color: var(--iris); font-weight: 600; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+/* Texte exact que Dot propose d'envoyer. */
+.dot .cite { background: var(--carte); border-radius: 18px; padding: 14px 16px; font-weight: 500; box-shadow: 0 0 0 1.5px var(--iris); }
+.dot .cite + .cite { margin-top: 6px; }
+.correction { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--doux); font-size: 15px; }
+.accord { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.jour { align-self: center; color: var(--doux); font-size: 13px; }
+.note { color: var(--doux); font-size: 15px; }
+.note.erreur { color: var(--chaud); }
+.pensee { display: flex; align-items: center; gap: 12px; color: var(--doux); --taille: 24px; }
+.vide { margin: auto 0; display: grid; gap: 10px; }
+.vide h3 { font: 700 26px/1.2 var(--rond); letter-spacing: -.015em; margin: 16px 0 10px; }
+.vide button { min-height: 50px; padding: 10px 18px; border-radius: 25px; background: var(--carte); justify-self: start; }
+.vue form { display: flex; align-items: flex-end; width: calc(100% - 28px); max-width: 612px; margin: 0 auto calc(var(--bas) + 10px); background: var(--carte); border-radius: 27px; box-shadow: 0 0 0 1px var(--trait), 0 6px 24px #0000001f; }
+.clavier .vue form { margin-bottom: 8px; }
+.vue form:focus-within { box-shadow: 0 0 0 1.5px var(--iris); }
+textarea { flex: 1; min-width: 0; border: 0; background: none; outline: 0; resize: none; padding: 15px 4px 15px 20px; line-height: 24px; max-height: max(54px, min(154px, calc(var(--haut, 100dvh) * .32))); min-height: 54px; }
+textarea:focus-visible { outline: 0; }
+textarea::placeholder { color: var(--doux); opacity: 1; }
+.envoi { display: grid; place-items: center; width: 42px; height: 42px; margin: 6px; border-radius: 50%; background: var(--iris); color: var(--sur); flex: none; }
+
+#message { position: fixed; inset: auto 0 calc(var(--bas) + 84px); margin: auto; width: max-content; max-width: calc(100% - 36px); padding: 11px 18px; border-radius: 22px; background: var(--texte); color: var(--fond); font-size: 15px; z-index: 5; }
+#message:empty { display: none; }
+#message button { margin: -11px -8px -11px 8px; padding: 0 10px; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+#message.erreur { background: var(--chaud-doux); color: var(--chaud); }
+
+dialog { border: 0; padding: 20px var(--droite) calc(var(--bas) + 20px) var(--gauche); margin: auto auto 0; width: 100%; max-width: 560px; max-height: calc(var(--haut, 100dvh) * .86); overflow: auto; overscroll-behavior: contain; background: var(--carte); color: inherit; border-radius: 28px 28px 0 0; }
+dialog[open] { animation: monte .24s cubic-bezier(.2, .8, .2, 1); }
+@keyframes monte { from { transform: translateY(40px); opacity: 0; } }
+dialog::backdrop { background: #0007; }
+.tete { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.tete h2 { font: 700 23px/1.2 var(--rond); }
+.tete button { color: var(--iris); font-weight: 600; min-height: 44px; }
+dialog p { color: var(--doux); margin: 4px 0 14px; }
+dialog h3 { font-size: 17px; margin: 14px 0 2px; }
+dialog ol { margin: 0 0 14px; padding-left: 22px; }
+dialog li { padding: 3px 0; }
+dialog #message { color: var(--fond); margin: auto; }
+dialog #message.erreur { color: var(--chaud); }
+dialog .bouton + .bouton { margin-top: 8px; }
+.ligne { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 52px; margin-bottom: 12px; }
+.ligne input { appearance: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; background: var(--creux); box-shadow: inset 0 0 0 1px var(--trait); position: relative; flex: none; transition: background .2s; }
+.ligne input::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0004; transition: transform .2s; }
+.ligne input:checked { background: var(--iris); }
+.ligne input:checked::after { transform: translateX(20px); }
+dialog .rang { min-height: 54px; }
+.trajet input { width: 96px; height: 48px; border-radius: 14px; border: 0; padding: 0 14px; background: var(--creux); box-shadow: inset 0 0 0 1px var(--trait); font: inherit; color: inherit; text-align: right; appearance: auto; }
+.trajet input::after { content: none; }
+.pied { display: block; color: var(--doux); padding-top: 18px; }
+/* Dans la fenêtre « Bilan et suivis » du Mac. */
+.pc #accueil { padding-bottom: 24px; }
+.pc #appel-dot, .pc #reglages { display: none; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (max-width: 359px) { .bloc .gestes { padding-left: 16px; justify-content: space-between; column-gap: 8px; } .etat { --taille: 44px; gap: 12px; } .etat h1 { font-size: 25px; } .barre { gap: 2px; } }

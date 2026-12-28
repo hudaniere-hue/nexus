@@ -47,20 +47,22 @@ export function createNotes({ getPort, sendJson, readBodyJson }) {
   };
   const notify = () => apercusEvents.emit('change', { type: 'memoire-notes', bindings: true });
   async function disconnect(b) {
-    extension.clearPair();
-    tickets.clear();
+    extension.checkPassages(b.projectId, b.passages);
     const result = await bindings.disconnect(b);
+    // Une révision obsolète ou un échec d'écriture ne doit perdre ni passage ni ticket.
+    extension.clearPair(b.projectId);
+    for (const [key, t] of tickets) if (!b.projectId || t.projectId === b.projectId) tickets.delete(key);
     notify();
     return result;
   }
-  async function projectChange(id) {
+  async function detach(id) {
     // Même si le coffre est hors ligne, l'ancienne liaison doit rester fermée.
-    return serial(async () => {
-      if (!(await load()) || !Object.hasOwn(bindings.folders, id)) return;
-      const { revision } = await bindings.info();
-      await disconnect({ projectId: id, revision });
-    });
+    if (!(await load()) || !Object.hasOwn(bindings.folders, id)) return;
+    await disconnect({ projectId: id, revision: bindings.revision });
   }
+  // La lecture, la modification et l'enregistrement de la liste des projets
+  // doivent rester ensemble dans la file du coffre. detach y est déjà exécuté.
+  const withProjectChange = (fn) => serial(() => fn(detach));
   const guidance = (id) =>
     serial(async () => {
       if (!(await load()) || !Object.hasOwn(bindings.folders, id)) return '';
@@ -118,8 +120,9 @@ export function createNotes({ getPort, sendJson, readBodyJson }) {
     if (method !== 'POST') throw forbidden();
     if (route === 'memoire') return bindings.memory.policy(b);
     if (route === 'decision') return bindings.memory.decision(b);
-    if (route === 'archiver' || route === 'attribuer') {
+    if (route === 'archiver' || route === 'attribuer' || route === 'fiche-decision') {
       const docs = archiveTools(bindings.disk, bindings.memory.obsidian, getPort());
+      if (route === 'fiche-decision') return docs.decision(b);
       return route === 'archiver' ? docs.archive(b) : docs.assign(b);
     }
     if (['code', 'delier', 'passage'].includes(route)) return extension.act(route, b);
@@ -159,7 +162,7 @@ export function createNotes({ getPort, sendJson, readBodyJson }) {
   return {
     handle,
     guidance,
-    projectChange,
+    withProjectChange,
     close: () =>
       serial(async () => {
         tickets.clear();

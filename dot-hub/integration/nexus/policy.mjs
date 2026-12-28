@@ -2,7 +2,8 @@ import { join, isAbsolute, normalize, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { check, getJSON } from '../../src/core.mjs';
-import { permitted, rights } from './tools.mjs';
+import { permitted, rights, tools } from './tools.mjs';
+import { readOptions } from './profil.mjs';
 import { exactDir, readOwn, replaceOwn, notebook, readStyle, styleInstruction } from './notebook.mjs';
 
 export const deny = [
@@ -15,8 +16,7 @@ export const deny = [
   'read_url([::1])',
 ];
 function granted(root) {
-  const options = JSON.parse(readOwn(join(root, 'dot-options.json'), 2048));
-  return permitted(rights(options, root, process.env.DOT_NEXUS_ROOT));
+  return permitted(rights(readOptions(root), root, process.env.DOT_NEXUS_ROOT));
 }
 // Tirées du serveur lui-même, pour ne jamais décrire un outil qui a changé.
 function signatures(root) {
@@ -45,7 +45,11 @@ function refreshRules(root, style) {
     ruleHeader,
     '',
     styleInstruction(style),
-    'Pour les questions sur ton fonctionnement, tes raccourcis ou tes limites, consulte dot_aide à la demande.',
+    ...(tools.some((t) => t.name === 'dot_aide')
+      ? [
+          'Pour les questions sur ton fonctionnement, tes raccourcis ou tes limites, consulte dot_aide à la demande.',
+        ]
+      : []),
     'Tu es Dot, assistant personnel. Une demande ponctuelle ou un changement via dot_regler_style prime sur le style initial.',
     'Pour « montre-moi ce fil », utilise uniquement dot_t3_afficher avec sa référence ou une recherche. Si plusieurs choix, demande lequel ouvrir. Aucun envoi.',
     '',
@@ -62,9 +66,9 @@ function refreshRules(root, style) {
   replaceOwn(file, old, rules);
 }
 function bookPath(root) {
-  const options = JSON.parse(readOwn(join(root, 'dot-options.json'), 2048));
+  const options = readOptions(root);
   check(
-    options?.enabled === true && options.projects === 'all-state-journal' && isAbsolute(options.vault),
+    options.enabled === true && options.projects === 'all-state-journal' && isAbsolute(options.vault),
     'Profil personnel non configuré.',
   );
   return join(options.vault, 'Dot personnel');
@@ -151,9 +155,9 @@ function plugins(dir) {
 }
 export function prepareHub(root, privateDir) {
   const dir = exactDir(join(root, 'user', '.gemini', 'config'));
-
+  const managed = readOwn(join(dir, 'AGENTS.md'))?.startsWith(ruleHeader + '\n');
   const file = join(root, 'dot-options.json');
-  const opts = JSON.parse(readOwn(file, 2048));
+  const opts = readOptions(root);
   const images = nativePath(privateDir);
   const imagePattern = images.replace(/[.*+?^$|[\]{}\\]/g, '\\$&').replaceAll('/', '[\\\\/]');
   const blocked = [
@@ -163,6 +167,8 @@ export function prepareHub(root, privateDir) {
     'read_file(' + nativePath(root) + '/courrier.json)',
     // Le courrier passe par dot_mail_*, avec accord. Jamais par la commande du connecteur.
     'command(regex:(?i).*gmail(_go)?(\\.exe)?["\\x27]? +(mutate|send|reply|forward|trash|delete|archive|batch|create|update|auth +log).*)',
+    // Répondre directement est réservé aux gestes de la personne sur sa page.
+    'command(regex:(?i).*dot-pc[/\\\\]+telephone.*)',
     'command(regex:(?i).*(t3-key-(check|view)|voice-keys|validate-key|DotVoiceKeys).*)',
     'command(regex:(?i).*(attestation-t3\\.json|courrier\\.json|mail\\.mjs|threads\\.mjs|dot-options\\.json|ouvrir-t3\\.json).*)',
   ];
@@ -171,11 +177,18 @@ export function prepareHub(root, privateDir) {
   update(join(dir, 'config.json'), (config) => {
     const user = (config.userSettings ??= {});
     const rules = (user.globalPermissionGrants ??= {});
+    if (
+      managed &&
+      !opts.nativePermissionsVersion &&
+      ['command(*)', 'read_file(*)', 'write_file(*)', 'execute_url(*)', 'download_url(*)'].every((x) =>
+        rules.deny?.includes(x),
+      )
+    ) {
+      rules.deny = rules.deny.filter((x) => x !== 'command(*)' && x !== 'read_file(*)');
+    }
     rules.allow = [
       ...new Set([
-        ...(rules.allow || []).filter(
-          (r) => typeof r !== 'string' || !r.startsWith('mcp(dot-personnel/'),
-        ),
+        ...(rules.allow || []).filter((r) => typeof r !== 'string' || !r.startsWith('mcp(dot-personnel/')),
         ...plugins(dir),
         ...granted(root)
           .filter((t) => t.name !== 'dot_oublier')

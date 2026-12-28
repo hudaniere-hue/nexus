@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { check, fail, getJSON, norm, redact, trim, userError } from '../../src/core.mjs';
 import { readOwn, styleInstruction } from './notebook.mjs';
 import { permitted, rights, tools } from './tools.mjs';
+import { readOptions } from './profil.mjs';
 
 export { tools };
 import { threads, localDelivery, mailProof } from './threads.mjs';
@@ -69,7 +70,13 @@ export function resolveProject(list, value) {
   }
   throw fail('Projet inconnu. Projets : ' + list.map((p) => p.nom).join(', ') + '.', 404);
 }
-export function projects({ fetcher = fetch, current = () => '', delivery, sources = sourceReader() } = {}) {
+export function projects({
+  fetcher = fetch,
+  current = () => '',
+  delivery,
+  sources = sourceReader(),
+  direct = false,
+} = {}) {
   const get = (path) =>
     getJSON('http://127.0.0.1:4242/api/' + path, {
       fetcher,
@@ -143,6 +150,9 @@ export function projects({ fetcher = fetch, current = () => '', delivery, source
       }),
     follows: () => watcher('etat'),
     cancel: (a) => watcher('annuler', a),
+    settle: ({ affaire, choix }) => watcher('regler', { id: affaire, choix }),
+    day: ({ date, jours }) =>
+      watcher('agenda?' + new URLSearchParams({ date: date || '', jours: jours || '' })),
     page: (a) => watcher('page', a),
     pages: ({ id }) => watcher('pages' + (id ? '?id=' + id : '')),
     news: async ({ active }) => {
@@ -233,7 +243,7 @@ export function projects({ fetcher = fetch, current = () => '', delivery, source
       ]),
     );
   }
-  return { list, state, watch, search, source, quotas, ...threads(get, safe, delivery) };
+  return { list, state, watch, search, source, quotas, ...threads(get, safe, delivery, { direct }) };
 }
 function validate(name, args) {
   const schema = tools.find((t) => t.name === name)?.inputSchema;
@@ -291,6 +301,7 @@ export function responder(book, reader) {
     dot_bilan: (a) => reader.watch.report(a),
     dot_suivis: () => reader.watch.follows(),
     dot_veille: (a) => reader.watch.news(a),
+    dot_journee: (a) => reader.watch.day(a),
     dot_surveiller_page: (a) => {
       check(
         Date.now() > mailUntil,
@@ -303,6 +314,7 @@ export function responder(book, reader) {
     dot_suivre: (a) => reader.watch.follow(a),
     dot_rappeler: (a) => reader.watch.remind(a),
     dot_annuler_suivi: (a) => reader.watch.cancel(a),
+    dot_affaire: (a) => reader.watch.settle(a),
     // Sans droit de lecture T3, le bilan du retour reste sur la page « Bilan et suivis ».
     dot_presence: async (a) => {
       const { bilan, ...result } = await reader.watch.presence(a);
@@ -384,7 +396,7 @@ export function responder(book, reader) {
 export async function serve(root, nexusRoot) {
   const { openBook } = await import('./policy.mjs');
   const book = openBook(root);
-  const options = JSON.parse(readOwn(join(root, 'dot-options.json'), 2048));
+  const options = readOptions(root);
   const reader = projects({
     sources: sourceReader(nexusRoot),
     delivery: localDelivery(options.t3, root),

@@ -1,4 +1,4 @@
-# NEXUS 1.26.0-mac.alpha.1 · Activer Dot après la mise à jour
+# NEXUS 1.30.0-mac.alpha.1 · Activer Dot après la mise à jour
 
 **Mise à jour particulière.** Le bouton « Mettre à jour » ou le remplacement de l’application installe le code. Pour profiter du nouveau Dot, il reste à préparer un coffre, le profil Antigravity et les droits voulus. Les raccourcis demandent aussi une extension Edge. Tu peux conserver l’assistant classique et faire cette configuration plus tard.
 

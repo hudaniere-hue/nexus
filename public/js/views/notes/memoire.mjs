@@ -14,6 +14,12 @@ const MODES = [
     'Toi seul écris des notes. Les IA peuvent toujours consulter les versions déjà partagées.',
   ],
 ];
+export function modeChoices(mode = 'autonome') {
+  return `<div class="nc-modes" role="radiogroup" aria-label="Mode de mémoire IA">${MODES.map(
+    ([key, title, desc]) => `<label class="nc-mode-card"><input type="radio" name="mode" value="${key}" ${mode === key ? 'checked' : ''}>
+      <span><strong>${title}</strong><small>${desc}</small></span></label>`,
+  ).join('')}</div>`;
+}
 export async function memoryView(w) {
   const id = w.id,
     cfg = await api.workshop('memoire', { projectId: id });
@@ -28,14 +34,7 @@ export async function memoryView(w) {
   const d = explain(
     'Mémoire IA · ' + w.story.name,
     `<p>Le mode s’applique à ce projet. Les outils de notes des IA ne voient tes notes personnelles que si tu partages une version.</p>
-    <div class="nc-modes">${MODES.map(
-      ([
-        key,
-        title,
-        desc,
-      ]) => `<label class="nc-mode-card"><input type="radio" name="mode" value="${key}" ${cfg.mode === key ? 'checked' : ''}>
-      <span><strong>${title}</strong><small>${desc}</small></span></label>`,
-    ).join('')}</div>
+    ${modeChoices(cfg.mode)}
     <div class="nv-row"><small id="nc-policy-status" role="status">Mode actuel · ${MODES.find((m) => m[0] === cfg.mode)[1]}</small>
       <div class="nv-spacer"></div><button type="button" class="nv-btn nv-primary" id="nc-save-policy" disabled>Appliquer</button></div>
     <div class="nc-actions nv-row">
@@ -86,7 +85,7 @@ export async function memoryView(w) {
         d.close();
         await w.refresh(id);
         if (w.notes.some((n) => n.id === id && n.file === e.file))
-          await w.openNote(e.file, id, { full: w.full || w.view !== 't3' });
+          await w.openNote(e.file, id, { full: !w.inPanel });
         else w.notice('La note a été déplacée ou renommée. Cherche-la par son titre.', true);
       }),
   );

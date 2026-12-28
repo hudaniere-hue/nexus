@@ -8,7 +8,6 @@
 import { api } from '../api.mjs';
 import { escapeHtml } from '../markdown.mjs';
 import { formatDuration } from '../format.mjs';
-import { newContextState } from '../attachments-ui.mjs';
 
 const FOLD_LINES = 40;
 
@@ -128,9 +127,13 @@ export function actionsHtml(project, ui) {
   else if (!data) body = '<div class="empty-state">Chargement des actions…</div>';
   else if (data.erreur) body = `<div class="cmd-preview" style="color:var(--amber);white-space:pre-wrap" id="pa-error">${escapeHtml(data.erreur)}</div><p class="muted" style="margin:0;font-size:0.78rem">Fichier : <span class="mono">${escapeHtml(data.file)}</span>. Aucune action n’est proposée tant qu’il n’est pas corrigé.</p>`;
   else if (data.absent) {
-    body = `<div class="empty-state" id="pa-absent" style="text-align:left">Ce projet n’a pas encore d’actions. Elles se déclarent dans un fichier, sur ce PC (la page ne peut pas l’écrire) :<br><span class="mono">${escapeHtml(data.file)}</span><br>Demande à Claude Code de te le proposer, ou écris-le toi-même. Exemple :</div>
+    body = `<details class="ux-project-fold" id="pa-absent"><summary>Aucune action définie · Comment en ajouter ?</summary>
+      <p>Les actions sont déclarées dans un fichier sur ce PC. NEXUS peut le lire.</p>
+      <span class="mono">${escapeHtml(data.file)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="pa-copy-path">Copier le chemin</button>
+      <p>Exemple de configuration</p>
       <pre class="cmd-preview" style="white-space:pre-wrap;margin:0">${escapeHtml(JSON.stringify(data.exemple, null, 2))}</pre>
-      <p class="muted" style="margin:0;font-size:0.76rem">Types : <span class="mono">npm</span> (un script de package.json), <span class="mono">node</span> (un fichier .mjs du projet), <span class="mono">powershell</span> (un .ps1 du projet si pwsh est installé). « effet » : <span class="mono">lecture</span> ou <span class="mono">modifie</span>. Jamais de ligne de commande libre.</p>`;
+      <p class="muted" style="margin:0;font-size:0.76rem">Types : <span class="mono">npm</span> (un script de package.json), <span class="mono">node</span> (un fichier .mjs du projet), <span class="mono">powershell</span> (un .ps1 du projet si pwsh est installé). « effet » : <span class="mono">lecture</span> ou <span class="mono">modifie</span>. Jamais de ligne de commande libre.</p></details>`;
   } else if (!data.actions.length) body = '<div class="empty-state">Le fichier d’actions ne déclare aucune action.</div>';
   else {
     body = `<div class="list-stack" id="pa-list">${data.actions.map((a) => {
@@ -185,7 +188,13 @@ let fondTimer = null;
 export function bindActions(container, ctx, project, rerender) {
   const { ui, notify } = ctx;
   const st = actionsState(ui, project.id);
-  const present = () => Boolean(container.querySelector('#proj-actions')) && ui.selectedProjectId === project.id;
+  container.querySelector('#pa-copy-path')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(st.data.file);
+      notify('Chemin copié.', 'ok');
+    } catch { notify('Sélectionne le chemin pour le copier.', 'err'); }
+  });
+  const present = () => ctx.activeView() === 'projects' && Boolean(container.querySelector('#proj-actions')) && ui.selectedProjectId === project.id;
   const refresh = async () => {
     await loadActions(ui, project);
     if (present()) rerender();
@@ -301,10 +310,8 @@ export function bindActions(container, ctx, project, rerender) {
     const res = st.results[id];
     if (!res) return;
     const head = `Sortie de l’action « ${res.label} » du projet « ${project.name} » (${when(res.at)}, ${res.ok ? 'bon' : 'échec'}) :`;
-    ui.demandeContext ||= newContextState();
-    const before = String(ui.demandeContext.context || '').trim();
-    ui.demandeContext.context = `${before ? `${before}\n\n` : ''}${head}\n\n${String(res.sortie || '(aucune sortie)').slice(0, 50000)}`;
-    ctx.openDemande(project.id);
+    const appendContext = `${head}\n\n${String(res.sortie || '(aucune sortie)').slice(0, 50000)}`;
+    if (ctx.openDemande(project.id,{appendContext}) === false) return;
     notify('La sortie est dans le contexte de la demande (« Contexte et fichiers joints »).', 'info');
   }));
   // Dernier résultat connu de chaque action déjà lancée : lu une fois, pour montrer sa sortie.

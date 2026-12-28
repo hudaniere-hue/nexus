@@ -111,6 +111,20 @@ describe('Garde-fou de T3', () => {
   });
   it('T3 figé : un seul retard est toléré, puis fermé et relancé après muetMax', { timeout: 60000 }, async () => {
     const old = await pidT3();
+    await assert.rejects(gardien.relancerT3(), { statusCode: 409, code: 't3-occupe' });
+    assert.equal(await pidT3(), old, 'sans inventaire, le gardien refuse une relance sans confirmation');
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'));
+    db.exec(`
+      CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_root TEXT, deleted_at TEXT);
+      CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT);
+      CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, run_id TEXT, status TEXT, ordinal INTEGER);
+      CREATE TABLE orchestration_v2_projection_runtime_requests (thread_id TEXT, status TEXT, resolved_at TEXT);
+      INSERT INTO orchestration_v2_projection_runs VALUES ('externe', 'r', 'running', 1);
+    `);
+    await assert.rejects(gardien.relancerT3(), { statusCode: 409, code: 't3-occupe' });
+    db.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");
+    db.close();
     // 1. Retard isolé avec echecsAvantMuet = 2 : T3 reste « pret » au premier passage, puis reprend sans alerte.
     await gardien.stopT3Guard();
     await gardien.startT3Guard({ port: server.address().port, options: { ...options, muetMax: 4000, sondeTimeoutMs: 120, echecsAvantMuet: 2 } });
@@ -198,22 +212,50 @@ describe('Relais et pont', () => {
     const id = to.replace('/draft/', '');
     assert.equal(state.draftThreadsByThreadKey[id].projectId, 'p-2');
     assert.equal(state.draftThreadsByThreadKey[id].runtimeMode, 'approval-required');
+    assert.deepEqual(state.draftsByThreadKey[id], { prompt:'', attachments:[], runtimeMode:'approval-required' });
     assert.deepEqual(state.draftThreadsByThreadKey.a, other);
     assert.equal(state.draftsByThreadKey.a.prompt, 'texte à garder');
     assert.equal(visit(store), to, 'le même brouillon est repris');
+    state.draftThreadsByThreadKey[id].runtimeMode = 'full-access';
+    state.draftsByThreadKey[id] = { prompt:'À relire', attachments:[{id:'piece'}], runtimeMode:'auto-accept-edits' };
+    store[KEY] = JSON.stringify({version:9,state});
+    assert.equal(visit(store,'?projet=p-2&env=env-1&mode=full-access'),to);
+    const repris = JSON.parse(store[KEY]).state;
+    // Un brouillon repris garde le mode choisi dans T3 : NEXUS ne le change ni dans un sens ni dans l’autre.
+    assert.equal(repris.draftThreadsByThreadKey[id].runtimeMode,'full-access');
+    assert.deepEqual(repris.draftsByThreadKey[id],{prompt:'À relire',attachments:[{id:'piece'}],runtimeMode:'auto-accept-edits'});
+    assert.deepEqual(repris.draftThreadsByThreadKey.a, other);
+    // Brouillon né dans T3 et classé par dépôt Git : il est repris, sans recevoir une seconde clé qui ferait perdre son projet.
+    const git = { threadId: 'tg', environmentId: 'env-1', projectId: 'p-2', logicalProjectKey: 'github.com/moi/deux', runtimeMode: 'full-access' };
+    const parGit = { [KEY]: JSON.stringify({ version: 9, state: { draftsByThreadKey: {}, draftThreadsByThreadKey: { g: git }, logicalProjectDraftThreadKeyByLogicalProjectKey: { 'github.com/moi/deux': 'g' } } }) };
+    assert.equal(visit(parGit), '/draft/g');
+    const apres = JSON.parse(parGit[KEY]).state;
+    assert.deepEqual(apres.logicalProjectDraftThreadKeyByLogicalProjectKey, { 'github.com/moi/deux': 'g' });
+    assert.equal(apres.draftThreadsByThreadKey.g.projectId, 'p-2');
+    assert.equal(apres.draftThreadsByThreadKey.g.runtimeMode, 'full-access');
+    // Rien de réglé dans T3 : aucun mode écrit, T3 applique son défaut.
+    const sans = {}; const brouillon = visit(sans, '?projet=p-3&env=env-1&mode=').replace('/draft/', '');
+    assert.equal('runtimeMode' in JSON.parse(sans[KEY]).state.draftThreadsByThreadKey[brouillon], false);
+    assert.equal('runtimeMode' in JSON.parse(sans[KEY]).state.draftsByThreadKey[brouillon], false);
     assert.equal(visit({}).startsWith('/draft/'), true, 'navigateur neuf');
     const unknown = { [KEY]: JSON.stringify({ version: 10, state: {} }) };
     assert.equal(visit(unknown), '/', 'format inconnu : accueil de T3, rien d’écrit');
     assert.equal(unknown[KEY], JSON.stringify({ version: 10, state: {} }));
     assert.equal(visit({}, '?projet=%3Cscript%3E&env=env-1'), '/');
   });
-  it('mode d’accord du nouveau fil : celui réglé dans T3, sinon le plus prudent', async () => {
+  it('les fils ouverts par NEXUS suivent le réglage de T3', async () => {
     const h = path.join(temp, 'mode-t3');
     await fs.mkdir(path.join(h, 'userdata'), { recursive: true });
     assert.equal(t3.modeAccord(h, 'p'), 'approval-required');
     await fs.writeFile(path.join(h, 'userdata', 'settings.json'), JSON.stringify({ defaultRuntimeMode: 'full-access', projectSettingsOverrides: { 'env:p': { defaultRuntimeMode: 'approval-required' } } }));
-    assert.equal(t3.modeAccord(h, 'autre'), 'full-access');
-    assert.equal(t3.modeAccord(h, 'p'), 'approval-required');
+    // Dot ouvre ses fils sans mode explicite : lui dire le vrai réglage de T3, comme en 1.26.
+    assert.equal(t3.modeAccord(h, 'autre', 'env'), 'full-access');
+    assert.equal(t3.modeAccord(h, 'p', 'env'), 'approval-required');
+    assert.deepEqual(t3.accordProjet(h, 'p', 'env'), { mode: 'approval-required', origine: 'projet', ajuste: false });
+    assert.deepEqual(t3.accordProjet(h, 'p', 'autre'), { mode: 'full-access', origine: 'global', ajuste: false });
+    await fs.writeFile(path.join(h, 'userdata', 'settings.json'), JSON.stringify({ defaultRuntimeMode:'full-access',
+      projectSettingsOverrides:{ p:{defaultRuntimeMode:'approval-required'}, 'env:p':{defaultRuntimeMode:'full-access'} } }));
+    assert.deepEqual(t3.accordProjet(h, 'p', 'env'), { mode:'approval-required', origine:'projet', ajuste:false });
   });
 });
 

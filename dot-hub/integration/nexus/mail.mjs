@@ -1,4 +1,4 @@
-// Courrier de la personne, par son propre script Google (mail-script.gs). Aucun accès Gmail n'est gardé sur ce PC :
+// Courrier de la personne, par son propre script Google (mail-script.gs). Aucun accès Gmail n'est gardé sur ce Mac :
 // seulement l'adresse du script et une clé de signature, chiffrées pour ce compte Windows.
 import { createHmac, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';

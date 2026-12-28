@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join, resolve, isAbsolute } from 'node:path';
@@ -10,6 +11,12 @@ import { addressesIn } from './mail.mjs';
 
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/;
 const refOf = (f) => hash([f.projetId, f.id, f.runId]);
+// Référence donnée par le veilleur pour le même tour.
+const shortRef = (f) =>
+  createHash('sha256')
+    .update(f.id + '|' + f.runId)
+    .digest('hex')
+    .slice(0, 12);
 // Un tour achevé peut rester ouvert sans aucune demande structurée.
 const completed = (f) =>
   f.statut === 'completed' &&
@@ -76,7 +83,13 @@ export function pendingQuestion(home, f) {
   }
 }
 
-export function threads(get, safe, delivery) {
+/** Texte entier avec ses lignes, secrets masqués. Trop long, on garde la fin : c'est là que se trouve la demande. */
+const whole = (value, max) => {
+  const s = redact(String(value ?? '')).trim();
+  return s.length > max ? '… ' + s.slice(-max) : s;
+};
+/** `direct` : la personne lit et écrit elle-même sur sa page, sans modèle entre elle et T3. Texte entier, sans filtre de style. */
+export function threads(get, safe, delivery, { direct = false } = {}) {
   let seen, pending;
   function discard() {
     pending?.key?.stop();
@@ -84,7 +97,7 @@ export function threads(get, safe, delivery) {
   }
   async function rows(includeIdle = false) {
     const data = await get('t3/fils?force=1');
-    check(data.disponible === true && Array.isArray(data.fils), 'T3 indisponible sur ce PC.');
+    check(data.disponible === true && Array.isArray(data.fils), 'T3 indisponible sur ce Mac.');
     return data.fils.filter(
       (f) =>
         (includeIdle || (!f.clos && !f.archived && !f.echec && (f.enCours || f.attend || completed(f)))) &&
@@ -159,7 +172,7 @@ export function threads(get, safe, delivery) {
     return { total: hits.length, fils: hits.slice(0, 40).map(entry) };
   }
   async function find(ref) {
-    const hits = (await rows()).filter((f) => refOf(f) === ref);
+    const hits = (await rows()).filter((f) => refOf(f) === ref || shortRef(f) === ref);
     check(hits.length === 1 && hits[0].runId, stale);
     return hits[0];
   }
@@ -172,16 +185,28 @@ export function threads(get, safe, delivery) {
     check(guard(before) === guard(f), stale);
     const messages = (raw.messages || [])
       .filter((m) => m.role === 'assistant' && m.runId === f.runId && typeof m.text === 'string')
-      .map((m) => safe(m.text.replace(/https?:\/\/\S+|file:\S+/gi, '[lien omis]'), 850))
+      .map((m) =>
+        direct ? whole(m.text, 12000) : safe(m.text.replace(/https?:\/\/\S+|file:\S+/gi, '[lien omis]'), 850),
+      )
       .filter(Boolean)
-      .slice(-2);
+      .slice(direct ? -1 : -2);
     const request = f.question && !f.accord ? delivery?.question?.(f) : null;
     const questions = (request?.questions || []).slice(0, 4).map((q) => ({
-      texte: safe(q.question, 480),
-      choix: Array.isArray(q.options) ? q.options.slice(0, 8).map((o) => safe(o?.label, 140)) : [],
+      texte: direct ? whole(q.question, 4000) : safe(q.question, 480),
+      choix: Array.isArray(q.options)
+        ? q.options.slice(0, 8).map((o) => (direct ? whole(o?.label, 600) : safe(o?.label, 140)))
+        : [],
+      ...(direct
+        ? {
+            details: (q.options || []).slice(0, 8).map((o) => whole(o?.description, 600)),
+            plusieurs: q.multiSelect === true,
+          }
+        : {}),
     }));
     const readable = !completed(f) || (raw.statut === 'completed' && messages.length > 0);
-    seen = readable ? { ref, guard: guard(f), request: request?.key, until: Date.now() + 300000 } : null;
+    seen = readable
+      ? { ref, guard: guard(f), request: request?.key, until: Date.now() + (direct ? 3600000 : 300000) }
+      : null;
     return {
       ...entry(f),
       derniersMessagesAgent: messages,
@@ -198,8 +223,7 @@ export function threads(get, safe, delivery) {
     check(allowed(f), 'Vérifie cette demande directement dans T3. Aucune approbation par Dot.');
     check(
       projects.some(
-        (p) =>
-          p.id === f.projetId && (!p.nodeId || p.nodeId === 'local') && p.editPolicy !== 'none' && p.path,
+        (p) => p.id === f.projetId && (!p.nodeId || p.nodeId === 'local') && p.editPolicy !== 'none' && p.path,
       ),
       'Projet en lecture seule ou indisponible.',
     );
@@ -214,15 +238,25 @@ export function threads(get, safe, delivery) {
   }
   async function draft({ ref, texte }) {
     discard();
-    check(
-      texte &&
-        texte.length <= 600 &&
-        clean(texte) === texte &&
-        redact(texte) === texte &&
-        safe(texte, 600) === texte &&
-        !/\p{Cf}/u.test(texte),
-      'Utilise une phrase simple de 600 caractères maximum, sans secret, lien privé ou pièce jointe.',
-    );
+    // Écrit de sa main : seules la longueur et les commandes de terminal comptent.
+    if (direct)
+      check(
+        typeof texte === 'string' &&
+          texte.trim() &&
+          texte.length <= 4000 &&
+          !/[\0-\x08\x0b-\x1f\x7f]/.test(texte),
+        'Écris de 1 à 4 000 caractères.',
+      );
+    else
+      check(
+        texte &&
+          texte.length <= 600 &&
+          clean(texte) === texte &&
+          redact(texte) === texte &&
+          safe(texte, 600) === texte &&
+          !/\p{Cf}/u.test(texte),
+        'Utilise une phrase simple de 600 caractères maximum, sans secret, lien privé ou pièce jointe.',
+      );
     const session = delivery.proof('preparer', { ref, texte });
     const f = await target(ref);
     const brouillon = hash(uid());

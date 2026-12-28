@@ -452,7 +452,7 @@ export function buildProjectToolsBlock(projectId, { port = 4242, outilPath = '',
     `- Fouiller le journal (pagination et recherche) : ${cmd} projet journal ${safeId} --n 20 --chercher "<mot>"`,
     `- Lister ou lire les réponses gardées : ${cmd} projet reponses ${safeId}`,
     `- Consulter Gemini (second avis / relecture) : ${cmd} fil creer --projet ${safeId} --agent agy --question "…" --attendre`,
-    `- Présenter un rapport ou visuel dans le panneau Aperçu : ${cmd} presenter --projet ${safeId} --titre "…" --fichier <f>`,
+    `- Présenter un rapport dans Livrables (F10) avec ${cmd} presenter --projet ${safeId} --titre "…" --fichier <f>. Pour une révision, ajouter --parent <id de la dernière version>.`,
   ];
   const guide = path.join(path.dirname(path.dirname(resolvedOutil)), 'REFERENCE-IA.md');
   if (fsSync.existsSync(guide)) {

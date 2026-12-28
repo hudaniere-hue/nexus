@@ -1,12 +1,13 @@
-// Le lecteur Aperçu garde son état, ses outils et son unique flux SSE. Une note
-// ne devient active dans F10 qu'après confirmation du projet par l'Atelier.
+// Le lecteur de livrables garde son état et son flux SSE en pleine page comme dans F10.
+// Seul le projet confirmé par le lecteur peut afficher ses notes dans le panneau.
 import { api } from '../../api.mjs';
-import { noteKey } from '../../coffre.mjs';
+import { createNoteIndex, noteKey } from '../../coffre.mjs';
 import { newNote, openLibrary, connected } from '../obsidian.mjs';
 import { $, $$, icon, button, esc, get, set, trigger, dialog, explain } from './ui.mjs';
 import { renderNotebook, noteAction, updateVisibleNote } from './carnet.mjs';
 import { mailbox, settings, references, quickSearch, recall, nativeGuide } from './dialogues.mjs';
-import { memoryView } from './memoire.mjs';
+import { memoryView, modeChoices } from './memoire.mjs';
+import { decisionSheet, staticPreview } from './livrable.mjs';
 
 const local = () => ['localhost', '127.0.0.1'].includes(location.hostname);
 const guide = (chapter) =>
@@ -40,6 +41,10 @@ export function attachNotes(ctx) {
   session.sync();
 }
 export const manageNotes = (id) => session?.manage(id);
+export function preparerDecision(doc) {
+  if (!session) return explain('Fiche de décision', '<p>Ouvre NEXUS sur le PC hôte et relie le projet à Obsidian dans Projets.</p>');
+  return decisionSheet(session, doc);
+}
 export const noteCreated = (id, file) =>
   session?.openNote(file, id, { full: !session.open || session.id !== id });
 export const previewChanged = ({ projectId, activeDoc, open }) => session?.preview(projectId, activeDoc, open);
@@ -65,12 +70,14 @@ export function notesPalette() {
   const items = [];
   if (w.projects.length) {
     items.push({
+      id: 'notes:inbox',
       label: 'À relire · Propositions et passages',
       badge: 'Obsidian',
       action: () => mailbox(w).catch((e) => w.handle(e)),
     });
     for (const n of w.notes)
       items.push({
+        id: 'note:' + n.id + '/' + n.file,
         label: n.title,
         badge: 'Note · ' + w.folders[n.id],
         action: () => w.openNote(n.file, n.id, { full: true }).catch((e) => w.handle(e)),
@@ -90,6 +97,9 @@ class Notebook {
     this.panelId = '';
     this.notes = [];
     this.groups = new Map();
+    this.index = createNoteIndex({}, []);
+    this.inventory = 0;
+    this.dirty = new Set();
     this.drafts = new Map();
     this.box = { proposals: [], passages: [] };
     this.tabs = get('tabs', []);
@@ -107,8 +117,11 @@ class Notebook {
   get full() {
     return this.view === 'obsidian';
   }
+  get inPanel() {
+    return this.view === 't3' || this.view === 'livrables';
+  }
   get open() {
-    return this.view === 't3' && this.visible && this.mode !== 'reports' && this.enabled;
+    return this.inPanel && this.visible && this.mode !== 'reports' && this.enabled;
   }
   get cfg() {
     return this.ctx.state?.obsidian || blank();
@@ -123,7 +136,7 @@ class Notebook {
     return this.ctx.state.projects.find((p) => p.id === this.id) || {};
   }
   get enabled() {
-    return !this.classic && connected(this.ctx, this.panelId);
+    return (this.view === 'livrables' || !this.classic) && connected(this.ctx, this.panelId);
   }
   get local() {
     return this.notes.filter((n) => n.id === this.id);
@@ -135,7 +148,7 @@ class Notebook {
     return (this.chapter[this.id] ||= get('project.' + this.id, { file: '' }));
   }
   get selected() {
-    return this.local.find((n) => n.file === this.prefs.file);
+    return this.index.byKey.get(noteKey(this.id, this.prefs.file));
   }
   get modeLabel() {
     return (
@@ -162,7 +175,7 @@ class Notebook {
     document.body.classList.add('nv');
     $('#nc-mark').innerHTML = icon('crystal');
     $('#nc-tabs').innerHTML = ['reports', 'notes', 'graph']
-      .map((m, i) => button('mode-' + m, '', ['Aperçus', 'Notes', 'Carte'][i]))
+      .map((m, i) => button('mode-' + m, '', ['Livrables', 'Notes', 'Carte'][i]))
       .join('');
     $('#nc-archive').onclick = () => this.archive();
     document.addEventListener('click', (e) => {
@@ -170,7 +183,10 @@ class Notebook {
       if (!btn || btn.disabled || !btn.closest('#nc-tabs,#nc-panel,.nv-notebook,.nv-dialog')) return;
       trigger(btn, () => this.action(btn.dataset.do, btn))?.catch((e) => this.handle(e));
     });
-    window.addEventListener('focus', () => this.changed());
+    window.addEventListener('focus', () => {
+      for (const p of this.projects) this.dirty.add(p.id);
+      this.changed();
+    });
     window.addEventListener('beforeunload', (event) => {
       if (this.drafts.size) {
         event.preventDefault();
@@ -181,8 +197,22 @@ class Notebook {
   sync() {
     const connectedHere = (id) => Object.hasOwn(this.folders, id);
     this.tabs = this.tabs.filter((t) => t && connectedHere(t.id) && typeof t.file === 'string');
-    for (const id of this.groups.keys()) if (!connectedHere(id)) this.groups.delete(id);
-    this.notes = this.notes.filter((n) => connectedHere(n.id));
+    for (const id of this.received.keys()) {
+      if (!connectedHere(id)) {
+        this.groups.delete(id);
+        this.received.delete(id);
+        this.dirty.delete(id);
+      }
+    }
+    for (const p of this.projects) {
+      const group = this.groups.get(p.id);
+      if (!group || group.mode !== this.cfg.modes[p.id]) this.dirty.add(p.id);
+    }
+    const scope = JSON.stringify(this.folders);
+    if (scope !== this.scope) {
+      this.scope = scope;
+      this.reindex();
+    }
     if (!this.enabled) this.mode = 'reports';
     this.panelChrome();
     if (this.cfg.linked.length) this.inbox().catch(() => {});
@@ -225,13 +255,25 @@ class Notebook {
         .catch((e) => this.handle(e));
     } else if (this.cfg.linked.length) {
       this.inbox().catch(() => {});
-      if (!ev.projectId || ev.projectId === this.id) this.changed();
+      if (ev.projectId && connected(this.ctx, ev.projectId)) this.dirty.add(ev.projectId);
+      this.changed();
     }
   }
   changed() {
     clearTimeout(this.timer);
     this.timer = setTimeout(async () => {
-      if ((!this.full && !this.open) || !this.id || document.hidden || $('dialog[open]')) return;
+      if ((!this.full && !this.open) || !this.id || document.hidden) return;
+      const modal = $('dialog[open]');
+      if (modal) {
+        if (modal !== this.deferred) {
+          this.deferred = modal;
+          modal.addEventListener('close', () => {
+            this.deferred = null;
+            this.changed();
+          }, { once: true });
+        }
+        return;
+      }
       try {
         await this.refresh();
         await updateVisibleNote(this);
@@ -240,23 +282,36 @@ class Notebook {
       }
     }, 300);
   }
+  reindex() {
+    this.notes = Array.from(this.groups.values()).flatMap((g) => g.notes);
+    this.index = createNoteIndex(this.folders, this.notes);
+    this.inventory++;
+  }
   async refresh(onlyId = this.id) {
-    const projects = onlyId ? this.projects.filter((p) => p.id === onlyId) : this.projects;
+    const projects = this.projects.filter((p) => !onlyId || p.id === onlyId || this.dirty.has(p.id));
+    let updated = false;
     for (const p of projects) {
       const turn = ++this.ticket;
       this.received.set(p.id, turn);
+      this.dirty.delete(p.id);
       let result;
       try {
         result = await api.obsidianNotes(p.id);
       } catch (e) {
         result = { notes: [], references: [], error: e.message };
       }
-      if (this.received.get(p.id) === turn && connected(this.ctx, p.id))
-        this.groups.set(p.id, { id: p.id, ...result });
+      if (this.received.get(p.id) !== turn || !connected(this.ctx, p.id)) continue;
+      const stamp = JSON.stringify([
+        result.revision, result.mode, result.error, result.skipped, result.incomplete, this.folders[p.id],
+        result.notes.map((n) => [n.version, n.revision, n.managed, n.linked, n.unavailable, n.modified]),
+      ]);
+      if (this.groups.get(p.id)?.stamp === stamp) continue;
+      if (result.mode) this.cfg.modes[p.id] = result.mode;
+      const notes = result.notes.map((n) => ({ ...n, id: p.id, key: noteKey(p.id, n.file) }));
+      this.groups.set(p.id, { id: p.id, ...result, notes, stamp });
+      updated = true;
     }
-    this.notes = Array.from(this.groups.values()).flatMap((g) =>
-      g.notes.map((n) => ({ ...n, id: g.id, key: noteKey(g.id, n.file) })),
-    );
+    if (updated) this.reindex();
     this.issue = this.groups.get(this.id)?.error;
     this.skipped = this.groups.get(this.id)?.skipped || 0;
   }
@@ -268,7 +323,7 @@ class Notebook {
     this.visible = visible;
     if (moved || !this.enabled) this.mode = 'reports';
     this.panelChrome();
-    if (this.view !== 't3') return;
+    if (!this.inPanel) return;
     if (moved) this.select(id);
     if (opened && this.open) this.switchPanel(this.mode);
   }
@@ -280,7 +335,6 @@ class Notebook {
     panel.classList.toggle('nc-integrated', enabled);
     panel.classList.toggle('nc-reading', showBook);
     $('#nc-tabs').hidden = !enabled;
-    $('#nc-filter').hidden = !enabled;
     $('#nc-panel').hidden = !showBook;
     for (const b of $$('#nc-tabs button')) {
       const picked = b.dataset.do === 'mode-' + this.mode;
@@ -294,8 +348,9 @@ class Notebook {
     $('#nc-archive').textContent = doc?.projectId ? 'Garder en note' : 'Classer et garder';
     $('#nc-archive').title = allowed ? 'Conserver avec les annotations · ' + this.folders[this.panelId] : '';
     const label = $('#t3-apercu-btn .t3-apercu-label');
-    if (label) label.textContent = enabled ? 'Aperçus et notes' : 'Aperçu';
-    panel.setAttribute('aria-label', enabled ? 'Aperçus et notes' : 'Panneau Aperçu');
+    const name = enabled ? 'Livrables et notes' : 'Livrables';
+    if (label) label.textContent = name;
+    panel.setAttribute('aria-label', name);
   }
   select(id) {
     if (this.id !== id) {
@@ -308,7 +363,7 @@ class Notebook {
   }
   leave() {
     this.generation++;
-    if (this.view !== 't3') return;
+    if (!this.inPanel) return;
     if ($('#view-container').querySelector('.nc-tools')) $('#view-container').replaceChildren();
     this.select(this.panelId);
     if (this.open) this.switchPanel(this.mode);
@@ -316,7 +371,10 @@ class Notebook {
   async switchPanel(mode) {
     this.mode = this.enabled ? mode : 'reports';
     this.panelChrome();
-    if (!this.open) return;
+    if (!this.open) {
+      if (this.inPanel && this.visible) window.dispatchEvent(new CustomEvent('nexus:lecteur-visible'));
+      return;
+    }
     this.select(this.panelId);
     try {
       await this.show();
@@ -393,7 +451,7 @@ class Notebook {
   }
   async openNote(file, id = this.id, { full = this.full, map = false } = {}) {
     if (!connected(this.ctx, id)) throw Error('Ce projet n’est plus relié.');
-    if (full || this.view !== 't3' || id !== this.panelId || !this.enabled) {
+    if (full || !this.inPanel || id !== this.panelId || !this.enabled) {
       this.ctx.ui.mapFull = map;
       openLibrary(this.ctx, id, file);
     } else {
@@ -409,7 +467,9 @@ class Notebook {
   async showReport(id) {
     const doc = await api.getApercu(id);
     if (doc.projectId !== this.id) throw Error('Le document ne correspond plus à ce projet.');
-    this.ctx.openT3({ apercuId: id, projectId: this.id });
+    if (this.inPanel) await this.switchPanel('reports');
+    if (this.ctx.openLivrable) return this.ctx.openLivrable({ id });
+    location.hash = '#/livrables/' + encodeURIComponent(id);
   }
   async compose(text, id = this.id) {
     if (!connected(this.ctx, id)) throw Error('Vérifie le projet de destination.');
@@ -427,13 +487,16 @@ class Notebook {
     const d = dialog(
       'Garder en note',
       `<strong>${esc(doc.titre)}</strong>
-      <p>${doc.projectId ? 'La note privée et les annotations seront conservées dans' : 'Le document sans projet sera classé dans'} <b>${esc(this.folders[id])}</b>. L’original restera épinglé dans Aperçus.</p>
-      ${files ? '<label class="nv-opt"><input type="checkbox" id="nc-files" required> Copier aussi les images intégrées ou la source du visuel en texte dans le coffre.</label>' : ''}
-      <label class="nv-opt"><input type="checkbox" id="nc-separate"> Si une note existe déjà, conserver cette version séparément.</label>`,
+      <p>${doc.projectId ? 'La note privée et les annotations seront conservées dans' : 'Le livrable sans projet sera classé dans'} <b>${esc(this.folders[id])}</b>. La révision ${esc(doc.revision || 1)} restera épinglée dans Livrables. Aucun partage avec les IA.</p>
+      ${files ? '<label class="nv-opt"><input type="checkbox" id="nc-files" required> Copier les pièces jointes dans le coffre. Les sources HTML et SVG restent en texte. Un dessin SVG simple peut aussi être conservé en PNG.</label>' : ''}
+      <label class="nv-opt"><input type="checkbox" id="nc-separate"> Si les annotations ont changé, conserver une note séparée.</label>`,
       'Garder en note',
       async (box) => {
         if (id !== this.panelId || !this.enabled || doc.id !== this.doc?.id || doc.majLe !== this.doc.majLe)
           throw Error('La sélection a changé. Vérifie le document et son projet.');
+        const staticPng = doc.format === 'svg' ? await staticPreview(doc.contenu) : '';
+        if (id !== this.panelId || !this.enabled || doc.id !== this.doc?.id || doc.majLe !== this.doc.majLe)
+          throw Error('La sélection a changé. Vérifie la révision.');
         let current = this.doc;
         if (!current.projectId)
           current = await api.workshop('attribuer', { projectId: id, id: doc.id, version: doc.majLe });
@@ -441,13 +504,15 @@ class Notebook {
           projectId: id,
           id: current.id,
           version: current.majLe,
+          staticPng,
           includeFiles: !!$('#nc-files', box)?.checked,
           separate: $('#nc-separate', box).checked,
         });
         this.notice(
           result.existing
             ? 'Cette version a déjà été conservée.'
-            : 'Note conservée. Le document reste dans Aperçus.',
+            : doc.format === 'svg' && !staticPng ? 'Note privée et source texte conservées. Le dessin ne permet pas de copie PNG sûre.'
+              : 'Note privée conservée. La révision reste dans Livrables.',
         );
         await this.openNote(result.file, id, { full: false });
       },
@@ -469,13 +534,15 @@ class Notebook {
         `<p>Projet <strong>${esc(p.name)}</strong></p>
         ${cfg.vault ? '<p>Coffre de cette installation</p><pre>' + esc(cfg.vault) + '</pre>' : '<label>Emplacement du nouveau coffre<input id="nc-vault-path" type="text" required value="' + esc(cfg.suggestion) + '"></label><p>Choisis un dossier vide ou à créer, hors de tes projets. Aucun autre coffre ne sera importé.</p>'}
         ${useFinder ? '<button type="button" class="nv-btn" id="nc-pick">Choisir un dossier…</button>' : ''}
-        <p>${cfg.suspended.includes(id) ? 'Tu retrouveras le mode et les partages de ce projet.' : 'La mémoire démarre en <strong>Autonome</strong>. Pendant un travail autorisé, les IA peuvent créer et compléter leurs propres fiches.'} Tes notes personnelles restent privées jusqu’à ce que tu partages une version.</p>
+        ${cfg.suspended.includes(id) ? '<p>Tu retrouveras le mode et les partages de ce projet.</p>' : '<strong>Mémoire IA du projet</strong>' + modeChoices()}
+        <p>Tes notes personnelles restent privées jusqu’à ce que tu partages une version.</p>
         <small>Tu peux changer de mode ou déconnecter ce projet à tout moment. Aucune installation supplémentaire.</small>`,
         'Relier ce projet',
         async (box) => {
           const result = await api.workshop('relier', {
             projectId: id,
             revision: cfg.revision,
+            ...(cfg.suspended.includes(id) ? {} : { mode: $('[name=mode]:checked', box).value }),
             vault: cfg.vault || $('#nc-vault-path', box).value.trim(),
           });
           this.ctx.state.obsidian = result;
@@ -508,7 +575,7 @@ class Notebook {
       'Obsidian · ' + p.name,
       `<p>${esc(cfg.issues[id] || 'Les deux applications travaillent sur les mêmes fichiers Markdown.')}</p>
       <pre>${esc(cfg.vault)}</pre>
-      <label class="nv-opt"><input id="nc-classic" type="checkbox" ${this.classic ? 'checked' : ''}> Garder l’ancien panneau Aperçu dans ce navigateur</label>
+      <label class="nv-opt"><input id="nc-classic" type="checkbox" ${this.classic ? 'checked' : ''}> Garder seulement les livrables dans le panneau F10 de ce navigateur</label>
       <div class="nv-choices">${ready ? button('vault', 'crystal', 'Retrouver le coffre') + button('memory', 'memory', 'Mode et historique des IA') + button('settings', 'link', 'Extension facultative') : ''}
       ${button('unlink', 'close', 'Déconnecter ce projet') + (cfg.linked.length > 1 ? button('stop-all', 'close', 'Déconnecter tous les projets') : '')}</div>`,
     );
@@ -526,14 +593,17 @@ class Notebook {
           const action = b.dataset.do;
           if (['unlink', 'stop-all'].includes(action)) {
             const all = action === 'stop-all';
+            const passages = this.box.passages.filter((p) => all || p.projectId === id);
             dialog(
               all ? 'Déconnecter tous les projets' : 'Déconnecter « ' + p.name + ' »',
-              '<p>Les accès de NEXUS et des outils IA seront suspendus. Les fichiers, historiques et modes seront conservés. Le panneau facultatif sera délié.</p>',
+              `<p>Les accès de NEXUS et des outils IA seront suspendus. Les fichiers, historiques et modes seront conservés. Seul un panneau associé aux projets déconnectés sera délié.</p>
+              ${passages.length ? '<label class="nv-opt"><input type="checkbox" required> Effacer les passages temporaires en attente (' + passages.length + '). Pour les garder, annule et ouvre « À relire ».</label>' : ''}`,
               'Déconnecter',
               async () => {
                 this.ctx.state.obsidian = await api.workshop('deconnecter', {
                   projectId: all ? '' : id,
                   revision: cfg.revision,
+                  ...(!cfg.issues[id] ? { passages: passages.map((p) => p.id) } : {}),
                 });
                 this.sync();
                 this.ctx.ui.noteRoute = '';
@@ -562,7 +632,7 @@ class Notebook {
         return nativeGuide(this);
       case 'refresh':
         await this.configure();
-        await this.refresh();
+        await this.refresh(null);
         return this.paint();
       case 'new':
         return newNote(this.ctx, this.id);

@@ -34,9 +34,11 @@ import {
   readApercuBuffer,
   readProjectDoc,
   readProjectSavedDoc,
+  openSavedLivrable,
   renderHtmlForIframe,
   saveApercuToProject,
   updateApercu,
+  updateApercuNote,
 } from './apercus.mjs';
 import { scanProject } from './projects.mjs';
 import {
@@ -74,6 +76,8 @@ import { gpuBlockersForText } from './images.mjs';
 import { checkTailscaleRequest, loadRemoteAccess } from './remote-access.mjs';
 import { dotHost } from './dot/http.mjs';
 import { veilleurHote } from './veilleur-http.mjs';
+import { refuserEcriture } from './edition.mjs';
+import { rechercher } from './recherche.mjs';
 import { configureT3 } from './t3-config.mjs';
 import { relancerT3, startT3Guard, t3GardienEtat } from './t3-gardien.mjs';
 import { createPermissionRequest, decidePermission, listPendingPermissions, setPermissionEndpoint, waitPermissionDecision } from './permissions.mjs';
@@ -104,6 +108,7 @@ import {
   validateProjectTemplates,
   writeProjectState,
 } from './project-context.mjs';
+import { lightRun, runHistory, runsBeyondRecent } from './historique.mjs';
 import { driveStatus } from './gdrive.mjs';
 import { EFFORT_ORDER, findModel } from '../public/js/models.mjs';
 import {
@@ -121,6 +126,7 @@ import {
   getStoredProjects,
   withProjectDefaults,
   getRuns,
+  getRunById,
   getSettings,
   saveIdeas,
   saveMissions,
@@ -334,21 +340,7 @@ async function guardianSeenAt() {
   }
 }
 
-/** Demande sans son texte (question, contexte, réponses) : pour la liste de la page « Historique ». */
-function lightRun(r) {
-  const first = Array.isArray(r.entries) ? r.entries[0] || {} : {};
-  const out = {};
-  for (const k of ['id', 'title', 'kind', 'status', 'reason', 'by', 'threadId', 'projectId', 'createdAt', 'finishedAt', 'durationMs', 'dryRun', 'queued']) {
-    if (r[k] !== undefined) out[k] = r[k];
-  }
-  out.agent = first.agent || '';
-  out.effort = first.effort || '';
-  out.nodeId = first.nodeId || '';
-  out.entriesCount = Array.isArray(r.entries) ? r.entries.length : 0;
-  return out;
-}
-
-async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
+async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille, essai) {
   const method = req.method || 'GET';
   const pathname = urlObj.pathname;
   if (pathname.startsWith('/api/notes/') || /^\/api\/projects\/[\w-]+\/obsidian$/.test(pathname)) {
@@ -439,11 +431,18 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
       const onlyPinned = urlObj.searchParams.get('epingle') === '1';
       const search = urlObj.searchParams.get('q') || '';
       const limit = Number(urlObj.searchParams.get('limit') || 100);
-      return sendJson(res, 200, await listApercus({ projectId, onlyPinned, search, limit }));
+      const q = urlObj.searchParams;
+      return sendJson(res, 200, await listApercus({
+        projectId, onlyPinned, search, limit,
+        threadId: q.get('fil') || '', environmentId: q.get('environnement') || '',
+        kind: q.get('origine') || '', documentId: q.get('document') || '', filter: q.get('filtre') || '',
+        offset: q.get('offset'), compact: q.get('compact') === '1', latest: q.get('recent') === '1',
+      }));
     }
 
     if (method === 'POST' && pathname === '/api/apercus') {
       const body = await readBodyJson(req, 22 * 1024 * 1024);
+      if (essai && (body.fichier || body.lotId)) return sendError(res, 403, 'Dans la démo, importe le fichier depuis le bouton de la page.');
       if (distant && body.fichier) return sendError(res, 403, 'Lecture d’un chemin local refusée par Tailscale.');
       let lotTitre = body.titre;
       let lotProjectId = body.projectId || '';
@@ -464,6 +463,9 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
         resume: body.resume || '',
         epingle: Boolean(body.epingle),
         sourcePath: body.sourcePath || '',
+        parentId: body.parentId || '',
+        reporterNotes: body.reporterNotes !== false,
+        origin: body.origin,
         forbiddenDirs: await forbiddenDirs(),
       });
       return sendJson(res, 201, created);
@@ -512,8 +514,11 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     }
 
     const apercuNoteDel = pathname.match(/^\/api\/apercus\/([^/]+)\/notes\/([^/]+)$/);
+    if (method === 'PATCH' && apercuNoteDel) {
+      return sendJson(res, 200, await updateApercuNote(apercuNoteDel[1], apercuNoteDel[2], await readBodyJson(req)));
+    }
     if (method === 'DELETE' && apercuNoteDel) {
-      return sendJson(res, 200, await deleteApercuNote(apercuNoteDel[1], apercuNoteDel[2]));
+      return sendJson(res, 200, await deleteApercuNote(apercuNoteDel[1], apercuNoteDel[2], urlObj.searchParams.get('version')));
     }
 
     const apercuNotes = pathname.match(/^\/api\/apercus\/([^/]+)\/notes$/);
@@ -522,6 +527,7 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
       return sendJson(res, 201, await addApercuNote(apercuNotes[1], {
         texte: body.texte,
         extrait: body.extrait || '',
+        zone: body.zone,
         auteur: body.auteur || 'Toi',
       }));
     }
@@ -535,10 +541,13 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
       if (method === 'PUT' || method === 'PATCH') {
         const body = await readBodyJson(req);
         if (body && typeof body === 'object') delete body.lieAuCoffre;
+        if (body?.projectId && body.version && !(await getProjects()).some(p => p.id === body.projectId)) {
+          return sendError(res, 409, 'Ce projet n’est plus disponible.');
+        }
         return sendJson(res, 200, await updateApercu(apercuOne[1], body));
       }
       if (method === 'DELETE') {
-        return sendJson(res, 200, await deleteApercu(apercuOne[1]));
+        return sendJson(res, 200, await deleteApercu(apercuOne[1], urlObj.searchParams.get('version')));
       }
     }
     return sendError(res, 404, 'Route Aperçu inconnue.');
@@ -578,9 +587,16 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     if (method === 'POST' && pathname === '/api/t3/relancer') {
       const b = await readBodyJson(req);
       // Relancer ferme T3 : les IA qui y travaillent seraient coupées. La page demande alors un second clic.
-      const live = t3GardienEtat().etat === 'pret' ? (await t3.tousLesFils(await getProjects(), { force: true })).enCours : 0;
-      if (live && b.force !== true) return sendJson(res, 409, { error: `${live} fil${live > 1 ? 's' : ''} T3 en cours : relancer T3 coupera la réponse.`, code: 't3-occupe' });
-      const garde = await relancerT3();
+      if (t3GardienEtat().etat === 'pret' && b.force !== true) {
+        const inventory = await t3.tousLesFils(await getProjects(), { force: true }).catch(() => null);
+        const reason = !inventory?.disponible || inventory.incomplet || inventory.partiel || inventory.perime
+          ? 'L’inventaire T3 est incomplet. Des fils peuvent encore travailler.'
+          : inventory.enCours || inventory.enAttente
+            ? [inventory.enCours ? inventory.enCours + ' en cours' : '', inventory.enAttente ? inventory.enAttente + ' en attente' : ''].filter(Boolean).join(' et ') + ' dans T3.'
+            : '';
+        if (reason) return sendJson(res, 409, { error: reason + ' Une relance risque d’interrompre leur travail.', code: 't3-occupe' });
+      }
+      const garde = await relancerT3({ force: b.force === true });
       t3.invalidateT3Cache();
       return sendJson(res, 200, garde);
     }
@@ -590,6 +606,14 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
       if (pid) return sendJson(res, 200, await t3.fils(await projet(pid)));
       return sendJson(res, 200, await t3.tousLesFils(await getProjects(), { force: urlObj.searchParams.get('force') === '1' }));
     }
+    if (method === 'GET' && pathname === '/api/t3/reponse') {
+      const q = urlObj.searchParams;
+      const projetNexus = await projet(q.get('projet'));
+      const r = await t3.lireReponseT3(projetNexus, q.get('fil'), {
+        runId: q.get('tour') || '', environmentId: q.get('environnement') || '',
+      });
+      return sendJson(res, 200, { ...r, projetT3: r.projectId, projectId: projetNexus.id });
+    }
     if (method === 'GET' && pathname === '/api/t3/fil') return sendJson(res, 200, await t3.lire(urlObj.searchParams.get('id')));
     if (method === 'POST' && pathname === '/api/t3/projet') {
       const b = await readBodyJson(req);
@@ -597,7 +621,13 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     }
     if (method === 'POST' && pathname === '/api/t3/discuter') {
       const b = await readBodyJson(req);
-      return sendJson(res, 200, await t3.discuter(await projet(b.projet), {
+      const cible = await projet(b.projet);
+      return sendJson(res, 200, await t3.discuter(cible, {
+        verifierProjet: async () => {
+          const courant = (await getProjects()).find(p => p.id === cible.id);
+          return !!courant && courant.editPolicy !== 'none' && (courant.nodeId || 'local') === 'local'
+            && courant.path === cible.path && JSON.stringify(courant.privacyCheck) === JSON.stringify(cible.privacyCheck);
+        },
         texte: String(b.texte || ''),
         provider: b.provider,
         modele: b.modele,
@@ -609,13 +639,13 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
 
   if (method === 'GET' && pathname === '/api/state') {
     const [env, missions, nodes, projects, ideas, settings, skills, runs] = await Promise.all([
-      detectEnvironment({ force: urlObj.searchParams.get('force') === '1' }),
+      essai?.env || detectEnvironment({ force: urlObj.searchParams.get('force') === '1' }),
       getMissions(),
       getNodes(),
       getProjects(),
       getIdeas(),
       getSettings(),
-      listInstalledSkills(),
+      essai ? [] : listInstalledSkills(),
       getRuns(),
     ]);
     // Une seule IA suffit : celle qui n'est pas installée n'est pas proposée sur ce PC.
@@ -633,6 +663,7 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
       // Version 1.7.0 (fiche D2b) : liste légère, sans les questions ni les réponses ; le détail d'une
       // demande se lit par GET /api/runs/:id. GET /api/runs reste complet pour les outils.
       runs: runs.slice(0, 40).map(lightRun),
+      runsMore: await runsBeyondRecent(runs),
     });
   }
 
@@ -763,7 +794,8 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     const nodes = await getNodes();
     const idx = nodes.findIndex((n) => n.id === id);
     if (idx < 0) return sendError(res, 404, 'Nœud introuvable.');
-    const result = await testSshNode(nodes[idx]);
+    const result = await testSshNode(nodes[idx], essai?.env);
+    if (nodes[idx].type !== 'ssh') return sendJson(res, 200, { node: { ...nodes[idx], lastCheck: result }, test: result });
     nodes[idx].lastCheck = result;
     await saveNodes(nodes);
     return sendJson(res, 200, { node: nodes[idx], test: result });
@@ -820,19 +852,21 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     if (!body.name || !body.path) return sendError(res, 400, 'Nom et chemin du dossier requis.');
     const location = await validateProjectLocation(body.nodeId, body.path);
 
-    const projects = await getStoredProjects();
-    const created = {
-      id: makeEntityId('proj', body.name),
-      name: String(body.name).trim(),
-      path: location.path,
-      nodeId: location.nodeId,
-      description: String(body.description || '').trim(),
-      tag: String(body.tag || 'Projet').trim(),
-      editPolicy: body.editPolicy === 'none' ? 'none' : 'full',
-    };
-    projects.push(created);
-    await saveProjects(projects);
-    return sendJson(res, 201, created);
+    return notes.withProjectChange(async () => {
+      const projects = await getStoredProjects();
+      const created = {
+        id: makeEntityId('proj', body.name),
+        name: String(body.name).trim(),
+        path: location.path,
+        nodeId: location.nodeId,
+        description: String(body.description || '').trim(),
+        tag: String(body.tag || 'Projet').trim(),
+        editPolicy: body.editPolicy === 'none' ? 'none' : 'full',
+      };
+      projects.push(created);
+      await saveProjects(projects);
+      return sendJson(res, 201, created);
+    });
   }
 
   const projScanMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scan$/);
@@ -1047,6 +1081,14 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     }
   }
 
+  const savedLivrable = pathname.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)\/livrable$/);
+  if (method === 'POST' && savedLivrable) {
+    const id = assertSafeId(savedLivrable[1]);
+    const project = (await getProjects()).find(p => p.id === id);
+    if (!project) return sendError(res, 404, 'Projet introuvable.');
+    return sendJson(res, 200, await openSavedLivrable(project, decodeURIComponent(savedLivrable[2])));
+  }
+
   const projSavedDocMatch = pathname.match(/^\/api\/projects\/([^/]+)\/documents\/([^/]+)$/);
   if (method === 'GET' && projSavedDocMatch) {
     const id = assertSafeId(projSavedDocMatch[1]);
@@ -1103,6 +1145,8 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     const s = await getSettings().catch(() => ({}));
     const forbiddenDirs = s?.images?.outDir ? [s.images.outDir] : [];
     const created = await createApercuFromProjectFile(proj, body.chemin, {
+      parentId: body.parentId || '',
+      reporterNotes: body.reporterNotes !== false,
       titre: body.titre || '',
       auteur: 'Toi',
       forbiddenDirs,
@@ -1115,54 +1159,58 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     // Modification : nom, description, étiquette, machine + chemin (revérifiés ensemble).
     const id = assertSafeId(projMatch[1]);
     const body = await readBodyJson(req);
-    const projects = await getStoredProjects();
-    const idx = projects.findIndex((p) => p.id === id);
-    if (idx < 0) return sendError(res, 404, 'Projet introuvable.');
-    const current = projects[idx];
-    const next = { ...current };
-    if (body.name !== undefined) {
-      if (!String(body.name).trim()) return sendError(res, 400, 'Nom requis.');
-      next.name = String(body.name).trim();
-    }
-    if (body.description !== undefined) next.description = String(body.description).trim();
-    if (body.tag !== undefined) next.tag = String(body.tag).trim() || 'Projet';
-    if (body.editPolicy !== undefined) next.editPolicy = body.editPolicy === 'none' ? 'none' : 'full';
-    if (body.nodeId !== undefined || body.path !== undefined) {
-      const location = await validateProjectLocation(body.nodeId ?? current.nodeId, body.path ?? current.path);
-      next.nodeId = location.nodeId;
-      next.path = location.path;
-    }
-    if (body.context !== undefined) {
-      const clean = validateProjectContext(body.context, next);
-      if (clean) next.context = clean;
-      else if (id === 'nexus-ia') next.context = null;
-      else delete next.context;
-    }
-    if (body.privacyCheck !== undefined) {
-      const clean = validatePrivacyCheck(body.privacyCheck, next);
-      if (clean) next.privacyCheck = clean;
-      else delete next.privacyCheck;
-    }
-    // Demandes prêtes du projet (vague 5, B3).
-    if (body.templates !== undefined) {
-      const clean = validateProjectTemplates(body.templates);
-      if (clean) next.templates = clean;
-      else delete next.templates;
-    }
-    if (current.path !== next.path || (current.nodeId || 'local') !== (next.nodeId || 'local') ||
-        (!current.privacyCheck && next.privacyCheck)) await notes.projectChange(id);
-    projects[idx] = next;
-    await saveProjects(projects);
-    return sendJson(res, 200, withProjectDefaults(next));
+    return notes.withProjectChange(async (detach) => {
+      const projects = await getStoredProjects();
+      const idx = projects.findIndex((p) => p.id === id);
+      if (idx < 0) return sendError(res, 404, 'Projet introuvable.');
+      const current = projects[idx];
+      const next = { ...current };
+      if (body.name !== undefined) {
+        if (!String(body.name).trim()) return sendError(res, 400, 'Nom requis.');
+        next.name = String(body.name).trim();
+      }
+      if (body.description !== undefined) next.description = String(body.description).trim();
+      if (body.tag !== undefined) next.tag = String(body.tag).trim() || 'Projet';
+      if (body.editPolicy !== undefined) next.editPolicy = body.editPolicy === 'none' ? 'none' : 'full';
+      if (body.nodeId !== undefined || body.path !== undefined) {
+        const location = await validateProjectLocation(body.nodeId ?? current.nodeId, body.path ?? current.path);
+        next.nodeId = location.nodeId;
+        next.path = location.path;
+      }
+      if (body.context !== undefined) {
+        const clean = validateProjectContext(body.context, next);
+        if (clean) next.context = clean;
+        else if (id === 'nexus-ia') next.context = null;
+        else delete next.context;
+      }
+      if (body.privacyCheck !== undefined) {
+        const clean = validatePrivacyCheck(body.privacyCheck, next);
+        if (clean) next.privacyCheck = clean;
+        else delete next.privacyCheck;
+      }
+      // Demandes prêtes du projet (vague 5, B3).
+      if (body.templates !== undefined) {
+        const clean = validateProjectTemplates(body.templates);
+        if (clean) next.templates = clean;
+        else delete next.templates;
+      }
+      if (current.path !== next.path || (current.nodeId || 'local') !== (next.nodeId || 'local') ||
+          (!current.privacyCheck && next.privacyCheck)) await detach(id);
+      projects[idx] = next;
+      await saveProjects(projects);
+      return sendJson(res, 200, withProjectDefaults(next));
+    });
   }
   if (method === 'DELETE' && projMatch) {
     const id = assertSafeId(projMatch[1]);
-    const projects = await getStoredProjects();
-    const next = projects.filter((p) => p.id !== id);
-    if (next.length === projects.length) return sendError(res, 404, 'Projet introuvable.');
-    await notes.projectChange(id);
-    await saveProjects(next);
-    return sendJson(res, 200, { deleted: true });
+    return notes.withProjectChange(async (detach) => {
+      const projects = await getStoredProjects();
+      const next = projects.filter((p) => p.id !== id);
+      if (next.length === projects.length) return sendError(res, 404, 'Projet introuvable.');
+      await detach(id);
+      await saveProjects(next);
+      return sendJson(res, 200, { deleted: true });
+    });
   }
 
   // 5. Coffre à Idées & Réglages
@@ -1300,6 +1348,20 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
   }
 
   // 6. Runs, Exports & Streaming SSE
+  if (method === 'GET' && pathname === '/api/history') {
+    const params = urlObj.searchParams;
+    const q = params.get('q') || '';
+    if (q.length > 200) return sendError(res, 400, 'Recherche trop longue (200 caractères maximum).');
+    const page = await runHistory({
+      q, projectId: params.get('projectId') ? assertSafeId(params.get('projectId')) : '',
+      after: params.get('after') ? assertSafeId(params.get('after')) : '',
+      limit: params.get('limit'), projects: q ? await getProjects() : [],
+      stopped: () => res.destroyed,
+    });
+    if (res.destroyed) return;
+    return sendJson(res, 200, page);
+  }
+
   if (method === 'GET' && pathname === '/api/runs') {
     const runs = await getRuns();
     return sendJson(res, 200, runs);
@@ -1308,8 +1370,7 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
   const runExportMatch = pathname.match(/^\/api\/runs\/([^/]+)\/export$/);
   if (method === 'POST' && runExportMatch) {
     const id = assertSafeId(runExportMatch[1]);
-    const runs = await getRuns();
-    const run = runs.find((r) => r.id === id);
+    const run = await getRunById(id);
     if (!run) return sendError(res, 404, 'Exécution introuvable.');
     const { exportsDir } = getDataPaths();
     await fs.mkdir(exportsDir, { recursive: true });
@@ -1324,8 +1385,7 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
   if (runItemMatch) {
     const id = assertSafeId(runItemMatch[1]);
     if (method === 'GET') {
-      const runs = await getRuns();
-      const run = runs.find((r) => r.id === id);
+      const run = await getRunById(id);
       if (!run) return sendError(res, 404, 'Exécution introuvable.');
       return sendJson(res, 200, run);
     }
@@ -1372,6 +1432,13 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
   }
 
   // Fils (vague 5) : discussions suivies entre l'utilisateur et une ou deux IA.
+  // Ctrl+K : fils T3, échanges IA, livrables et demandes ensemble. À distance, sans les fils T3 (l'Atelier n'y ouvre pas).
+  if (method === 'GET' && pathname === '/api/recherche') {
+    const projects = await getProjects();
+    const distant = /\.ts\.net(:\d+)?$/i.test(String(req.headers.host || ''));
+    const filsT3 = distant || essai ? null : async () => (await import('./t3.mjs')).tousLesFils(projects, { perimes: true });
+    return sendJson(res, 200, await rechercher(urlObj.searchParams.get('q') || '', { projects, filsT3 }));
+  }
   if (method === 'GET' && pathname === '/api/threads') {
     return sendJson(res, 200, await listThreads());
   }
@@ -1451,6 +1518,7 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     // Contexte du projet (A1) : en-tête composé par NEXUS, sauf si la demande s'en passe.
     const project = body.projectId ? (await getProjects()).find((x) => x.id === assertSafeId(String(body.projectId))) : null;
     if (body.projectId && !project) return sendError(res, 400, 'Projet introuvable.');
+    refuserEcriture(await getProjects(), { projectId: project?.id, lieux: [{ node, cwd: body.cwd }], mode: body.mode || settings.defaultMode, accords: body.askPermissions === true });
     const projectCtx = project && body.noProjectContext !== true
       ? await buildProjectContext(project, { objective: body.prompt, withFiles: (project.nodeId || 'local') === node.id })
       : null;
@@ -1484,12 +1552,17 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     const attachments = await prepareAttachments(body);
     const nodeA = await resolveNodeOrThrow(body.nodeAId || 'local');
     const nodeB = await resolveNodeOrThrow(body.nodeBId || 'local');
+    const project = body.projectId ? (await getProjects()).find(p => p.id === body.projectId) : null;
+    if (body.projectId && !project) return sendError(res, 400, 'Projet introuvable.');
+    if (project && body.cwd && body.cwd !== project.path) return sendError(res, 409, 'Le dossier du projet a changé. Actualise la page.');
+    refuserEcriture(await getProjects(), { projectId: body.projectId, lieux: [{ node: nodeA, cwd: body.cwd }, { node: nodeB, cwd: body.cwd }], mode: body.mode || settings.defaultMode });
     const run = await startDuelRun({
+      projectId: project?.id || '',
       title: body.title,
       prompt: body.prompt,
       fighterA: { agent: body.agentA || 'agy', node: nodeA, model: body.modelA ?? defaultModelFor(settings, body.agentA || 'agy'), effort: body.effortA },
       fighterB: { agent: body.agentB || 'claude', node: nodeB, model: body.modelB ?? defaultModelFor(settings, body.agentB || 'claude'), effort: body.effortB },
-      cwd: body.cwd || '',
+      cwd: project?.path || body.cwd || '',
       mode: body.mode || settings.defaultMode,
       effort: body.effort || settings.defaultEffort,
       timeoutSec: resolveTimeout(body.timeoutSec, [body.effortA || body.effort || settings.defaultEffort, body.effortB || body.effort || settings.defaultEffort], settings.timeoutSec),
@@ -1507,13 +1580,18 @@ async function handleApi(req, res, urlObj, dot, notes, dotPanel, veille) {
     const attachments = await prepareAttachments(body);
     const node1 = await resolveNodeOrThrow(body.node1Id || 'local');
     const node2 = await resolveNodeOrThrow(body.node2Id || 'local');
+    const project = body.projectId ? (await getProjects()).find(p => p.id === body.projectId) : null;
+    if (body.projectId && !project) return sendError(res, 400, 'Projet introuvable.');
+    if (project && body.cwd && body.cwd !== project.path) return sendError(res, 409, 'Le dossier du projet a changé. Actualise la page.');
+    refuserEcriture(await getProjects(), { projectId: body.projectId, lieux: [{ node: node1, cwd: body.cwd }, { node: node2, cwd: body.cwd }], mode: body.mode || settings.defaultMode });
     const run = await startRelayRun({
+      projectId: project?.id || '',
       title: body.title,
       prompt: body.prompt,
       reviewInstruction: body.reviewInstruction,
       step1: { agent: body.agent1 || 'agy', node: node1, model: body.model1 ?? defaultModelFor(settings, body.agent1 || 'agy'), effort: body.effort1 },
       step2: { agent: body.agent2 || 'claude', node: node2, model: body.model2 ?? defaultModelFor(settings, body.agent2 || 'claude'), effort: body.effort2 },
-      cwd: body.cwd || '',
+      cwd: project?.path || body.cwd || '',
       mode: body.mode || settings.defaultMode,
       effort: body.effort || settings.defaultEffort,
       timeoutSec: resolveTimeout(body.timeoutSec, [body.effort1 || body.effort || settings.defaultEffort, body.effort2 || body.effort || settings.defaultEffort], settings.timeoutSec),
@@ -1678,6 +1756,8 @@ async function handleStatic(res, urlObj) {
       'Content-Type': mime,
       'Cache-Control': isVendor ? 'public, max-age=86400' : 'no-cache',
       ...(isVendor ? { 'Access-Control-Allow-Origin': '*' } : {}),
+      // Une page NEXUS ne s'affiche que dans NEXUS : un autre site ne peut pas l'encadrer pour piéger un clic.
+      ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'self'" } : {}),
     });
     res.end(content);
   } catch {
@@ -1750,7 +1830,7 @@ export function checkRequestOrigin(req, server) {
 /**
  * Crée une instance du serveur HTTP NEXUS prête à écouter.
  */
-export async function createNexusServer({ dotOptions } = {}) {
+export async function createNexusServer({ dotOptions, essai = null } = {}) {
   await ensureStoreInitialized();
   // Mise à jour par le dépôt Git : une mise à jour qui vient de redémarrer ce serveur est notée réussie.
   configurerMiseAJour({ root: ROOT_DIR, canalMac: process.platform === 'darwin', dataDir: getDataPaths().dataDir, port: getConfiguredPort() });
@@ -1775,7 +1855,7 @@ export async function createNexusServer({ dotOptions } = {}) {
   });
   await recoverFonds().catch((err) => console.error('[NEXUS] Travaux de fond au démarrage :', err?.message || err));
   if (!process.env.NEXUS_NO_DRIVE_WATCH) startDriveWatcher();
-  const remoteAccess = await loadRemoteAccess();
+  const remoteAccess = essai ? null : await loadRemoteAccess();
   // Activation locale explicite. Le profil de Dot est indépendant de la copie Git.
   let dotPanel;
   const dotData = path.join(getDataPaths().dataDir, '.local', 'dot-hub');
@@ -1799,7 +1879,7 @@ export async function createNexusServer({ dotOptions } = {}) {
   const notes = createNotes({ getPort: () => server.address()?.port || getConfiguredPort(), sendJson, readBodyJson });
   const server = http.createServer(async (req, res) => {
     try {
-      if (!server.nexusRemote && /\.ts\.net(:\d+)?$/i.test(String(req.headers.host || '')) && Date.now() - lastRemoteTry > 30000) {
+      if (!essai && !server.nexusRemote && /\.ts\.net(:\d+)?$/i.test(String(req.headers.host || '')) && Date.now() - lastRemoteTry > 30000) {
         lastRemoteTry = Date.now();
         server.nexusRemote = await loadRemoteAccess();
         if (server.nexusRemote) console.log(`[NEXUS] Accès Tailscale activé : https://${server.nexusRemote.host}/`);
@@ -1809,6 +1889,10 @@ export async function createNexusServer({ dotOptions } = {}) {
         return sendError(res, refusal.status, refusal.message);
       }
       const urlObj = new URL(req.url || '/', `http://${HOST}`);
+      if (essai && urlObj.pathname.startsWith('/api/')) {
+        const reponse = essai.filtrer(req.method, urlObj.pathname);
+        if (reponse) return sendJson(res, reponse.status, reponse.body);
+      }
       if (urlObj.pathname.startsWith('/api/dot-pc/')) {
         if (!dotPanel || req.socket.localPort !== 4242) {
           if (req.method === 'POST' && req.url === '/api/dot-pc/status') return sendJson(res, 200, { enabled: false });
@@ -1819,7 +1903,7 @@ export async function createNexusServer({ dotOptions } = {}) {
       if (urlObj.pathname.startsWith('/api/')) {
         // Qui appelle (page, ou outil de Claude Code) : noté dans l'historique des demandes lancées.
         await runWithClient(clientFromHeader(req.headers['x-nexus-client']), () =>
-          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes, dotPanel, veille)));
+          withNotesContext(localNotes(req) ? notes.guidance : null, () => handleApi(req, res, urlObj, dot, notes, dotPanel, veille, essai)));
       } else {
         await handleStatic(res, urlObj);
       }
@@ -1831,7 +1915,7 @@ export async function createNexusServer({ dotOptions } = {}) {
             ? 400
             : 500;
         // Un refus peut porter un code que la page sait traiter (ex. carte graphique prise : « lancer quand même »).
-        if (typeof err?.code === 'string' && /^[a-z][a-z-]{2,30}$/.test(err.code) && Number.isInteger(err?.statusCode)) {
+        if (typeof err?.code === 'string' && /^[a-z][a-z0-9-]{2,30}$/.test(err.code) && Number.isInteger(err?.statusCode)) {
           sendJson(res, status, { error: err.message, code: err.code, ...(Array.isArray(err.reasons) ? { reasons: err.reasons } : {}) });
         } else {
           sendError(res, status, err?.message || 'Erreur interne du serveur.');

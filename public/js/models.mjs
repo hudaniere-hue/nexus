@@ -28,6 +28,12 @@ export const EFFORT_SHORT = { low: 'Rapide', medium: 'Équilibré', high: 'Profo
  */
 export const EFFORT_TIMEOUT_SEC = { low: 300, medium: 600, high: 1200, xhigh: 2400, max: 3600 };
 
+// Les fils d’avant le 09/12/2026 enregistraient 300 s par défaut, sans choix de la personne.
+export function threadTimeoutSelection(thread) {
+  const value = Number(thread.timeoutSec) || 0;
+  return value === 300 && thread.timeoutExplicit !== true ? 0 : value;
+}
+
 export const MODEL_CATALOG = {
   claude: [
     { id: '', label: 'Par défaut (réglage de Claude Code)', efforts: EFFORT_ORDER },

@@ -5,6 +5,7 @@ const phrases = {
   fin: ['Un travail que tu suis est terminé.', ' travaux que tu suis sont terminés.'],
   rappel: ['Tu as un rappel.', ' rappels t’attendent.'],
   bilan: ['Ton bilan est prêt, un point à voir.', ' points à voir dans ton bilan.'],
+  depart: ['C’est bientôt l’heure de partir.', ''],
   essai: ['Les alertes fonctionnent sur cet appareil.', ''],
 };
 self.addEventListener('install', () => self.skipWaiting());

@@ -141,10 +141,12 @@ export function phoneChat({
     const c = await start(load().id);
     child = c;
     c.stdin.on('error', () => {});
-    c.once('error', () => pending?.reject(Error()));
+    // Un processus qu'on vient de quitter se ferme plus tard : il ne doit pas couper la question suivante.
+    const lost = () => pending?.c === c && pending.reject(Error());
+    c.once('error', lost);
     c.once('close', () => {
       if (child === c) child = null;
-      pending?.reject(Error());
+      lost();
     });
     createInterface({ input: c.stdout }).on('line', (line) => {
       let m;
@@ -172,8 +174,8 @@ export function phoneChat({
     let guard;
     try {
       const c = await ready();
-      if (stopping) throw Error();
-      const answer = new Promise((resolve, reject) => (pending = { resolve, reject }));
+      if (stopping || child !== c) throw Error();
+      const answer = new Promise((resolve, reject) => (pending = { c, resolve, reject }));
       guard = setTimeout(() => pending?.reject(Error()), limit);
       c.stdin.write(JSON.stringify({ event: 'user', message: { content: text } }) + '\n');
       const r = await answer;

@@ -1,3 +1,4 @@
+import { localToolsCheck } from '../node-agents.mjs';
 import { api } from '../api.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { escapeHtml } from '../markdown.mjs';
@@ -113,16 +114,24 @@ export function renderFleet(container, ctx) {
   const { state, ui, notify, refreshState, openNewNodeModal } = ctx;
   const { nodes, env } = state;
 
+  if (ctx.activeView() !== 'fleet') return;
+  const redraw = () => {
+    if (ctx.activeView() === 'fleet') renderFleet(container, ctx);
+  };
   const loadTailscale = async () => {
+    const query = ui.tailscaleRequest = Symbol();
     ui.tailscaleLoading = true;
-    renderFleet(container, ctx);
+    redraw();
     try {
-      ui.tailscaleData = await api.getTailscalePeers();
+      const result = await api.getTailscalePeers();
+      if (ui.tailscaleRequest === query) ui.tailscaleData = result;
     } catch (err) {
-      ui.tailscaleData = { available: false, error: err.message, peers: [] };
+      if (ui.tailscaleRequest === query) ui.tailscaleData = { available: false, error: err.message, peers: [] };
     } finally {
-      ui.tailscaleLoading = false;
-      renderFleet(container, ctx);
+      if (ui.tailscaleRequest === query) {
+        ui.tailscaleLoading = false;
+        redraw();
+      }
     }
   };
 
@@ -132,10 +141,10 @@ export function renderFleet(container, ctx) {
   }
 
   container.innerHTML = `
-    <section class="card" style="display:grid;gap:0.9rem">
+    <section class="card ux-fleet" style="display:grid;gap:0.9rem">
       <div class="card-header" style="margin-bottom:0">
         <div>
-          <h2 class="card-title"><span class="icon-slot" data-icon="server"></span> Machines Actives dans NEXUS (${nodes.length})</h2>
+          <h2 class="card-title"><span class="icon-slot" data-icon="server"></span> Machines actives dans NEXUS (${nodes.length})</h2>
           <p class="muted" style="margin:0.2rem 0 0;font-size:0.82rem">
             Ces machines apparaissent dans les sélecteurs de <strong>Missions</strong> et de l’<strong>Arène Duel &amp; Relais</strong>.
           </p>
@@ -147,16 +156,18 @@ export function renderFleet(container, ctx) {
 
       <div class="grid-2">
         ${nodes.map((n) => {
-          const check = n.lastCheck;
+          const check = n.type === 'ssh' ? n.lastCheck : localToolsCheck(env);
           return `
             <div class="card" style="background:var(--surface-sub);border-top:3px solid ${n.type === 'ssh' ? 'var(--violet)' : 'var(--cyan)'};display:grid;gap:0.65rem;min-width:0;overflow:hidden">
-              <div class="flex-between">
+              <div class="flex-between" style="flex-wrap:wrap;gap:.45rem">
                 <div class="flex-gap" style="min-width:0">
                   <span class="badge ${n.type === 'ssh' ? 'badge-violet' : 'badge-cyan'}">${n.type === 'ssh' ? 'SSH DISTANT' : 'LOCAL'}</span>
                   <strong style="font-size:1rem">${escapeHtml(n.name)}</strong>
                 </div>
                 <div class="flex-gap">
-                  <button class="btn btn-ghost btn-sm" type="button" data-test-node="${escapeHtml(n.id)}">Tester SSH</button>
+                  ${n.type === 'ssh'
+                    ? `<button class="btn btn-ghost btn-sm" type="button" data-test-node="${escapeHtml(n.id)}">Tester SSH</button>`
+                    : `<button class="btn btn-ghost btn-sm" type="button" id="check-local-tools" ${ui.localChecking ? 'disabled' : ''}>${ui.localChecking ? 'Vérification…' : 'Revérifier les outils'}</button>`}
                   ${n.id !== 'local' ? `<button class="btn btn-danger btn-sm" type="button" data-del-node="${escapeHtml(n.id)}">Supprimer</button>` : ''}
                 </div>
               </div>
@@ -164,7 +175,7 @@ export function renderFleet(container, ctx) {
               <div class="list-stack" style="font-size:0.8rem">
                 ${n.type === 'ssh'
                   ? `<div><span class="muted">Cible SSH :</span> <code class="mono">${escapeHtml(n.sshAlias)}</code> · OS : <strong>${escapeHtml(n.remoteOs)}</strong></div>`
-                  : `<div><span class="muted">Station :</span> <strong>${escapeHtml(env.host)}</strong> · ${escapeHtml(env.cpu)}</div>`
+                  : `<div><span class="muted">Station :</span> <strong>${escapeHtml(env.host)}</strong>${env.cpu ? ' · ' + escapeHtml(env.cpu) : ''}</div>`
                 }
                 ${n.defaultCwd ? `<div><span class="muted">Dossier par défaut :</span> <code class="mono">${escapeHtml(n.defaultCwd)}</code></div>` : ''}
                 ${n.notes ? `<div class="muted">${escapeHtml(n.notes)}</div>` : ''}
@@ -173,7 +184,7 @@ export function renderFleet(container, ctx) {
               ${check ? `
                 <div class="list-row" style="padding:0.5rem 0.7rem;flex-wrap:wrap;min-width:0">
                   <div class="flex-gap" style="min-width:0;flex:1 1 220px;align-items:flex-start">
-                    <span class="dot ${check.ok ? 'dot-ok' : 'dot-err'}" style="margin-top:0.35rem;flex-shrink:0"></span>
+                    <span class="dot ${n.type === 'ssh' ? (check.ok ? 'dot-ok' : 'dot-err') : (check.tools.agy && check.tools.claude ? 'dot-ok' : 'dot-warn')}" style="margin-top:0.35rem;flex-shrink:0"></span>
                     <span style="font-size:0.78rem;word-break:break-word;overflow-wrap:anywhere;min-width:0">${escapeHtml(String(check.message || '').slice(0, 180))}${String(check.message || '').length > 180 ? '…' : ''}</span>
                   </div>
                   <div class="flex-gap">
@@ -191,10 +202,10 @@ export function renderFleet(container, ctx) {
       </div>
     </section>
 
-    <section class="card" style="display:grid;gap:0.9rem">
+    <section class="card ux-fleet" style="display:grid;gap:0.9rem">
       <div class="card-header" style="margin-bottom:0">
         <div>
-          <h2 class="card-title"><span class="icon-slot" data-icon="radar"></span> Radar Tailscale — Détection Automatique</h2>
+          <h2 class="card-title"><span class="icon-slot" data-icon="radar"></span> Radar Tailscale · détection automatique</h2>
           <p class="muted" style="margin:0.2rem 0 0;font-size:0.82rem">
             Détecte automatiquement ton portable et les autres appareils de ton réseau Tailscale local pour les importer en 1 clic.
           </p>
@@ -207,9 +218,9 @@ export function renderFleet(container, ctx) {
       ${renderTailscaleSection(ui.tailscaleData, ui)}
     </section>
 
-    <section class="card">
+    <section class="card ux-fleet">
       <div class="card-header">
-        <h2 class="card-title"><span class="icon-slot" data-icon="shield"></span> Fonctionnement &amp; Sécurité du Pont SSH</h2>
+        <h2 class="card-title"><span class="icon-slot" data-icon="shield"></span> Fonctionnement du pont SSH</h2>
       </div>
       <div class="grid-2">
         <div>
@@ -274,8 +285,8 @@ ssh -o BatchMode=yes moi@100.x.y.z "agy --version"</div>
           checkRes.test.ok ? 'ok' : 'err',
         );
 
-        ui.tailscaleData = await api.getTailscalePeers();
-        await refreshState();
+        await refreshState({silent:true});
+        await loadTailscale();
       } catch (err) {
         notify(err.message, 'err');
         btn.disabled = false;
@@ -283,6 +294,8 @@ ssh -o BatchMode=yes moi@100.x.y.z "agy --version"</div>
       }
     });
   });
+
+  container.querySelector('#check-local-tools')?.addEventListener('click', () => ctx.recheckTools());
 
   container.querySelectorAll('[data-test-node]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -292,7 +305,8 @@ ssh -o BatchMode=yes moi@100.x.y.z "agy --version"</div>
       try {
         const res = await api.testNode(id);
         notify(res.test.message, res.test.ok ? 'ok' : 'err');
-        await refreshState();
+        await refreshState({silent:true});
+        redraw();
       } catch (err) {
         notify(err.message, 'err');
         btn.disabled = false;
@@ -304,10 +318,17 @@ ssh -o BatchMode=yes moi@100.x.y.z "agy --version"</div>
   container.querySelectorAll('[data-del-node]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-del-node');
-      await api.deleteNode(id);
-      ui.tailscaleData = await api.getTailscalePeers();
-      notify('Nœud SSH supprimé.', 'info');
-      await refreshState();
+      const node = nodes.find(n=>n.id===id);
+      if (!node || !confirm(`Retirer « ${node.name || id} » des machines de NEXUS ? Les fichiers de cette machine restent en place.`)) return;
+      btn.disabled = true;
+      try {
+        await api.deleteNode(id);
+        notify('Machine retirée de NEXUS.', 'info');
+        await refreshState({silent:true});
+        if (ctx.activeView() === 'fleet') await loadTailscale();
+      } catch (error) {
+        notify(error.message, 'err');
+      } finally { btn.disabled = false; }
     });
   });
 }

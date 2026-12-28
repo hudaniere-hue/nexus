@@ -1,19 +1,22 @@
 import { actions, defaults, describe, labels, keys, modifiers, validBindings } from './bindings.mjs';
 import * as mobile from './ui.mjs';
 
-const pc =
+const local =
   typeof window !== 'undefined' &&
   location.protocol === 'http:' &&
-  ['localhost', '127.0.0.1'].includes(location.hostname) &&
-  window === window.top &&
-  (await fetch('/api/dot-pc/status', {
-    method: 'POST',
-    headers: { 'X-Dot-Panel': 'open', 'Content-Type': 'application/json' },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(3500),
-  })
-    .then(async (r) => r.ok && (await r.json()).enabled === true)
-    .catch(() => false));
+  ['localhost', '127.0.0.1'].includes(location.hostname);
+// Seul un « désactivé » explicite retire Dot : un serveur lent ou en redémarrage ne doit pas le faire disparaître.
+const status = local
+  ? await fetch('/api/dot-pc/status', {
+      method: 'POST',
+      headers: { 'X-Dot-Panel': 'open', 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3500),
+    })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+  : { enabled: false };
+const pc = status.enabled !== false;
 const slots = new Map();
 let root,
   note,
@@ -22,7 +25,8 @@ let root,
   full = false,
   drawer = false,
   closing = Promise.resolve();
-let openThread, phoneLink;
+let openThread,
+  phoneVisible = false;
 const voiceMessages = {
   local: 'Choisis This Computer et No Project pour appeler.',
   draft: 'Démarrage impossible. Vérifie le brouillon ou le bouton d’appel.',
@@ -171,7 +175,7 @@ function keyStatus(slot, status) {
 const styleKey = 'dot.voice.sendStyle.v1';
 function autoStyleEnabled() {
   try {
-    return (localStorage.getItem(styleKey) ?? 'off') === 'on';
+    return (localStorage.getItem(styleKey) ?? (status.autoStyle ? 'on' : 'off')) === 'on';
   } catch {
     return false;
   }
@@ -268,8 +272,10 @@ function connectVoice(slot) {
 }
 function monitor(slot, key, keys) {
   const [port, token] = key.split('.');
-  if (keys) slot.styleUrl = 'http://127.0.0.1:' + port + '/voice-style/' + token;
-  if (keys) slot.keysUrl = 'http://127.0.0.1:' + port + '/voice/' + token;
+  if (keys) {
+    slot.styleUrl = 'http://127.0.0.1:' + port + '/voice-style/' + token;
+    slot.keysUrl = 'http://127.0.0.1:' + port + '/voice/' + token;
+  }
   const stream = (slot.stream = new EventSource('http://127.0.0.1:' + port + '/' + token));
 
   stream.onmessage = async ({ data: id }) => {
@@ -408,6 +414,7 @@ function release(key) {
 function drop(mode) {
   const slot = slots.get(mode);
   slots.delete(mode);
+  slot?.preview?.close();
   slot?.frame?.remove();
   if (slot?.lease) release(slot.lease);
   clearInterval(slot?.timer);
@@ -437,7 +444,27 @@ function render() {
   root.querySelector('[data-style]').hidden = selected !== 'hub' || !slots.get('hub')?.styleUrl;
   root.querySelector('[data-close-hub]').hidden = selected !== 'hub' || !slots.get('hub')?.frame;
 }
+// Consommation : un onglet local, à côté du Hub qui reste ouvert et garde l'appel en cours.
+async function openConso() {
+  selected = 'conso';
+  let slot = slots.get('conso');
+  if (!slot) slots.set('conso', (slot = { note: 'Lecture des compteurs…' }));
+  render();
+  try {
+    slot.view ??= (await import('./conso.mjs')).vueConso();
+    if (!slot.frame) root.append((slot.frame = slot.view.section));
+    render();
+    slot.note = await slot.view.actualiser();
+  } catch {
+    slot.note = 'Compteurs indisponibles. Nouvel essai dans une minute.';
+  }
+  slot.timer ??= setInterval(() => {
+    if (selected === 'conso' && !root.hidden && !document.hidden) void openConso();
+  }, 60000);
+  render();
+}
 async function open(mode) {
+  if (mode === 'conso') return openConso();
   selected = mode;
   if (slots.has(mode)) {
     render();
@@ -520,8 +547,9 @@ function reduce() {
   render();
 }
 export function initDot(ctx) {
+  // Encart présent seulement dans la version publique, tant que Dot n'y est pas activé.
   const notice = document.getElementById('dot-setup');
-  if (notice && !pc && ['127.0.0.1', 'localhost'].includes(location.hostname) && window === window.top) {
+  if (notice && local && !pc && window === window.top) {
     const key = 'nexus.dot.setup.1.26';
     notice.hidden = false;
     try {
@@ -536,14 +564,6 @@ export function initDot(ctx) {
   }
   if (!pc) {
     mobile.initDot(ctx);
-    // Sur le téléphone : bilan, présence et alertes du veilleur.
-    const link = document.createElement('a');
-    link.href = '/m/index.html';
-    link.textContent = 'Bilan et alertes de Dot →';
-    link.style.cssText = 'display:block;padding:14px 16px;font-weight:600';
-    document.getElementById('dot-workspace')?.before(link);
-    link.hidden = true;
-    phoneLink = link;
     return;
   }
   if (root) return;
@@ -556,11 +576,12 @@ export function initDot(ctx) {
   root.innerHTML = `<header class="dn-header dn-subnav" style="flex-wrap:wrap;gap:6px">
     <i class="dn-orb" aria-hidden="true"></i>
     <button class="dn-btn" type="button" data-mode="hub">Antigravity</button>
-    <button class="dn-btn" type="button" data-keys>Raccourcis</button>
+    <button class="dn-btn" type="button" data-mode="conso">Consommation</button>
     <button class="dn-btn" type="button" data-style hidden>Style vocal</button>
+    <button class="dn-btn" type="button" data-keys>Raccourcis</button>
     <button class="dn-btn" type="button" data-follows>Bilan et suivis</button>
     <button class="dn-btn" type="button" data-memory title="Ouvrir la mémoire personnelle dans Obsidian">Mémoire ↗</button>
-    <a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>
+    ${status.guide ? '<a class="dn-btn" href="/setup-dot.html" target="_blank" rel="noopener">Guide</a>' : ''}
     <button class="dn-btn dn-drawer-only" type="button" data-reduce style="margin-left:auto">Réduire</button>
     <button class="dn-btn" type="button" data-close-hub hidden>Fermer Dot</button>
     <small role="status"></small>
@@ -616,13 +637,18 @@ export function initDot(ctx) {
 }
 export function showDotView(visible) {
   if (!pc) {
-    if (phoneLink && !visible) phoneLink.hidden = true;
-    // Le veilleur ne tourne que si Dot a été activé sur l'ordinateur.
-    if (phoneLink && visible)
-      void fetch('/api/veilleur/mobile/actif', { cache: 'no-store' })
-        .then(async (r) => (phoneLink.hidden = !(r.ok && (await r.json()).actif)))
-        .catch(() => {});
-    return mobile.showDotView(visible);
+    phoneVisible = visible;
+    if (!visible || local) return mobile.showDotView(visible);
+    // Dot activé sur l'ordinateur : sa page pour téléphone. Sinon, ou en cas de doute, l'assistant classique.
+    void fetch('/api/veilleur/mobile/actif', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
+      .then(async (r) => r.ok && (await r.json()).actif)
+      .catch(() => false)
+      .then((active) => {
+        if (!phoneVisible) return;
+        if (active) location.replace('/m/index.html');
+        else mobile.showDotView(true);
+      });
+    return;
   }
   if (!memoryButton || full === visible) return;
   full = visible;

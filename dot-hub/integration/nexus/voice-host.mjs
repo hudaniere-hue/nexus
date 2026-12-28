@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { readOwn, replaceOwn } from './notebook.mjs';
+import { readOptions } from './profil.mjs';
 import { validBindings, defaults } from './bindings.mjs';
 import { checkBridge, registerKey, validationExe } from './validate-key.mjs';
 
@@ -84,10 +85,14 @@ export function voiceHost(root, exe, launch = spawn) {
       let before, old;
       const publish = (list, result) => {
         bridge.enable(!owner.closed && list.length === 4);
-        const options = JSON.parse(readOwn(join(root, 'dot-options.json'), 2048) || '{}');
+        const options = readOptions(root);
         send(
           'bindings',
-          JSON.stringify({ list, mac: process.platform === 'darwin', reply: options.t3?.reply === true && options.keys === true }),
+          JSON.stringify({
+            list,
+            mac: process.platform === 'darwin',
+            reply: options.t3?.reply === true && options.keys === true,
+          }),
         );
         notice(result);
       };

@@ -7,7 +7,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { getConfiguredPort, HOST } from './config.mjs';
+import { T3_CIBLE, T3_VERSION, binaireT3 } from './t3-version.mjs';
+import { MESSAGES_BASE, versionPourBase } from './t3-base.mjs';
 
 export const T3_PORT = 4770;
 export const T3_RELAIS_PORT = 4771;
@@ -27,8 +30,8 @@ const portOf = (...values) => {
 };
 
 export function t3Config() {
-  const home = String(process.env.T3CODE_HOME || saved.home || '').trim();
-  const cli = String(process.env.NEXUS_T3_CLI || saved.cli || '').trim();
+  const home = String(process.env.T3CODE_HOME ?? saved.home ?? '').trim();
+  const cli = String(process.env.NEXUS_T3_CLI ?? saved.cli ?? '').trim();
   const port = portOf(process.env.NEXUS_T3_PORT, saved.port, T3_PORT);
   const relais = portOf(process.env.NEXUS_T3_RELAIS_PORT, saved.relais, T3_RELAIS_PORT);
   return {
@@ -42,33 +45,109 @@ export function t3Config() {
   };
 }
 
-function versionKey(name) {
-  return name.split(/[.-]/).map((x) => (/^\d+$/.test(x) ? x.padStart(6, '0') : x)).join('.');
-}
+const version = (s) => typeof s === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(s) ? s : '';
+const fichier = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 
-/** Programme T3 à lancer : { bin, prefix }, ou null si T3 n'est pas installé. */
+/** Version de T3 à utiliser ici : celle qui correspond à la base de la personne, '' si aucune ne convient. */
+export const versionT3 = (home = t3Config().home) => (home ? versionPourBase(home).version : T3_VERSION);
+
+/** Un lanceur npm peut télécharger un autre runtime. Seul l’installateur est autorisé à le lancer. */
 export function t3Program() {
   const { home, cli } = t3Config();
-  const exe = process.platform === 'win32' ? 't3.exe' : 't3';
-  if (home) {
-    const dir = path.join(home, 'runtime', 'versions');
-    if (process.platform === 'darwin' && !cli) {
-      const bin = path.join(dir, '0.1.16', 't3');
-      return fs.existsSync(bin) ? { bin, prefix: [] } : null;
-    }
-    // La version du lanceur d'abord : T3 ne change pas de version tout seul dans NEXUS.
-    try {
-      const { version } = JSON.parse(fs.readFileSync(path.resolve(path.dirname(cli), '..', 'package.json'), 'utf8'));
-      const bin = path.join(dir, version, exe);
-      if (cli && fs.existsSync(bin)) return { bin, prefix: [] };
-    } catch { /* pas de lanceur : on prend la version installée la plus récente */ }
-    try {
-      const found = fs.readdirSync(dir).filter((v) => fs.existsSync(path.join(dir, v, exe))).sort((a, b) => versionKey(a).localeCompare(versionKey(b))).pop();
-      if (found) return { bin: path.join(dir, found, exe), prefix: [] };
-    } catch { /* aucun programme dans ce dossier */ }
+  const v = versionT3(home);
+  if (home && v && fichier(binaireT3(home, v))) return { bin: binaireT3(home, v), prefix: [] };
+  // Les bancs d’essai fournissent explicitement un script autonome, sans installation npm.
+  if (process.env.NEXUS_T3_CLI && cli && !/[\\/]bin[\\/]t3\.m?js$/i.test(cli) && fichier(cli)) {
+    return { bin: process.execPath, prefix: [cli] };
   }
-  if (cli && fs.existsSync(cli)) return { bin: process.execPath, prefix: [cli] };
   return null;
+}
+
+function versionServeurActif({ home, port }) {
+  if (!home) return '';
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'server-runtime.json'), 'utf8'));
+    if (Number(r.port) !== port || !Number.isSafeInteger(r.pid) || r.pid <= 0) return '';
+    process.kill(r.pid, 0); // Ne pas confondre un ancien fichier resté sur disque avec le serveur actif.
+    return version(r.version) || version(r.serverVersion);
+  } catch { return ''; }
+}
+
+// Identité vérifiée à chaque échange de la session éphémère. Le contrôle
+// de version d’affichage tolère les anciens formats, l’envoi suit le schéma commun aux versions de T3_SUPPORTEES.
+export function identiteServeurT3({home, port, serveur} = t3Config()) {
+  if (!home || serveur !== 'http://127.0.0.1:' + port) return '';
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'server-runtime.json'), 'utf8'));
+    if (r.version !== 1 || r.port !== port || r.origin !== serveur || (r.host && r.host !== HOST)
+        || r.serverVersion !== versionT3(home) || !Number.isSafeInteger(r.pid) || r.pid <= 0
+        || typeof r.startedAt !== 'string' || !Number.isFinite(Date.parse(r.startedAt))) return '';
+    process.kill(r.pid,0);
+    return JSON.stringify([home,r.pid,r.origin,r.startedAt,r.serverVersion]);
+  } catch { return ''; }
+}
+
+// Une seule sonde par exécutable. Ne jamais sonder le lanceur npm ou un script de test.
+let sonde;
+function versionBinaire(bin) {
+  let stat;
+  try { stat = fs.statSync(bin); } catch { return ''; }
+  const cle = JSON.stringify([bin, stat.size, stat.mtimeMs, stat.ino]);
+  if (sonde?.cle === cle && sonde.expire > Date.now()) return sonde.resultat;
+  const resultat = new Promise((resolve) => {
+    execFile(bin, ['--version'], { env: t3Env(), windowsHide: true, timeout: 3000, maxBuffer: 8192 }, (err, out, stderr) => {
+      const m = !err && String(out || stderr).trim().match(/^(?:t3(?:\s*code)?\s+)?v?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][\w.-]+)?)(?:\s|$)/i);
+      resolve(m ? m[1] : '');
+    });
+  }).catch(() => '');
+  sonde = { cle, resultat, expire: Date.now() + 60000 };
+  return resultat;
+}
+
+/** Aucune adresse de fichier, sortie de commande ni donnée d’authentification dans le diagnostic public. */
+export async function diagnosticT3() {
+  const { home, cli, port, actif } = t3Config();
+  const base = home ? versionPourBase(home) : { version: T3_VERSION, etat: 'neuve' };
+  const attendue = base.version;
+  const blocage = MESSAGES_BASE[base.etat] || '';
+  const programme = t3Program();
+  const natif = programme && !programme.prefix.length;
+  let lanceur = '';
+  if (cli && fichier(cli)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.resolve(path.dirname(cli), '..', 'package.json'), 'utf8'));
+      if (pkg.name === 't3' || /[\\/]bin[\\/]t3\.m?js$/i.test(cli)) lanceur = version(pkg.version);
+    } catch { /* script autonome ou manifeste absent */ }
+  }
+  const installees = [];
+  if (home && !programme) {
+    try {
+      for (const v of fs.readdirSync(path.join(home, 'runtime', 'versions'))) {
+        if (version(v) && fichier(binaireT3(home, v))) installees.push(v);
+      }
+    } catch { /* aucune installation */ }
+  }
+  const binaire = actif && natif ? await versionBinaire(programme.bin) : '';
+  const serveur = versionServeurActif({ home, port });
+  const effective = serveur || binaire;
+  const autre = [serveur, binaire].find((v) => v && v !== attendue)
+    || (!programme && (installees[0] || (lanceur !== attendue && lanceur)));
+  const compatible = blocage || autre ? false : effective ? true : null;
+  const diagnostic = blocage || (autre
+    ? `T3 ${autre} détecté. L’Atelier reste en lecture seule. La version requise est ${attendue}.`
+    : !programme ? `Le programme T3 ${attendue} est introuvable.`
+      : !effective ? `Version de T3 non vérifiée. Version attendue : ${attendue}.` : '');
+  return {
+    versionAttendue: attendue, versionCible: T3_CIBLE, basculePossible: base.etat === 'connue' && attendue !== T3_CIBLE, versionEffective: effective, versionServeur: serveur,
+    versionBinaire: binaire, versionLanceur: lanceur, versionsInstallees: natif ? [attendue] : installees,
+    compatible, lectureSeule: compatible === false, diagnostic,
+  };
+}
+
+export async function verifierEcritureT3() {
+  const info = await diagnosticT3();
+  if (info.lectureSeule) throw Object.assign(new Error(info.diagnostic), { statusCode: 409, code: 't3-incompatible' });
+  if (!t3Config().actif) throw Object.assign(new Error('T3 est désactivé dans NEXUS.'), { statusCode: 409 });
 }
 
 /**

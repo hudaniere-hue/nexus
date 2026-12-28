@@ -103,7 +103,7 @@ export class Store {
     const value = trim(text, 550);
     check(value.length > 1, 'Précise le souvenir à garder.');
     check(quote || scope.length <= 1, 'Choisis un seul projet pour ce souvenir.');
-    check(!quote || !share, 'Un extrait mémorisé depuis une réponse reste sur ce PC.', 403);
+    check(!quote || !share, 'Un extrait mémorisé depuis une réponse reste sur ce Mac.', 403);
     return this.change((d) => {
       const prior = d.memories.find((m) => m.id === id);
       check(!id || prior, 'Souvenir absent.', 404);
@@ -113,9 +113,7 @@ export class Store {
           'Impossible de déplacer ce souvenir.',
           403,
         );
-      const dup = d.memories.find(
-        (m) => hash(memoryScope(m)) === hash(scope) && norm(m.text) === norm(value),
-      );
+      const dup = d.memories.find((m) => hash(memoryScope(m)) === hash(scope) && norm(m.text) === norm(value));
       check(!dup || dup === prior, 'Souvenir déjà enregistré.', 409);
       check(prior || d.memories.length < 500, 'Limite de 500 souvenirs. Supprime les entrées inutiles.');
       const item = {

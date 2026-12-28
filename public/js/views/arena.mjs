@@ -1,6 +1,7 @@
 import { api, subscribeRunStream } from '../api.mjs';
 import { hydrateIcons } from '../icons.mjs';
 import { bindMarkdownCopyButtons, escapeHtml, renderMarkdown } from '../markdown.mjs';
+import { showRunLivrables } from '../sources-livrables.mjs';
 import { copyRich, copyRichMessage, printSections } from '../output-tools.mjs';
 import { playTone } from '../sound.mjs';
 import { effortOptionsHtml, modelOptionsHtml } from '../models.mjs';
@@ -179,6 +180,7 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
         </div>
         <div class="cmd-preview" id="arena-cmd-a">En attente…</div>
         <div class="stream-box md-body" id="arena-out-a"><p class="muted">En attente de lancement…</p></div>
+        <div class="flex-gap" id="arena-livrables-a" hidden></div>
       </div>
 
       <div class="card fighter-panel fighter-b">
@@ -192,6 +194,7 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
         </div>
         <div class="cmd-preview" id="arena-cmd-b">En attente…</div>
         <div class="stream-box md-body" id="arena-out-b"><p class="muted">En attente de lancement…</p></div>
+        <div class="flex-gap" id="arena-livrables-b" hidden></div>
       </div>
     </section>
   `;
@@ -271,6 +274,11 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
   const dryBtn = container.querySelector('#arena-dry-btn');
   const stopBtn = container.querySelector('#arena-stop-btn');
 
+  const livrables = run => {
+    showRunLivrables(container.querySelector('#arena-livrables-a'), ctx, run, 0);
+    showRunLivrables(container.querySelector('#arena-livrables-b'), ctx, run, 1);
+  };
+  livrables(ui.lastArenaRun || null);
   let currentRunId = ui.lastArenaRun?.id || null;
   let unsub = null;
   const outText = {
@@ -312,6 +320,7 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
     if (!dryRun && !ctx.quotaGate(goBtn, anyAgy)) return;
     if (unsub) { unsub(); unsub = null; }
 
+    livrables(null);
     let bufA = '';
     let bufB = '';
     outText.a = '';
@@ -327,6 +336,7 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
 
     const common = {
       prompt,
+      projectId: container.querySelector('#arena-project').value || '',
       cwd: projects.find((p) => p.id === container.querySelector('#arena-project').value)?.path || '',
       mode: container.querySelector('#arena-mode').value,
       ...contextPayload(ui.arenaContext),
@@ -396,6 +406,7 @@ ${contextBlockHtml('arena', ui.arenaContext || (ui.arenaContext = newContextStat
         onDone: async (pkt) => {
           const finalRun = pkt.run;
           ui.lastArenaRun = finalRun;
+          livrables(finalRun);
           const [rA, rB] = finalRun.entries || [];
           if (rA) {
             statusA.textContent = `${statusInfo(rA)[0]} (${formatDuration(rA.durationMs)})`;

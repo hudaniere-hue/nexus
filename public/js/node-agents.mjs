@@ -8,6 +8,17 @@
  */
 export const AGENT_LABELS = { agy: 'Antigravity (agy)', claude: 'Claude Code', local: 'IA locale (Ollama)' };
 
+/** Même relevé que celui de la barre latérale. Aucun diagnostic local n’est mémorisé sur disque. */
+export function localToolsCheck(env) {
+  const agy = Boolean(env?.tools?.agy?.available);
+  const claude = Boolean(env?.tools?.claude?.available);
+  return {
+    ok: true, latencyMs: 0, remoteHost: env?.host || 'local', tools: { agy, claude },
+    message: agy && claude ? 'Les deux outils sont disponibles sur ce PC.'
+      : agy || claude ? 'Un outil disponible sur deux.' : 'Aucun des deux outils détecté sur ce PC.',
+  };
+}
+
 export function nodeHasAgent(node, agent) {
   if (!node) return true;
   // IA locale (version 1.9.0) : la carte graphique de CE PC seulement, jamais sur une autre machine.

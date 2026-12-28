@@ -3,7 +3,8 @@ import { clampTimeout, resolveTimeout } from './limits.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getDataPaths } from './config.mjs';
-import { appendArchive, getNodes, getProjects, getSettings } from './store.mjs';
+import { threadTimeoutSelection } from '../public/js/models.mjs';
+import { appendArchive, getNodes, getProjects, getRunById, getSettings } from './store.mjs';
 import {
   addThread, archiveExcessThreads, MAX_THREADS, pickThreadsToArchive, readIndex, readThread, removeThread, updateThread,
 } from './thread-store.mjs';
@@ -15,6 +16,7 @@ import { saveAttachments } from './attachments.mjs';
 import { assertSafeId } from './security.mjs';
 import { formatLocalTime } from './quota.mjs';
 import { nodeHasAgent, agentMissingMessage } from '../public/js/node-agents.mjs';
+import { threadWriteMismatch } from '../public/js/thread-project.mjs';
 import {
   GDRIVE_AGENT, assertDriveAvailable, driveFolderPath, driveTurnIds, findDriveAnswer, sanitizeDriveFolder, writeMailbox,
 } from './gdrive.mjs';
@@ -43,8 +45,6 @@ export const HANDOFF_MAX_CHARS = 12000;
 const HANDOFF_PREVIEW_CHARS = 2000;
 const HISTORY_MAX_CHARS = 20000;
 export const MAX_MESSAGES = 120;
-/** Ancien délai par défaut d'un fil (page d'avant le 09/12/2026) : traité comme « automatique ». */
-const LEGACY_THREAD_TIMEOUT = 300;
 const CONTINUE_TEXT = 'Ta réponse précédente a été coupée avant la fin. Reprends exactement où tu t’es arrêté, sans répéter ce qui est déjà écrit.';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -345,6 +345,10 @@ export async function createThread(body) {
   const [nodes, projects] = await Promise.all([getNodes(), getProjects()]);
   const project = body.projectId ? projects.find((p) => p.id === body.projectId) : null;
   if (body.projectId && !project) throw httpError(400, 'Projet introuvable.');
+  if (body.expectedProject && (!project || body.expectedProject.path !== (project.path || '') ||
+    body.expectedProject.nodeId !== (project.nodeId || 'local'))) {
+    throw httpError(409, 'Le dossier ou la machine du projet a changé. Vérifie la destination avant de reprendre ta demande.');
+  }
   const a = await resolveParticipant(body.participants?.a, nodes, project);
   // Deuxième IA facultative (vague 3) : sans elle, c'est une conversation avec une seule IA.
   const b = body.participants?.b == null ? null : await resolveParticipant(body.participants.b, nodes, project);
@@ -388,6 +392,7 @@ export async function createThread(body) {
     noProjectContext: body.noProjectContext === true,
     // 0 = automatique : le délai suit l'effort de l'IA qui répond (voir limits.mjs).
     timeoutSec: Number(body.timeoutSec) > 0 ? clampTimeout(body.timeoutSec, 600) : 0,
+    timeoutExplicit: Number(body.timeoutSec) > 0,
     context: String(body.context || '').slice(0, 60000),
     attachments,
     // Un nom de dossier joint distant par IA, stable pour tout le fil.
@@ -477,6 +482,7 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
     // Valeur négative : retour au délai automatique (selon l'effort de l'IA qui répond).
     if (Number(timeoutSec) > 0) t.timeoutSec = clampTimeout(timeoutSec, t.timeoutSec || 600);
     else if (Number(timeoutSec) < 0) t.timeoutSec = 0;
+    if (Number(timeoutSec)) t.timeoutExplicit = Number(timeoutSec) > 0;
     const p = t.participants[slot];
     if (!p) throw httpError(400, 'Cette conversation n’a qu’une IA : demande d’abord l’avis d’une autre IA.');
     if (extraAuto && !t.participants.b) throw httpError(400, 'L’échange automatique demande deux IA.');
@@ -515,6 +521,10 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
       if (p.agent !== 'claude' || node.type === 'ssh') throw httpError(400, '« Demander mon accord » ne marche qu’avec Claude sur ce PC.');
       if (extraAuto || t.auto?.active || fromAuto) throw httpError(400, '« Demander mon accord » : pas pendant un échange automatique (lance ce tour toi-même).');
       if (project?.editPolicy === 'none') throw httpError(403, `Le projet « ${project.name} » est réglé « édition : aucune » : pas de commandes ni de modifications.`);
+    }
+    if (wantEdit || wantAsk) {
+      const mismatch = threadWriteMismatch(t.projectId, p, project);
+      if (mismatch) throw httpError(409, mismatch);
     }
 
     const pilotSlot = isPilot(t.participants.a) ? 'a' : isPilot(t.participants.b) ? 'b' : '';
@@ -594,10 +604,11 @@ export async function runTurn(id, { target, text = '', mode = 'plan', confirmEdi
       attachments: firstTurn ? t.attachments : null,
       directAnswer: true,
       // Délai : celui du fil s'il a été choisi, sinon selon l'effort de cette IA.
-      timeoutSec: resolveTimeout(t.timeoutSec === LEGACY_THREAD_TIMEOUT ? 0 : t.timeoutSec, p.effort, settings.timeoutSec),
+      timeoutSec: resolveTimeout(threadTimeoutSelection(t), p.effort, settings.timeoutSec),
       extraFiles: longFiles,
       kind: 'thread',
       threadId: t.id,
+      threadSlot: slot,
       threadSession: { id: session.id, resume: session.started && Boolean(session.id) },
       fixedAttachName: isRemoteAgy && firstTurn && t.attachments ? t.attachNames[slot] : '',
       extraAddDirs: [...(!firstTurn && p.agent === 'claude' && t.attachments?.dir ? [t.attachments.dir] : []), ...projectDirs],
@@ -795,21 +806,46 @@ export function stopDriveWatcher() {
 }
 
 /** Fin d'un tour : réponse enregistrée, session retenue, puis suite automatique ou pause. */
-export async function recordTurnResult(id, slot, mode, record, { continuation = false } = {}) {
+export async function recordTurnResult(id, slot, mode, record, { continuation = false, recovering = false } = {}) {
   const entry = record.entries?.[0] || {};
   let next = null;
+  let recovered = false;
   await updateThread(id, async (t) => {
     if (!t) return;
+    if (recovering) {
+      if (t.status !== 'running' || t.drive || t.currentRunId !== record.id ||
+          !t.participants?.[t.currentTarget] || (record.threadSlot && record.threadSlot !== t.currentTarget) ||
+          (entry.agent && entry.agent !== t.participants[t.currentTarget].agent) ||
+          (record.projectId || '') !== (t.projectId || '')) return;
+      slot = t.currentTarget;
+      // Ne jamais relancer l'autre IA au démarrage, même si le dernier signal le demandait.
+      t.auto = { active: false, remaining: 0, used: t.auto?.used || 0 };
+      t.seenAt ||= new Date().toISOString();
+      t.lastNote = 'NEXUS a redémarré. La réponse déjà enregistrée a été retrouvée dans l’historique.';
+      recovered = true;
+      if (t.messages.some((m) => m.runId === record.id)) {
+        t.status = 'waiting_human';
+        t.currentRunId = '';
+        t.currentTarget = '';
+        return;
+      }
+    }
     const ok = entry.status === 'success';
+    const stdout = String(entry.stdout || '');
+    const answer = stdout.slice(0, entry.answerEnd);
     // Réponse coupée (délai, ou quota épuisé en route) mais dont le début existe : gardée comme une
     // vraie réponse, marquée « partielle », et l'IA pourra la continuer.
-    const partial = !ok && String(entry.stdout || '').trim().length >= 200 && (entry.reason === 'partial' || entry.reason === 'quota');
+    const partial = !ok && answer.trim().length >= 200 && (entry.reason === 'partial' || entry.reason === 'quota');
     const text = ok || partial ? entry.stdout : [entry.stdout, entry.stderr].filter(Boolean).join('\n\n');
-    const signal = ok ? parseSignal(entry.stdout) : '';
+    const signal = ok ? parseSignal(answer) : '';
     const message = {
-      id: `msg-${crypto.randomBytes(4).toString('hex')}`,
+      id: record.messageId || `msg-${crypto.randomBytes(4).toString('hex')}`,
       author: slot,
       runId: record.id,
+      // Les bornes pointent aussi dans le texte du fil. Au-delà des 200 000 caractères, la page
+      // lira le contenu complet dans cette exécution précise, seulement sur demande.
+      ...(entry.artifacts?.length ? { artifacts: entry.artifacts } : {}),
+      ...(entry.answerEnd !== undefined || !ok || !answer || answer.length > 200000 ? { answerEnd: answer.length } : {}),
       // Version 1.10.0 : conversation de Gemini (dossier brain) qui a donné cette réponse, pour retrouver sa réflexion.
       ...(entry.conversationId && t.participants[slot]?.agent === 'agy' ? { conv: entry.conversationId } : {}),
       status: entry.status,
@@ -819,7 +855,7 @@ export async function recordTurnResult(id, slot, mode, record, { continuation = 
       signal,
       durationMs: entry.durationMs || 0,
       text: String(text || '(réponse vide)').slice(0, 200000),
-      at: new Date().toISOString(),
+      at: record.finishedAt || new Date().toISOString(),
     };
     t.messages.push(message);
     if (t.messages.length > MAX_MESSAGES) {
@@ -900,6 +936,7 @@ export async function recordTurnResult(id, slot, mode, record, { continuation = 
     }
     t.status = signal === 'TERMINE' ? 'done' : 'idle';
   });
+  if (recovering) return recovered;
   if (next) {
     // Tour suivant de l'échange automatique (hors de la file d'écriture).
     setImmediate(() => {
@@ -955,6 +992,17 @@ export async function recoverThreads() {
   const now = new Date().toISOString();
   // Seules les conversations concernées sont réécrites (repérées par l'index).
   for (const e of (await readIndex()).filter((x) => !x.seenAt || (x.status === 'running' && !x.drive))) {
+    // Arrêt entre les écritures de runs.json et du fil. N'accepter que leur lien réciproque exact.
+    if (e.status === 'running' && !e.drive && e.currentRunId) {
+      const run = await getRunById(e.currentRunId).catch(() => null);
+      if (run?.threadId === e.id && run.kind === 'thread' && run.finishedAt && !run.dryRun &&
+          ['success', 'error', 'cancelled'].includes(run.status) && run.reason !== 'restart' &&
+          run.entries?.length === 1 && run.entries[0].status === run.status &&
+          await recordTurnResult(e.id, run.threadSlot, run.threadMode || 'plan', run, { recovering: true })) {
+        n++;
+        continue;
+      }
+    }
     await updateThread(e.id, (t) => {
       if (!t) return;
       if (!t.seenAt) t.seenAt = now;
@@ -964,7 +1012,7 @@ export async function recoverThreads() {
         t.auto = { active: false, remaining: 0, used: t.auto?.used || 0 };
         t.currentRunId = '';
         t.currentTarget = '';
-        t.lastNote = 'NEXUS a redémarré pendant un tour : sa réponse est perdue. Relance ce tour.';
+        t.lastNote = 'NEXUS a redémarré pendant un tour. Aucune réponse terminée n’a pu être rattachée. Vérifie l’historique avant de relancer.';
         n++;
       }
     });
